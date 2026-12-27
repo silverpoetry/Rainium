@@ -3,7 +3,7 @@ package silverpoetry.rainium.browser
 import java.text.BreakIterator
 import java.util.Locale
 
-/** Explicit per-shortcut choices. Automatic follows the origin's live favicon cache. */
+/** Explicit per-shortcut choices. Automatic follows the origin's favicon and keeps a local copy while pinned. */
 sealed interface ShortcutIcon {
     data object Automatic : ShortcutIcon
     data class Letter(val tone: ShortcutTone) : ShortcutIcon

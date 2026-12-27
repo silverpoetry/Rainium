@@ -35,6 +35,7 @@ interface SourceTabs {
     fun transfer(id: String, command: DownloadCommand): Boolean
     fun download(key: Int, url: String): Boolean
     fun actions(): List<SourceAction>
+    fun localFavicon(url: String, done: Consumer<Bitmap?>)
     fun actionIcon(id: String): Bitmap?
     fun invoke(id: String): Boolean
     fun popup(): View?
@@ -612,10 +613,12 @@ class SourceViewport(
         return true
     }
 
-    fun panelSize(pixels: Int) {
-        val panel = state.extensionPanel ?: return
-        updatePanel(if (pixels > 0) panel.copy(contentHeight = pixels, sizeReady = true)
-            else panel.copy(loading = false, sizeReady = true))
+    fun panelSize(widthPx: Int, heightPx: Int) {
+        state.extensionPanel?.let { updatePanel(it.resized(widthPx, heightPx)) }
+    }
+
+    fun panelLoaded() {
+        state.extensionPanel?.let { updatePanel(it.copy(loading = false)) }
     }
 
     fun dismissPanel() = updatePanel(null)

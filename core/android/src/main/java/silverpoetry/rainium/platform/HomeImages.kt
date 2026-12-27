@@ -30,6 +30,8 @@ interface SiteIcons {
     fun cached(origin: IconOrigin): Bitmap? = null
     fun observe(origin: IconOrigin, update: (Bitmap?) -> Unit): AutoCloseable
     fun record(origin: IconOrigin, icon: Bitmap)
+    /** Only committed automatic shortcuts outlive a browsing-data clear. */
+    fun homeSites(sites: List<HomeSite>)
     fun clear()
 }
 

@@ -105,8 +105,8 @@ class BrowserActions(
     }
     internal val options = BrowserPreferences(browser, preferences)
     internal val profileData = ProfileDataActions(browser, appDecisions)
-    internal var menuOpen by mutableStateOf(false)
-        private set
+    internal val menu = BrowserMenuState()
+    internal val menuOpen get() = menu.visible
     internal var panel by mutableStateOf<BrowserCommand?>(null)
         private set
     /** The overview may show a different group without making its tabs active. */
@@ -231,8 +231,7 @@ class BrowserActions(
         downloadAddress = null
         document = null
         dismissDownload()
-        menuOpen = false
-        extensionListRequested = false
+        menu.dismiss()
         shareTarget = null
         sharedLink = null
         sharedText = null
@@ -241,8 +240,9 @@ class BrowserActions(
         site = null
     }
 
-    internal var extensionListRequested = false
-        private set
+    internal fun backMenu() {
+        if (menuOpen && !menu.popExtensions()) dismiss()
+    }
 
     internal fun openCatalog(catalog: ExtensionCatalog): Boolean {
         if (!menuOpen || !context().enabled(EXTENSIONS) || !browser.openExtensionCatalog(catalog)) return false
@@ -264,8 +264,7 @@ class BrowserActions(
     internal fun invokePinned(item: ExtensionShortcut): Boolean {
         if (menuOpen || panel != null) return false
         if (!item.executable && current().extensionActions.any { it.id == item.id }) {
-            extensionListRequested = true
-            menuOpen = true
+            menu.open(item.id)
             return true
         }
         return browser.invokeExtension(item) != ExtensionInvocation.REJECTED
@@ -285,7 +284,7 @@ class BrowserActions(
 
     internal fun run(command: BrowserCommand): Boolean {
         val ctx = context()
-        if (command == BACK && menuOpen) { dismiss(); return true }
+        if (command == BACK && menuOpen) { backMenu(); return true }
         if (command == BACK && panel == null && ctx.state.webSelection != null) {
             ctx.state.webSelection?.dismiss()
             return true
@@ -322,7 +321,7 @@ class BrowserActions(
                 overviewMode = ctx.mode
                 panel = TABS
             }
-            MENU -> menuOpen = true
+            MENU -> menu.open()
             SEARCH_SETTINGS -> if (settings == null) panel = SEARCH_SETTINGS else settings.invoke()
             DIAGNOSTICS -> diagnostics()
         }

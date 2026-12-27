@@ -52,11 +52,14 @@ data class WindowState(
 /** A transient action identity owned by the originating document. Never part of session state. */
 data class ExtensionPanel(
     val shortcut: ExtensionShortcut, val instance: java.util.UUID, val title: String, val loading: Boolean,
-    /** Natural content height for this instance's current width, in physical pixels. */
+    /** Native auto-resize reports both axes together, in physical pixels after conversion. */
+    val contentWidth: Int? = null,
     val contentHeight: Int? = null,
-    /** A viewport-filling extension has a settled size but no intrinsic height. */
-    val sizeReady: Boolean = contentHeight != null,
-)
+) {
+    fun resized(width: Int, height: Int): ExtensionPanel =
+        if (width <= 0 || height <= 0 || width == contentWidth && height == contentHeight) this
+        else copy(contentWidth = width, contentHeight = height)
+}
 
 /** DISPATCHED means the engine received the click. Only the extension knows its asynchronous outcome. */
 enum class ExtensionInvocation { REJECTED, DISPATCHED, OPENED_PANEL }

@@ -58,7 +58,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         }
     }
     private val session = SourceViewport(nativePane, source, ::present)
-    private val profile = BrowserProfile(host, root, false, session)
+    private val profile = BrowserProfile(host, root, false, session, source::localFavicon)
     // Loading the catalog overlaps the rest of the window setup.
     private val searchModel = host.viewModels<SearchModel> {
         viewModelFactory { initializer { SearchModel(FileCatalog(root, silverpoetry.rainium.search.SearchCatalog(global = "bing")), FileEngineIcons(root)) } }

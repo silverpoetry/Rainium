@@ -27,7 +27,7 @@ import silverpoetry.rainium.browser.VideoAction.*
 /** Inline controls leave the page focused and the original media element attached. */
 @Composable
 internal fun VideoPill(video: PageVideo, autoExpand: Boolean, visible: Boolean,
-    launchPlayer: () -> Unit, perform: (VideoAction) -> Unit) {
+    launchPlayer: () -> Unit, chooseVideo: () -> Unit, perform: (VideoAction) -> Unit) {
     var expanded by remember(video.token) { mutableStateOf(video.playerOnly || autoExpand) }
     val colors = MaterialTheme.colorScheme
     val origin = video.externalOrigin?.takeIf { expanded && video.transferable }
@@ -63,6 +63,12 @@ internal fun VideoPill(video: PageVideo, autoExpand: Boolean, visible: Boolean,
                     Row(Modifier.weight(1f, fill = false).browserHorizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically) {
                         val buttons = ButtonDefaults.textButtonColors(contentColor = colors.inverseOnSurface)
+                        if (video.candidateCount > 1) {
+                            TextButton(onClick = chooseVideo, colors = buttons,
+                                contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                Text("切换 (" + video.candidateCount + ")", maxLines = 1)
+                            }
+                        }
                         if (video.playerOnly) {
                             TextButton(onClick = launchPlayer, colors = buttons, modifier = Modifier.widthIn(min = 112.dp)) {
                                 Text("独立播放")
@@ -80,15 +86,6 @@ internal fun VideoPill(video: PageVideo, autoExpand: Boolean, visible: Boolean,
                             TextButton(onClick = { perform(action) }, colors = buttons,
                                 modifier = Modifier.widthIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
                                 Text(if (video.paused) "继续" else "暂停")
-                            }
-                            if (video.seekable) {
-                                for (step in listOf(REWIND, FORWARD)) {
-                                    TextButton(onClick = { perform(step) }, colors = buttons,
-                                        contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.widthIn(min = 48.dp)
-                                        .semantics { contentDescription = if (step == REWIND) "后退十秒" else "前进十秒" }) {
-                                        Text(if (step == REWIND) "−10" else "+10")
-                                    }
-                                }
                             }
                             val next = when {
                                 video.speed < 1.5 -> FAST

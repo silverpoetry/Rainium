@@ -21,6 +21,7 @@ import androidx.activity.ComponentActivity;
 import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTask;
 import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeatureKey;
 import org.chromium.chrome.browser.ui.extensions.ExtensionUi;
+import org.chromium.chrome.browser.ui.favicon.FaviconHelper;
 import org.chromium.chrome.browser.recent_tabs.RecentlyClosedBridge;
 import org.chromium.chrome.browser.recent_tabs.RecentlyClosedBulkEvent;
 import org.chromium.chrome.browser.recent_tabs.RecentlyClosedGroup;
@@ -63,6 +64,7 @@ public final class ChromiumHost implements SourceTabs {
     private final @Nullable NativeSession mSession;
     private final SourceSettings mSettings;
     private @Nullable RecentlyClosedBridge mRecent;
+    private @Nullable FaviconHelper mHomeFavicons;
     private final SourceDownloads mDownloads = new SourceDownloads();
     private final Runnable mDispatch = this::dispatch;
     private final org.chromium.base.Callback<Boolean> mFullscreen = value -> schedule();
@@ -253,6 +255,8 @@ public final class ChromiumHost implements SourceTabs {
         if (mObserver != null) mObserver.destroy();
         mObserver = null;
         mDownloads.detach();
+        if (mHomeFavicons != null) mHomeFavicons.destroy();
+        mHomeFavicons = null;
         if (mRecent != null) mRecent.destroy();
         mRecent = null;
         if (mExtensions != null) mExtensions.disconnect();
@@ -291,6 +295,22 @@ public final class ChromiumHost implements SourceTabs {
     private @Nullable Tab current() {
         Tab tab = mSelector.getCurrentTab();
         return live(tab) ? tab : null;
+    }
+
+    // Recover missing shortcuts from this profile's existing favicon DB only.
+    // Request the exact page: host fallback could return another port's icon.
+    @Override
+    public void localFavicon(String url, Consumer<Bitmap> done) {
+        Tab tab = current();
+        if (mViewport == null || tab == null || tab.isOffTheRecord()) {
+            done.accept(null);
+            return;
+        }
+        if (mHomeFavicons == null) mHomeFavicons = new FaviconHelper();
+        if (!mHomeFavicons.getLocalFaviconImageForURL(tab.getProfile(), new GURL(url), 96, false,
+                    (image, iconUrl) -> done.accept(image))) {
+            done.accept(null);
+        }
     }
 
     private boolean homeTab(Tab tab) {
@@ -466,6 +486,7 @@ public final class ChromiumHost implements SourceTabs {
     public boolean load(String url) {
         Tab tab = current();
         if (tab == null) return false;
+        mSettings.prepareStore(tab, url);
         tab.loadUrl(new LoadUrlParams(url));
         return true;
     }

@@ -4,7 +4,8 @@ import java.util.UUID
 
 /** An opaque capability for one playback instance. No URL or native handle crosses this boundary. */
 data class PageVideo(val token: UUID, val paused: Boolean, val speed: Double, val seekable: Boolean,
-    val transferable: Boolean = false, val externalOrigin: MediaOrigin? = null, val playerOnly: Boolean = false) {
+    val transferable: Boolean = false, val externalOrigin: MediaOrigin? = null, val playerOnly: Boolean = false,
+    val candidateCount: Int = 1) {
     init { require(speed.isFinite() && speed > 0) }
     fun accepts(action: VideoAction): Boolean = if (playerOnly) action == VideoAction.DISMISS else when (action) {
         VideoAction.PLAY -> paused

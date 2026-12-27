@@ -7,6 +7,15 @@ import silverpoetry.rainium.browser.*
 import java.net.URI
 import java.util.UUID
 
+/** Keep an explicit selection through pause and media events from neighbouring players.
+ * Otherwise prefer the audible player and retain a stable target when page order changes. */
+internal fun videoTarget(choices: List<VideoChoice>, current: UUID?, picked: UUID?, audible: Set<UUID>): UUID? {
+    if (picked != null && choices.any { it.key == picked }) return picked
+    return choices.filter { it.playing }.maxByOrNull {
+        (if (it.key in audible) 2 else 0) + (if (it.key == current) 1 else 0)
+    }?.key ?: current?.takeIf { key -> choices.any { it.key == key } }
+}
+
 /** One main-frame document at a time. A page URL is never a playback capability. */
 internal class SourceMedia(
     private val source: SourceTabs,
@@ -22,6 +31,8 @@ internal class SourceMedia(
     private var expanded = false
     private var generation = 0L
     private var videos = emptyMap<UUID, Item>()
+    private var picked: UUID? = null
+    private var audible = emptySet<UUID>()
     private class Item(val id: Int, val video: PageVideo, val title: String, val media: DirectMedia?)
 
     var current: PageVideo? = null
@@ -34,6 +45,8 @@ internal class SourceMedia(
         epoch = document
         generation++
         videos = emptyMap()
+        picked = null
+        audible = emptySet()
         current = null
         dismissed = false
         expanded = false
@@ -63,10 +76,11 @@ internal class SourceMedia(
 
     // One trailing probe after a load or a media event. No timer for background tabs.
     private val scan = Runnable {
+        val document = generation
         if (enabled && !expanded && !dismissed) list { choices ->
-            if (!enabled || expanded || dismissed || !active) return@list
-            val choice = choices.firstOrNull { it.playing } ?: choices.firstOrNull { it.key == current?.token }
-            select(videos[choice?.key]?.video)
+            if (document != generation || !enabled || expanded || dismissed || !active) return@list
+            val target = videoTarget(choices, current?.token, picked, audible)
+            select(videos[target]?.video)
         }
     }
 
@@ -79,17 +93,23 @@ internal class SourceMedia(
 
     fun list(result: (List<VideoChoice>) -> Unit) {
         val before = generation
-        execute(null, "LIST") { json ->
+        // Preserve the selected media within the bounded result even on long feeds.
+        val retained = videos[picked ?: current?.token]?.id ?: 0
+        execute(null, "LIST", retained) { json ->
             val rows = json?.optJSONArray("rows")
             if (rows == null || before != generation) {
                 result(emptyList())
                 return@execute
             }
             val next = mutableMapOf<UUID, Item>()
+            val heard = mutableSetOf<UUID>()
+            val ids = mutableSetOf<Int>()
             val choices = (0 until minOf(rows.length(), 24)).mapNotNull { i ->
                 val row = rows.optJSONObject(i) ?: return@mapNotNull null
                 val id = row.optInt("id")
+                if (id <= 0 || !ids.add(id)) return@mapNotNull null
                 val token = videos.values.firstOrNull { it.id == id }?.video?.token ?: UUID.randomUUID()
+                if (row.optBoolean("audible")) heard += token
                 val resource = row.optString("src")
                 val uri = runCatching { URI(resource) }.getOrNull()
                 val origin = uri?.rawAuthority?.let { MediaOrigin.external(address, uri.scheme + "://" + it, policy) }
@@ -99,11 +119,15 @@ internal class SourceMedia(
                 val title = row.optString("title").trim().take(120).ifBlank { "视频 " + (i + 1) }
                 val seconds = row.optInt("duration").takeIf { it > 0 }?.div(1000)
                 val video = PageVideo(token, row.optBoolean("paused"), speed(row), row.optBoolean("seekable"),
-                    direct != null, origin.takeIf { direct != null })
+                    direct != null, origin.takeIf { direct != null }, candidateCount = rows.length().coerceIn(1, 24))
                 next[token] = Item(id, video, title, direct)
                 VideoChoice(token, i, title, seconds, !video.paused)
             }
-            if (!expanded) videos = next
+            if (!expanded) {
+                videos = next
+                audible = heard
+                picked = picked?.takeIf(next::containsKey)
+            }
             result(choices)
         }
     }
@@ -111,8 +135,9 @@ internal class SourceMedia(
     fun choose(choice: VideoChoice, result: (PageVideo?) -> Unit) {
         val item = videos[choice.key] ?: return result(null)
         execute(item, "CHECK") { row ->
-            val video = item.video.takeIf { row != null && !expanded }
+            val video = videos[choice.key]?.video?.takeIf { row != null && !expanded }
             if (video != null) {
+                picked = video.token
                 dismissed = false
                 select(video)
             }
@@ -228,9 +253,9 @@ internal class SourceMedia(
               const store = globalThis.__rainiumVideo ||= {next: 1, items: new WeakMap()};
               function item(v) {
                 let state = store.items.get(v);
-                if (!state || state.src !== v.currentSrc) {
+                if (!state || state.src !== v.currentSrc || state.stream !== v.srcObject) {
                   if (state?.close) state.close();
-                  state = {id: store.next++, src: v.currentSrc};
+                  state = {id: store.next++, src: v.currentSrc, stream: v.srcObject};
                   store.items.set(v, state);
                 }
                 return state;
@@ -243,14 +268,23 @@ internal class SourceMedia(
                 const node = videos[i], record = item(node);
                 if (id) {
                   if (id === record.id) { v = node; s = record; break; }
-                } else if (node.currentSrc || node.srcObject || node.readyState) {
+                } else if (!node.error && (node.currentSrc || node.srcObject || node.readyState)) {
+                  const paused = node.paused || node.ended;
+                  if (rows.length === 24) {
+                    if (paused && record.id !== pos) continue;
+                    const drop = rows.findLastIndex(row => row.paused && row.id !== pos);
+                    if (drop < 0 && record.id !== pos) continue;
+                    rows.splice(drop, 1);
+                  }
                   const src = record.src;
-                  rows.push({id: record.id, paused: node.paused || node.ended, speed: node.playbackRate,
+                  const caption = node.title || node.getAttribute('aria-label') ||
+                    node.closest('figure')?.querySelector('figcaption')?.textContent || document.title;
+                  rows.push({id: record.id, paused, speed: node.playbackRate,
+                    audible: !node.muted && node.volume > 0,
                     seekable: !!node.seekable.length, duration: ms(node.duration),
-                    title: (node.title || node.getAttribute('aria-label') || document.title).slice(0,120),
+                    title: caption.slice(0,120),
                     src: !node.mediaKeys && !node.srcObject && src.length <= 8192 &&
                         /^https?:/.test(src) ? src : ''});
-                  if (rows.length === 24) break;
                 }
               }
               if (op === 'LIST') return {rows};

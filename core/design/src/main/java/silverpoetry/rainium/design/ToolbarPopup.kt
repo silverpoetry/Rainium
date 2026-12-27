@@ -54,7 +54,8 @@ fun BoxScope.ToolbarPopup(
         contentPadding = PaddingValues(0.dp),
         onMeasured = onMeasured,
     ) {
-        GuardOverlayExit(!show)
+        // The popup content is mounted after the current page and retained through exit.
+        OverlayBackHandler { if (show) onDismissRequest() }
         Column(GridViewport(width, height).fillMaxWidth()) { content() }
     }
 }

@@ -11,7 +11,7 @@
 
 Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromium 扩展、智能播放器和悬浮工具栏** 放在一起，保留国内浏览器常用的单手操作。首页只放时钟、搜索框和你添加的网站，默认没有资讯流。
 
-**[下载 Android 预览版 · ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.1/Rainium-v0.1.0-preview.1-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.1)　[更新日志](CHANGELOG.md)
+**[下载 Android 预览版 · ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.2/Rainium-v0.1.0-preview.2-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.2)　[更新日志](CHANGELOG.md)
 
 ## 在手机上
 
@@ -39,7 +39,7 @@ Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromi
 
 **[智能播放器](docs/features.md#智能播放器)**　先在网页中播放视频，再点浮动工具条上的「播放器」。同页有多个视频时可从「本页视频」选择。支持倍速、滑动调节、画中画及适用场景下的后台播放。网站鉴权、受保护媒体和部分直播流可能仍需网页原生播放器。
 
-上图来自同一套 Android 程序在手机及平板尺寸下的实际运行。演示文章和无声短片由本地网页提供。地址栏中的回环地址仅用于这组演示。
+手机竖屏和平板横屏均直接截自实体设备。截图保留应用的原始分辨率，普通页面从系统状态栏下沿开始，全屏播放器展示完整屏幕。文中的「山间来信」和无声短片由本地演示站点提供，扩展面板使用仓库里的「纸间」示例。
 
 ## 第一次安装
 

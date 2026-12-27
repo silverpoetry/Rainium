@@ -132,6 +132,11 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     var preferencesOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var scanning by remember(state.selected, state.home) { mutableStateOf(false) }
     var layout by remember(homeStore) { mutableStateOf(initial?.home) }
+    // Bind the saved layout, never an editor draft or the filtered list shown in private mode.
+    val savedSites = layout?.sites
+    LaunchedEffect(browser.icons, savedSites) {
+        if (savedSites != null) browser.icons?.homeSites(savedSites)
+    }
     var homeEdit by remember(state.selected, state.home, homeStore) { mutableStateOf<HomeEditSession?>(null) }
     var editError by remember(state.selected) { mutableStateOf(false) }
     var readFailed by remember { mutableStateOf(false) }
@@ -235,7 +240,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     }
     var smallPlayer by remember(browser, state.selected, state.video?.token) { mutableStateOf(false) }
     var triedVideo by remember(browser, state.selected, state.video?.token) { mutableStateOf(false) }
-    val canTake = mode == BrowsingMode.REGULAR && state.video != null && actions.options[Option.VIDEO_ASSIST] &&
+    val canTake = mode == BrowsingMode.REGULAR && state.video?.candidateCount == 1 && actions.options[Option.VIDEO_ASSIST] &&
         actions.options[Option.AUTO_PLAYER] && !actions.menuOpen && !configure && !state.home && state.failure == null &&
         actions.panel == null && state.webChoice == null && state.repost == null
     LaunchedEffect(state.selected, state.video?.token, state.video?.paused, state.video?.transferable, canTake) {
@@ -378,7 +383,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     BackHandler {
         if (opening != null) opening = null
         else if (actions.showingPrompt()) return@BackHandler
-        else if (actions.menuOpen) actions.dismiss()
+        else if (actions.menuOpen) actions.backMenu()
         else if (state.webSelection != null && actions.panel == null) state.webSelection?.dismiss()
         else if (!actions.returnToCaller() && !actions.run(BACK)) exit()
     }
@@ -447,8 +452,15 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val fit = remember(bar, toolbarWidth, choices, window.floating, groupedTop) {
                 ToolbarFit.measure(bar, toolbarWidth, choices, window.floating, groupedTop)
             }
+            // The button that received the tap supplies the glass transform's bounds.
+            val pinAnchors = if (menuAnchor != null && fit.pinned.isNotEmpty()) {
+                fit.pinned.associate { item ->
+                    item.id to key(item.id) { rememberToolbarPopupAnchor() }
+                }
+            } else emptyMap()
             val homeInput = actions.panel == HOME_SEARCH
             val addressInput = online && actions.panel == ADDRESS
+            val finding = actions.panel == FIND
             val editing = homeInput || addressInput
             // isImeVisible flips at the start of dismissal, while the keyboard still has height.
             var settling by remember { mutableStateOf(false) }
@@ -498,6 +510,9 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 if (movableBar && gestureDriven) DockMotion(scope) else null
             }
             DisposableEffect(dockMotion) { onDispose { dockMotion?.dispose() } }
+            LaunchedEffect(finding, dockMotion) {
+                if (finding && wide) dockMotion?.expand()
+            }
             val compact = dockMotion?.compact ?: collapsed.value
             // Layout and hit testing end above the controls. The underlying
             // scrolling layer paints through the reserved band, even on first load.
@@ -510,11 +525,14 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val underlay = if (dock && !wide && !state.extensionManager) nativeInset else 0
             val extendBottom = nativeInset > 0 && (underlay == 0 || edge?.fixedBottom == true)
             val drawControls: @Composable () -> Unit = {
-                if (!toolbarLoaded) Spacer(Modifier.fillMaxWidth().height(if (wide) TabletNavigationHeight else NavigationRowHeight))
+                if (!toolbarLoaded || finding) {
+                    // The find editor takes over this row without moving the page or tab strip.
+                    Spacer(Modifier.fillMaxWidth().height(if (wide) TabletNavigationHeight else NavigationRowHeight))
+                }
                 else if (homeCommands != null) {
                     HomeEditor(homeCommands, kind)
                 } else NavigationBar(commands, actions, online, bar, fit, barAnchor, slotAnchor,
-                    menuButton = menuAnchor?.button ?: Modifier, motion = dockMotion) { index ->
+                    menuButton = menuAnchor?.button ?: Modifier, pinAnchors = pinAnchors, motion = dockMotion) { index ->
                     barPage = ToolbarDestination(bar, ToolbarSection.BUTTONS, index)
                 }
             }
@@ -569,11 +587,11 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             // Tablets without a bottom bar only need the small bottom sample during a notice.
             val glass = rememberDockBackdrop(
                 showBars && actions.options[Option.DOCK_BLUR] &&
-                    !immersivePlayer && !webIme && contentRendering.canDrawBackdrop(homeVisible) &&
-                    (homeVisible || dock || groupedTop || modalSample || selectionVisible || notice != null),
+                    !immersivePlayer && (!webIme || finding) && contentRendering.canDrawBackdrop(homeVisible) &&
+                    (homeVisible || dock || groupedTop || modalSample || finding || selectionVisible || notice != null),
                 browser, state, homeVisible, viewport, safeBottom, overlap + nativeInset - underlay, backdropUpdates = backdropUpdates,
                 overlayOnly = (groupedTop || extendBottom) && notice == null,
-                expanded = modalSample || selectionVisible || actions.menuOpen || actions.panel == ADDRESS || actions.panel == HOME_SEARCH ||
+                expanded = modalSample || finding || selectionVisible || actions.menuOpen || actions.panel == ADDRESS || actions.panel == HOME_SEARCH ||
                     state.extensionPanel != null || state.copyProposal != null,
             )
             if (pageBackdrop) silverpoetry.rainium.design.BindPageBackdrop(glass?.popupSource)
@@ -792,6 +810,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         if (video != null && !state.home && !imeVisible && handoff == null && documentPlayer == null) {
                             VideoPill(video, actions.options[Option.VIDEO_EXPAND],
                                 visible = canOverlay && notice == null && !selectionVisible,
+                                chooseVideo = { actions.run(VIDEOS) },
                                 launchPlayer = {
                                     triedVideo = true
                                     playVideo(video)
@@ -879,7 +898,17 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     .background(edge?.top ?: colors.surface))
             }
             CompositionLocalProvider(LocalGlassSource provides glass?.popupSource) {
-                PreparedMenu(commands, actions, bar, choices, menuAnchor,
+                if (finding) {
+                    if (!commands.enabled(FIND)) LaunchedEffect(Unit) { actions.dismiss() }
+                    else key(state.selected, state.address) {
+                        CompositionLocalProvider(LocalGlassSource provides
+                            (if (wide) toolbarGlass ?: glass?.popupSource else glass?.popupSource)) {
+                            FindOnPage(browser, wide, actions::dismiss)
+                        }
+                    }
+                } else PreparedMenu(commands, actions, bar, choices,
+                    // Find replaces the whole toolbar. Its detached button cannot be an exit target.
+                    anchor = actions.menu.entry.shortcutId?.let(pinAnchors::get) ?: menuAnchor,
                     ready = !online || homeStore == null || layout != null || readFailed,
                     settings = if (online) ({
                         actions.dismiss()
@@ -979,7 +1008,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             if (commands.enabled(PIN_HOME)) homePins?.add(state.title, state.address)
             actions.dismiss()
         }
-        VIDEOS, FIND, TEXT_SIZE -> {
+        VIDEOS, TEXT_SIZE -> {
             val tool = checkNotNull(actions.panel)
             if (!commands.enabled(tool)) LaunchedEffect(Unit) { actions.dismiss() }
             else key(state.selected, state.address, tool) {

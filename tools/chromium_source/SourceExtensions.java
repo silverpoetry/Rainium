@@ -22,6 +22,7 @@ import org.chromium.components.thinwebview.ThinWebViewFactory;
 import org.chromium.content_public.browser.WebContents;
 import org.chromium.ui.base.ActivityWindowAndroid;
 import org.chromium.ui.base.ViewAndroidDelegate;
+import org.chromium.ui.base.ViewUtils;
 import org.chromium.ui.modaldialog.ModalDialogManager;
 
 import java.util.ArrayList;
@@ -133,12 +134,12 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
         mSurface.attachWebContents(page, content, new ThinWebViewAttachParams.Builder().build());
         contents.setDelegate(new ExtensionActionPopupContents.Delegate() {
             @Override public void resizeDueToAutoResize(int width, int height) {
-                if (mPopup != contents || mViewport == null || height <= 0) return;
-                float scale = mActivity.getResources().getDisplayMetrics().density;
-                mViewport.panelSize(Math.round(height * scale));
+                if (mPopup != contents || mViewport == null || width <= 0 || height <= 0) return;
+                mViewport.panelSize(
+                        ViewUtils.dpToPx(mActivity, width), ViewUtils.dpToPx(mActivity, height));
             }
             @Override public void onLoaded() {
-                if (mPopup == contents && mViewport != null) mViewport.panelSize(0);
+                if (mPopup == contents && mViewport != null) mViewport.panelLoaded();
             }
             @Override public boolean handleKeyboardEvent(@Nullable KeyEvent event) {
                 return false;

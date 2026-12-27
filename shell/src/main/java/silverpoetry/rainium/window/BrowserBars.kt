@@ -147,6 +147,7 @@ internal fun NavigationBar(
     commands: CommandContext, actions: BrowserActions, online: Boolean, toolbar: Toolbar,
     fit: ToolbarFit, modifier: Modifier = Modifier, addressSlot: Modifier = Modifier,
     editing: BarEditing? = null, managePins: (() -> Unit)? = null,
+    pinAnchors: Map<String, silverpoetry.rainium.design.ToolbarPopupAnchor?> = emptyMap(),
     menuButton: Modifier = Modifier, motion: DockMotion? = null, editGap: ((Int) -> Unit)? = null,
 ) {
     val wide = toolbar.kind == ToolbarKind.TABLET
@@ -227,7 +228,8 @@ internal fun NavigationBar(
                                 val target = if (editing != null) control else base.clickable(role = Role.Button) {
                                     actions.invokePinned(addon)
                                 }.semantics { contentDescription = label }
-                                Box(target.size(48.dp), contentAlignment = Alignment.Center) { ExtensionIcon(actions, addon, size = 21.dp) }
+                                Box(Modifier.then(pinAnchors[addon.id]?.button ?: Modifier).then(target).size(48.dp),
+                                    contentAlignment = Alignment.Center) { ExtensionIcon(actions, addon, size = 21.dp) }
                             } else if (slot == ADDRESS) {
                                 // Pins precede the host in the grouped bar and follow it in Material.
                                 val offset = if (wide) {
@@ -248,7 +250,8 @@ internal fun NavigationBar(
                                     IconButton(onClick = {
                                         if (editing == null) actions.invokePinned(item) else managePins?.invoke()
                                     }, enabled = editing == null || editing.free && managePins != null,
-                                        modifier = Modifier.size(48.dp).semantics { contentDescription = description + item.title }) {
+                                        modifier = (pinAnchors[item.id]?.button ?: Modifier).size(48.dp)
+                                            .semantics { contentDescription = description + item.title }) {
                                         ExtensionIcon(actions, item)
                                     }
                                 }

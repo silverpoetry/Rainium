@@ -31,6 +31,7 @@ import java.util.function.Supplier;
 import silverpoetry.rainium.browser.ClearingResult;
 import silverpoetry.rainium.browser.DataCategory;
 import silverpoetry.rainium.browser.DataPeriod;
+import silverpoetry.rainium.browser.ExtensionCatalog;
 import silverpoetry.rainium.browser.SiteFeature;
 import silverpoetry.rainium.browser.SiteRule;
 import silverpoetry.rainium.browser.SiteValue;
@@ -52,6 +53,22 @@ final class SourceSettings implements SourceProfile {
     private @Nullable Profile regular() {
         Tab tab = mCurrent.get();
         return tab == null || tab.isOffTheRecord() ? null : tab.getProfile();
+    }
+
+    // Mobile Edge Add-ons redirects to the Edge app installer before the catalog renders.
+    // Use Chromium's exact-origin setting for both the initial page and in-store navigations.
+    // Never change global mode, explicit per-site choices or a managed profile.
+    void prepareStore(Tab tab, String address) {
+        if (tab.isOffTheRecord() || !address.startsWith("https://microsoftedge.microsoft.com/")
+                || ExtensionCatalog.identify(address) != ExtensionCatalog.EDGE) return;
+        Profile profile = tab.getProfile();
+        int type = ContentSettingsType.REQUEST_DESKTOP_SITE;
+        GURL url = new GURL(address);
+        if (!WebsitePreferenceBridge.isContentSettingManaged(profile, type)
+                && WebsitePreferenceBridge.isContentSettingGlobal(profile, type, url, url)) {
+            WebsitePreferenceBridge.setContentSettingCustomScope(
+                    profile, type, "https://microsoftedge.microsoft.com:443", "*", ContentSetting.ALLOW);
+        }
     }
 
     void defaultDesktop(boolean enabled) {

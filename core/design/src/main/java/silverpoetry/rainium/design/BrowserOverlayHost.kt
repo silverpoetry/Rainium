@@ -82,13 +82,17 @@ fun BindPageBackdrop(source: GlassSource?) {
  * departing surface in charge of Back until its actual transition completes. */
 @Composable
 internal fun GuardOverlayExit(closing: Boolean) {
-    if (!closing) return
+    if (closing) OverlayBackHandler {}
+}
+
+@Composable
+internal fun OverlayBackHandler(onBack: () -> Unit) {
     if (androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner.current != null) {
         val state = androidx.navigationevent.compose.rememberNavigationEventState(
             currentInfo = androidx.navigationevent.NavigationEventInfo.None)
-        androidx.navigationevent.compose.NavigationBackHandler(state = state, onBackCompleted = {})
+        androidx.navigationevent.compose.NavigationBackHandler(state = state, onBackCompleted = onBack)
     } else if (androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current != null) {
-        androidx.activity.compose.BackHandler { }
+        androidx.activity.compose.BackHandler(onBack = onBack)
     }
 }
 

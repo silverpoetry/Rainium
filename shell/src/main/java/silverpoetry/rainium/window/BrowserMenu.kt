@@ -2,8 +2,9 @@ package silverpoetry.rainium.window
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import silverpoetry.rainium.design.menuSpring
 import androidx.compose.animation.togetherWith
 
 import silverpoetry.rainium.design.browserVerticalScroll
@@ -108,22 +109,20 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
     val entries = remember(bar, page.home, commands.mode, page.canBack, page.canForward, byId.keys) {
         bar.visibleMenu(page.home, commands.mode, page.canBack, page.canForward, byId.keys)
     }
-    var extensions by remember { mutableStateOf(false) }
-    val close = { if (extensions) extensions = false else actions.dismiss() }
+    val entry = actions.menu.entry
+    val shortcut = entry.shortcutId?.let(byId::get)
     val body = @Composable {
         // GlassTransformPopup owns its viewport and vertical scroll.
         val scroll = if (anchor == null) Modifier.browserVerticalScroll(rememberScrollState()) else Modifier
-        AnimatedContent(extensions, modifier = Modifier.fillMaxWidth().then(scroll),
+        AnimatedContent(entry.extensions, modifier = Modifier.fillMaxWidth().then(scroll),
             label = "menuPage", transitionSpec = {
-                val direction = if (targetState) 1 else -1
-                (slideInHorizontally(BrowserMotion.step()) { direction * it } togetherWith
-                    slideOutHorizontally(BrowserMotion.step()) { -direction * it })
+                (fadeIn(menuSpring(true)) togetherWith fadeOut(menuSpring(false)))
                     .using(SizeTransform { _, _ -> BrowserMotion.step() })
             }) { showList ->
-            Column(Modifier.fillMaxWidth().blockMovingTouches(showList != extensions).padding(horizontal = 14.dp)
+            Column(Modifier.fillMaxWidth().blockMovingTouches(showList != entry.extensions).padding(horizontal = 14.dp)
                 .padding(bottom = 16.dp).semantics { paneTitle = if (showList) "扩展" else "浏览器菜单" }) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (showList) IconButton({ extensions = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回菜单") }
+                    if (showList && entry.shortcutId == null) IconButton(actions::backMenu) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回菜单") }
                     Text(if (showList) "扩展" else "菜单", Modifier.weight(1f).padding(start = 8.dp),
                         style = if (LocalMiuix.current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
                     if (showList) {
@@ -197,12 +196,15 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                     }
                 } else {
                     BrowserMenuGrid(entries, columns, byId, commands, actions,
-                        changePins = edit?.let { { it(ToolbarSection.MENU) } }, showExtensions = { extensions = true })
+                        changePins = edit?.let { { it(ToolbarSection.MENU) } }, showExtensions = actions.menu::showExtensions)
                 }
             }
         }
     }
-    MenuSurface(actions, wide, anchor, close, onOpen = { extensions = actions.extensionListRequested }, content = body)
+    MenuSurface(actions, wide, anchor, actions::backMenu, shortcut) {
+        // Reset the inner page transition without restarting the outer glass transform.
+        key(entry) { body() }
+    }
 }
 
 /** The same menu is used in the live sheet and in the layout editor.
@@ -273,7 +275,7 @@ internal fun BrowserMenuGrid(
 @Composable
 private fun MenuGrip(actions: BrowserActions, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(40.dp).semantics {
-        contentDescription = "菜单手柄"
+        contentDescription = if (actions.menu.entry.extensions) "扩展手柄" else "菜单手柄"
         dismiss { actions.dismiss(); true }
     }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f), CircleShape))
@@ -282,13 +284,12 @@ private fun MenuGrip(actions: BrowserActions, modifier: Modifier = Modifier) {
 
 @Composable
 private fun MenuSurface(actions: BrowserActions, wide: Boolean, anchor: ToolbarPopupAnchor?,
-    close: () -> Unit, onOpen: () -> Unit, content: @Composable () -> Unit) {
+    close: () -> Unit, shortcut: ExtensionShortcut?, content: @Composable () -> Unit) {
     val shown = actions.menuOpen
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val motion = remember(wide, anchor) { MenuMotion(scope, initial = if (anchor == null) 0f else 1f) }
     LaunchedEffect(shown, motion) {
-        if (shown) onOpen()
         if (anchor == null) motion.settle(shown) else if (!shown) motion.settle(true)
     }
     if (anchor != null) {
@@ -304,7 +305,10 @@ private fun MenuSurface(actions: BrowserActions, wide: Boolean, anchor: ToolbarP
                     else translate(top = offset) { this@drawWithContent.drawContent() }
                 },
                 onMeasured = { motion.height = it.height },
-                icon = { ToolbarGlyph(MENU) },
+                icon = {
+                    if (shortcut == null) ToolbarGlyph(MENU)
+                    else ExtensionIcon(actions, shortcut, size = 21.dp)
+                },
             ) {
                 if (!wide) MenuGrip(actions, Modifier.menuHandle(motion, actions, close, gripOnly = true))
                 content()

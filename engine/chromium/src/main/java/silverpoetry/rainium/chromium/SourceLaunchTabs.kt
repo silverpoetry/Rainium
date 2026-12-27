@@ -60,6 +60,7 @@ class SourceLaunchTabs : SourceTabs {
         send { it.load(url) }
         return true
     }
+    override fun localFavicon(url: String, done: Consumer<Bitmap?>) = send { it.localFavicon(url, done) }
     override fun open(privateMode: Boolean) = send { it.open(privateMode) }
     override fun extensions(): Boolean {
         live?.let { return it.extensions() }

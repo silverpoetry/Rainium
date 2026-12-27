@@ -71,7 +71,10 @@ class Tablet:
         installed = self.shell("pm", "list", "packages", "-u", self.package).splitlines()
         if "package:" + self.package in installed or self.receipt.exists():
             raise RuntimeError("Existing installation or receipt. Refusing to replace anything.")
-        result = self.adb("install", "--user", "0", "-t", apk, timeout=210)
+        # A neighbouring v4 .idsig can silently select IncFS. Keep launch
+        # comparisons on the ordinary install path, with ART install-time dexopt.
+        result = self.adb("install", "--no-incremental", "--no-streaming",
+                          "--user", "0", "-t", apk, timeout=210)
         if "Success" not in result.splitlines():
             raise RuntimeError(result[:200])
         with self.receipt.open("x", encoding="utf-8") as file:

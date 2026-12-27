@@ -96,6 +96,18 @@ fun CommandChoiceGroup(title: String, icon: ImageVector, options: List<String>, 
 
 private val LocalCommandHost = staticCompositionLocalOf<CommandHost?> { null }
 
+/** A closing child still owns Back until MIUIX reports that its exit has finished. */
+internal inline fun dismissCommandLayer(
+    visible: Boolean, choicesExpanded: Boolean?, collapseChoices: () -> Unit, dismiss: () -> Unit,
+) {
+    if (!visible) return
+    when (choicesExpanded) {
+        true -> collapseChoices()
+        false -> Unit
+        null -> dismiss()
+    }
+}
+
 @Composable
 internal fun CommandMenuHost(blur: Boolean, content: @Composable () -> Unit) {
     val view = LocalView.current
@@ -108,6 +120,15 @@ internal fun CommandMenuHost(blur: Boolean, content: @Composable () -> Unit) {
     val page = menu?.choices
     val expanded = visible && page?.expanded == true
     val layer = if (source != null && page != null) rememberGlassSource() else null
+    val dismissTop = {
+        if (menu != null && host.menu === menu) {
+            val child = menu.choices
+            dismissCommandLayer(menu.visible, child?.expanded, { child?.expanded = false }) {
+                menu.visible = false
+                menu.dismiss()
+            }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.matchParentSize().glassSource(layer)) {
             Box(Modifier.matchParentSize().glassSource(recording)
@@ -115,11 +136,7 @@ internal fun CommandMenuHost(blur: Boolean, content: @Composable () -> Unit) {
                 CompositionLocalProvider(LocalCommandHost provides host, content = content)
             }
             if (LocalMiuix.current) key(host.transitionId) {
-                val close = {
-                    if (expanded) page?.expanded = false else if (visible) menu?.dismiss()
-                    Unit
-                }
-                CommandPopup(visible, expanded, close, menu, source) {
+                CommandPopup(visible, expanded, dismissTop, menu, source) {
                     if (menu != null) {
                         // Retain the source while the departing panel still samples it.
                         DisposableEffect(menu) {
@@ -131,7 +148,6 @@ internal fun CommandMenuHost(blur: Boolean, content: @Composable () -> Unit) {
                 }
             }
         }
-        GuardOverlayExit(menu != null && (!visible || page?.expanded == false))
         if (LocalMiuix.current) key(host.transitionId) {
             val close = { page?.expanded = false }
             val focus = remember { FocusRequester() }
@@ -164,6 +180,9 @@ internal fun CommandMenuHost(blur: Boolean, content: @Composable () -> Unit) {
                 }
             }
             LaunchedEffect(expanded) { if (expanded && input.inputMode == InputMode.Keyboard) focus.requestFocus() }
+            // Both popup transitions are precomposed before later pages register Back.
+            // Register at opening so the page and its anchor stay put through the exit.
+            if (menu != null) OverlayBackHandler(dismissTop)
         }
     }
 }

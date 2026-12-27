@@ -140,3 +140,16 @@ sha256sum "$signed"
 ```
 
 签名后应再次核对应用 ID、证书指纹和 SHA-256。签名密钥不同会改变文件摘要。正式发布前还应分别验证普通及无痕窗口中的导航、下载、扩展和视频播放。
+
+## 设备安装与启动对照
+
+本机用 ADB 测启动时，先确认目标设备、包名和签名。下例用于更新已安装的同签名公开包，保留应用数据。将 `SERIAL` 设为该设备的 ADB 序列号。
+
+```sh
+adb -s "$SERIAL" install --no-incremental --no-streaming -r --user 0 "$signed"
+adb -s "$SERIAL" shell pm art dump silverpoetry.rainium.browser
+```
+
+签名工具可能在 APK 旁生成 `.idsig`，支持增量安装的设备可能因此使用 IncFS。[ADB 的安装选项](https://developer.android.com/tools/adb#pm) 中 `--no-incremental` 可关闭这条路径。[Android ART 服务文档](https://android.googlesource.com/platform/art/+/android16-qpr2-release/libartservice/service/README.md) 说明增量安装会跳过安装时的 dexopt。这个选项只影响设备安装，GN 仍然复用原有编译输出。
+
+在支持的系统上记录 `pm art dump` 的编译状态与原因。分别比较首次启动和后续冷启动，保持设备、窗口尺寸和启动入口一致。单独记录窗口显示、按钮响应和网页可用的时间。

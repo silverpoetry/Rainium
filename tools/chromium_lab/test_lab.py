@@ -2,14 +2,36 @@ from __future__ import annotations
 
 import hashlib
 from http.client import HTTPConnection
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 from apply_sample import patch_activity, patch_manifest, patch_rules
 from lab_site import DIGEST, FILE, serve
+from tablet import REVIEW, Tablet
 from verify_smoke import check_extension, check_processes, check_storage, check_transfers
 
 
 class LabTests(unittest.TestCase):
+    def test_signed_sample_always_uses_a_regular_install(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "sample.apk"
+            path.write_bytes(b"fixture")
+            path.with_suffix(".apk.idsig").touch()
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            pad = Mock(spec=Tablet, package=REVIEW, serial="isolated",
+                       receipt=Path(temp) / "install.json")
+            pad.shell.return_value = ""
+            pad.adb.return_value = "Success"
+            pad.verify.return_value = digest
+            manifest = f"package: name='{REVIEW}'".encode()
+            with patch("tablet.subprocess.check_output", return_value=manifest):
+                self.assertEqual(digest, Tablet.install(pad, path, digest, Path("aapt2")))
+            args = pad.adb.call_args.args
+            self.assertIn("--no-incremental", args)
+            self.assertNotIn("-r", args)
+
     def test_dock_must_not_resize_blink_on_release(self):
         from verify_dock import assert_gesture
         scroll = [0, 445, 48, 497]

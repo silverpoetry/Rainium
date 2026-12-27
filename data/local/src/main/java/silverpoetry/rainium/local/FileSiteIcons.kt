@@ -6,15 +6,22 @@ import android.os.Handler
 import android.os.Looper
 import android.util.AtomicFile
 import android.util.LruCache
+import silverpoetry.rainium.browser.HomeSite
 import silverpoetry.rainium.browser.IconOrigin
 import silverpoetry.rainium.platform.SiteIcons
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
+import java.util.function.Consumer
 import java.util.concurrent.Executors
 
 /** Main-thread subscriptions, ordered background IO. No URL or hostname in files or filenames. */
-class FileSiteIcons(private val directory: File) : SiteIcons {
+class FileSiteIcons(
+    directory: File,
+    homeDirectory: File,
+    private val localIcon: (String, Consumer<Bitmap?>) -> Unit,
+) : SiteIcons {
+    private val files = SiteIconFiles(directory, homeDirectory, ::read, ::write)
+    private var home: Map<IconOrigin, String>? = null
     private val cache = LruCache<IconOrigin, Bitmap>(48)
     // Bound negative entries separately so missing icons never evict real images.
     private val missing = LruCache<IconOrigin, Boolean>(128)
@@ -29,23 +36,59 @@ class FileSiteIcons(private val directory: File) : SiteIcons {
         group.add(update)
         val current = cache.get(origin)
         if (current != null || missing.get(origin) == true) update(current)
-        else if (origin !in pending) {
-            val token = Any()
-            pending[origin] = token
-            io.execute {
-                val bitmap = read(file(origin))
-                main.post {
-                    if (pending[origin] !== token) return@post
-                    pending.remove(origin)
-                    if (bitmap != null) cache.put(origin, bitmap) else missing.put(origin, true)
-                    notify(origin, bitmap)
-                }
-            }
-        }
+        else if (origin !in pending) load(origin, home?.get(origin))
         return AutoCloseable {
             group.remove(update)
             if (group.isEmpty() && listeners[origin] === group) listeners.remove(origin)
         }
+    }
+
+    override fun homeSites(sites: List<HomeSite>) {
+        val next = automaticSites(sites)
+        val previous = home
+        if (previous == next) return
+        home = next
+        io.execute { files.retain(next.keys) }
+        previous?.keys?.forEach { origin ->
+            if (origin !in next) {
+                pending.remove(origin)
+                missing.remove(origin)
+            }
+        }
+        next.forEach { (origin, url) ->
+            if (previous?.get(origin) == url) return@forEach
+            val image = cache.get(origin)
+            if (image != null) io.execute { files.save(origin, image, pinned = true) }
+            else {
+                missing.remove(origin)
+                load(origin, url)
+            }
+        }
+    }
+
+    private fun load(origin: IconOrigin, homeUrl: String?) {
+        val token = Any()
+        pending[origin] = token
+        io.execute {
+            val bitmap = files.load(origin, pinned = homeUrl != null)
+            main.post {
+                if (pending[origin] !== token) return@post
+                if (bitmap == null && homeUrl != null) {
+                    // A late local lookup cannot replace a live favicon or resurrect a removed shortcut.
+                    localIcon(homeUrl) { recovered ->
+                        if (pending[origin] !== token) return@localIcon
+                        if (recovered != null) record(origin, recovered)
+                        if (pending[origin] === token) complete(origin, null)
+                    }
+                } else complete(origin, bitmap)
+            }
+        }
+    }
+
+    private fun complete(origin: IconOrigin, image: Bitmap?) {
+        pending.remove(origin)
+        if (image != null) cache.put(origin, image) else missing.put(origin, true)
+        notify(origin, image)
     }
 
     override fun record(origin: IconOrigin, icon: Bitmap) {
@@ -57,45 +100,38 @@ class FileSiteIcons(private val directory: File) : SiteIcons {
         pending.remove(origin)
         missing.remove(origin)
         if (cache.get(origin)?.sameAs(image) == true) return
-        cache.put(origin, image)
-        notify(origin, image)
-        io.execute {
-            try {
-                val target = AtomicFile(file(origin))
-                val stream = target.startWrite()
-                try {
-                    if (!image.compress(Bitmap.CompressFormat.PNG, 100, stream)) throw IOException()
-                    target.finishWrite(stream)
-                } catch (_: IOException) {
-                    target.failWrite(stream)
-                }
-                val entries = files()
-                if (entries.size > 256) entries.sortedBy { it.lastModified() }.take(entries.size - 256).forEach { it.delete() }
-            } catch (_: IOException) {
-                // Storage pressure must not fail navigation. Keep the memory copy.
-            }
-        }
+        val pinned = home?.containsKey(origin) == true
+        io.execute { files.save(origin, image, pinned) }
+        complete(origin, image)
     }
 
     override fun clear() {
-        pending.clear()
+        val keep = home?.keys.orEmpty()
+        pending.keys.retainAll(keep)
         missing.evictAll()
-        cache.evictAll()
-        io.execute { files().forEach { it.delete() } }
-        listeners.keys.toList().forEach { notify(it, null) }
+        cache.snapshot().keys.filterNot { it in keep }.forEach { cache.remove(it) }
+        io.execute { files.clear() }
+        listeners.keys.filterNot { it in keep }.forEach { notify(it, null) }
     }
 
     private fun notify(origin: IconOrigin, bitmap: Bitmap?) {
         listeners[origin]?.toList()?.forEach { it(bitmap) }
     }
 
-    private fun file(origin: IconOrigin): File {
-        val digest = MessageDigest.getInstance("SHA-256").digest(origin.value.toByteArray())
-        val key = android.util.Base64.encodeToString(digest, android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
-        return File(directory, "$key.png")
+    private fun write(file: File, image: Bitmap) {
+        try {
+            val target = AtomicFile(file)
+            val stream = target.startWrite()
+            try {
+                if (!image.compress(Bitmap.CompressFormat.PNG, 100, stream)) throw IOException()
+                target.finishWrite(stream)
+            } catch (_: IOException) {
+                target.failWrite(stream)
+            }
+        } catch (_: IOException) {
+            // Storage pressure must not fail navigation. Keep the memory copy.
+        }
     }
-
-    private fun files() = directory.listFiles { file -> file.extension == "png" }.orEmpty()
 
     private fun read(file: File): Bitmap? {
         if (file.length() !in 1..65536L) return null
