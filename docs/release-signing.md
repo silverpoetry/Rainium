@@ -42,3 +42,9 @@ apksigner.bat verify --verbose --print-certs $apk
 4. 在通过检查的提交打标签。发布同一版本的 APK、SHA-256、构建记录和示例扩展。下载回读，核对摘要和标签指向。修订另发版本。
 
 仓库 CI 负责 Android 模块和接入工具检查。完整的 Chromium 原生编译与签名在发布环境中独立完成。
+
+[发布验证工作流](../.github/workflows/verify-release.yml)会在 GitHub 发布后下载实际附件，核对标签、签名、文件摘要、内嵌声明和原生库。也可在安装 Android SDK Build Tools 并将其加入 PATH 后运行以下命令，目录应包含全部五个附件。
+
+```bash
+python3 -B tools/verify_release.py ./release v0.1.0-preview.1 "$(git rev-parse v0.1.0-preview.1^{commit})"
+```

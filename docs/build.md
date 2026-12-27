@@ -10,7 +10,7 @@ Rainium 的界面和 Chromium 接入改动随同一份源码发布。**完整浏
 
 ## 先验证界面和构建工具
 
-安装 JDK 21、Python 3.11+、Android SDK Platform 37.2 和 Build Tools 37.0.0，设置 `JAVA_HOME`、`ANDROID_HOME`。首次运行需联网获取 Gradle 和依赖。在 Rainium 仓库根目录执行以下命令，Windows 可将 `./gradlew` 换为 `gradlew.bat`，将 `python3` 换为 `python`。
+安装 JDK 21、Python 3.11+、Android SDK Platform 37.2 和 Build Tools 37.0.0，设置 `JAVA_HOME`、`ANDROID_HOME`。首次运行需联网获取 Gradle 和依赖。隔离截图测试工具依赖 Pillow，运行测试前可在虚拟环境中执行 `python3 -m pip install Pillow`。在 Rainium 仓库根目录执行以下命令，Windows 可将 `./gradlew` 换为 `gradlew.bat`，将 `python3` 换为 `python`。
 
 ```sh
 ./gradlew --console=plain testDebugUnitTest :app:assembleDebug
