@@ -25,6 +25,9 @@ interface BrowserViewport : BrowserWindow {
     fun readViewportEdges(notify: (ViewportEdges?) -> Unit)
     /** Foreground paint, color and scroll-end notifications. Unsubscribe on cover or disposal. */
     fun observeEdgeFrames(listener: () -> Unit): AutoCloseable?
+    /** Only the foreground, committed store listing may initiate installation. */
+    fun storeState(id: String): Int
+    fun installStoreFile(id: String, path: String, done: (String) -> Unit): Boolean
     fun extensionView(panel: ExtensionPanel): View?
     fun extensionIcon(shortcut: ExtensionShortcut): Bitmap?
 }

@@ -795,9 +795,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                     Text(failure.problem.description)
                                 }
                             }
-                            BottomNotice.EXTENSION -> EdgeDownload(state,
-                                Modifier.align(if (state.extensionManager) Alignment.BottomCenter else Alignment.BottomEnd)
-                                    .zIndex(1f).padding(16.dp))
+                            BottomNotice.EXTENSION -> EdgeDownload(browser, state,
+                                Modifier.align(Alignment.BottomCenter).zIndex(1f).padding(12.dp))
                             BottomNotice.SESSION, null -> Unit
                         }
                         BrowserNotice(state, display = notice == BottomNotice.SESSION, modifier = message)
@@ -836,7 +835,9 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         if (state.home || (online && preparing && fromHome)) {
                             if (homeContentReady) {
                                 val interactive = state.home && opening == null
-                                Box(if (interactive) arrival else Modifier.clearAndSetSemantics {}) {
+                                // Freeze input, not geometry. Removing the edit affordances or
+                                // the empty site row would reflow the home before first paint.
+                                Box(if (interactive) arrival else Modifier.blockMovingTouches(true).clearAndSetSemantics {}) {
                                     LocalHome(mode == BrowsingMode.PRIVATE, { if (interactive) actions.run(HOME_SEARCH) },
                                         displayed ?: HomeLayout(), contentRendering.active,
                                         if (layout != null || readFailed) ({
@@ -848,8 +849,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                             }
                                         }) else null,
                                         { if (interactive) navigate(it) }, picture, state.restorableTabs, editing,
-                                        { homeSlot = it }, kind, homeCommands, if (interactive) homePins else null,
-                                        if (interactive && online && scanner != null && editor == null && !editing) {
+                                        { homeSlot = it }, kind, homeCommands, homePins,
+                                        if (online && scanner != null && editor == null && !editing) {
                                             { scanning = true }
                                         } else null,
                                         { from, to ->

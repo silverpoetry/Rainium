@@ -96,6 +96,19 @@ class TabTransitionTest {
         assertEquals(HomeFrame(window, 1f, 0f, 0f), previous)
     }
 
+    @Test fun newTabOverrideReleasesGridWithoutAnimatingLocalHome() = runBlocking {
+        val request = NewTabRequest(home, BrowsingMode.REGULAR, TransformOrigin.Center)
+        val third = TabInfo(TabId(), BrowsingMode.REGULAR)
+        val selected = home.copy(selected = third, tabs = home.tabs + third, home = false,
+            address = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/index.html")
+        assertTrue(request.awaitDestination(flowOf(home, selected)))
+        assertEquals(CANCELLED, request.phase(selected))
+        assertFalse(request.awaitDestination(flowOf(selected.copy(selected = second))))
+        assertFalse(request.awaitDestination(flowOf(selected.copy(address = "https://example.test/"))))
+        assertFalse(NewTabRequest(home, BrowsingMode.PRIVATE, TransformOrigin.Center)
+            .awaitDestination(flowOf(selected)))
+    }
+
     @Test fun noOpaquePlaceholderExpandsOverAPrivateOrEvictedHome() {
         for (tick in 0..100) {
             val progress = tick / 100f

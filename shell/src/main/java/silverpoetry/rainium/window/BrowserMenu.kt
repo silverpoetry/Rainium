@@ -188,9 +188,7 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                                 }
                             }
                         }
-                        Text(if (android.os.Build.VERSION.SDK_INT >= 29 && context.applicationContext is silverpoetry.rainium.platform.ExtensionStore)
-                            "在 Edge 详情页点「下载扩展」。本地 CRX 或 ZIP 可从扩展管理导入。"
-                            else "本地 CRX 或 ZIP 文件可从扩展管理导入。",
+                        Text("打开 Edge 扩展详情页，在底部「添加到 Rainium」中点「安装」。",
                             Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }

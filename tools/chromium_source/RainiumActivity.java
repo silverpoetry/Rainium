@@ -216,7 +216,9 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         mHost = new ChromiumHost(this, task, mHome);
         if (mLaunchTabs != null) mLaunchTabs.bind(mHost);
         Tab initial = intent == null ? null : receive(intent);
-        if (initial == null) newTab(false);
+        // The launcher and Home always open Rainium. Only a user-created
+        // normal tab may be claimed by an enabled new-tab extension.
+        if (initial == null) createTab(false, homeUrl());
         else if (Intent.ACTION_VIEW.equals(intent.getAction())) mLaunch.expectDocument(initial.getId());
         mLifecycle.dispatchNativeInitializationFinished();
         if (mStarted) mLifecycle.dispatchOnStartWithNative();
@@ -254,6 +256,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         GURL url = new GURL(link);
         if (!url.isValid() || url.getHost().isEmpty()
                 || !("http".equals(url.getScheme()) || "https".equals(url.getScheme()))) return null;
+        SourceSettings.prepareStore(ProfileManager.getLastUsedRegularProfile(), url.getSpec());
         Tab tab = mRegular.createNewTab(new LoadUrlParams(url.getSpec()),
                 TabLaunchType.FROM_EXTERNAL_APP, null);
         if (tab != null) mHost.deliver(tab, null);
@@ -266,7 +269,13 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         else if (receive(intent) != null) setIntent(intent);
     }
     @Override public void newTab(boolean privateMode) {
-        creator(privateMode).createNewTab(new LoadUrlParams(homeUrl()),
+        String override = privateMode ? "" : org.chromium.chrome.browser.ui.extensions.ExtensionUtilBridge
+                .newTabOverride(ProfileManager.getLastUsedRegularProfile());
+        createTab(privateMode, override.isEmpty() ? homeUrl() : override);
+    }
+
+    private void createTab(boolean privateMode, String url) {
+        creator(privateMode).createNewTab(new LoadUrlParams(url),
                 TabLaunchType.FROM_CHROME_UI, null);
     }
     @Override public boolean managesSessions() { return true; }

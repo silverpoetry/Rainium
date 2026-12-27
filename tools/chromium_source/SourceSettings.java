@@ -58,10 +58,9 @@ final class SourceSettings implements SourceProfile {
     // Mobile Edge Add-ons redirects to the Edge app installer before the catalog renders.
     // Use Chromium's exact-origin setting for both the initial page and in-store navigations.
     // Never change global mode, explicit per-site choices or a managed profile.
-    void prepareStore(Tab tab, String address) {
-        if (tab.isOffTheRecord() || !address.startsWith("https://microsoftedge.microsoft.com/")
+    static void prepareStore(Profile profile, String address) {
+        if (profile.isOffTheRecord() || !address.startsWith("https://microsoftedge.microsoft.com/")
                 || ExtensionCatalog.identify(address) != ExtensionCatalog.EDGE) return;
-        Profile profile = tab.getProfile();
         int type = ContentSettingsType.REQUEST_DESKTOP_SITE;
         GURL url = new GURL(address);
         if (!WebsitePreferenceBridge.isContentSettingManaged(profile, type)

@@ -21,6 +21,8 @@ import androidx.activity.ComponentActivity;
 import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTask;
 import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeatureKey;
 import org.chromium.chrome.browser.ui.extensions.ExtensionUi;
+import org.chromium.chrome.browser.ui.extensions.ExtensionUtilBridge;
+import silverpoetry.rainium.browser.ExtensionCatalog;
 import org.chromium.chrome.browser.ui.favicon.FaviconHelper;
 import org.chromium.chrome.browser.recent_tabs.RecentlyClosedBridge;
 import org.chromium.chrome.browser.recent_tabs.RecentlyClosedBulkEvent;
@@ -36,6 +38,7 @@ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
 import org.chromium.chrome.browser.tabmodel.TabModelSelectorTabObserver;
 import org.chromium.components.embedder_support.util.UrlConstants;
 import org.chromium.components.embedder_support.util.UrlUtilities;
+import org.chromium.components.security_state.ConnectionSecurityLevel;
 import org.chromium.components.security_state.SecurityStateModel;
 import org.chromium.content_public.browser.GestureListenerManager;
 import org.chromium.content_public.browser.GestureStateListener;
@@ -313,18 +316,35 @@ public final class ChromiumHost implements SourceTabs {
         }
     }
 
-    private boolean homeTab(Tab tab) {
+    // Chromium can retain a virtual new-tab URL for a tab opened by an
+    // extension while the renderer has committed its new-tab document.
+    private GURL displayUrl(Tab tab) {
+        GURL visible = tab.getUrl();
+        if (tab.isOffTheRecord() || !UrlUtilities.isNtpUrl(visible)
+                || tab.getNativePage() != null) return visible;
+        WebContents page = tab.getWebContents();
+        if (page == null || page.isDestroyed()) return visible;
+        GURL document = page.getLastCommittedUrl();
+        return "chrome-extension".equals(document.getScheme()) ? document : visible;
+    }
+
+    private boolean homeTab(Tab tab, GURL url) {
         var page = tab.getNativePage();
-        return mPort.homeUrl().equals(tab.getUrl().getSpec()) || UrlUtilities.isNtpUrl(tab.getUrl())
+        return mPort.homeUrl().equals(url.getSpec()) || UrlUtilities.isNtpUrl(url)
                 || (page != null && UrlUtilities.isNtpUrl(page.getUrl()));
+    }
+
+    private boolean homeTab(Tab tab) {
+        return homeTab(tab, displayUrl(tab));
     }
 
     private void collect(TabModel model, List<SourceTab> rows) {
         for (int i = 0; i < model.getCount(); i++) {
             Tab tab = model.getTabAt(i);
             if (tab == null || !live(tab)) continue;
+            GURL url = displayUrl(tab);
             rows.add(new SourceTab(tab.getId(), tab.isOffTheRecord(),
-                    tab.getTitle(), tab.getUrl().getSpec(), homeTab(tab), tab.getIsPinned()));
+                    tab.getTitle(), url.getSpec(), homeTab(tab, url), tab.getIsPinned()));
         }
     }
 
@@ -486,7 +506,7 @@ public final class ChromiumHost implements SourceTabs {
     public boolean load(String url) {
         Tab tab = current();
         if (tab == null) return false;
-        mSettings.prepareStore(tab, url);
+        SourceSettings.prepareStore(tab.getProfile(), url);
         tab.loadUrl(new LoadUrlParams(url));
         return true;
     }
@@ -570,6 +590,38 @@ public final class ChromiumHost implements SourceTabs {
         frame.executeJavaScriptInIsolatedWorld(script,
                 ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_CHROME_INTERNAL,
                 result -> done.accept(page == currentPage() && page.getMainFrame() == frame ? result : null));
+    }
+
+    // A renderer cannot invoke this. Recheck the committed document after
+    // the asynchronous download, including same-tab redirects and TLS errors.
+    private @Nullable Tab storeTab(String id) {
+        Tab tab = current();
+        WebContents page = currentPage();
+        if (!mActive || tab == null || tab.isOffTheRecord() || page == null || mExtensions == null
+                || page.isDestroyed()
+                || SecurityStateModel.getSecurityLevelForWebContents(page) != ConnectionSecurityLevel.SECURE) {
+            return null;
+        }
+        String listing = page.getLastCommittedUrl().getSpec();
+        if (!listing.equals(tab.getUrl().getSpec())
+                || ExtensionCatalog.identify(listing) != ExtensionCatalog.EDGE
+                || !id.equals(ExtensionCatalog.detailId(listing))) return null;
+        return tab;
+    }
+
+    @Override public int storeState(String id) {
+        Tab tab = storeTab(id);
+        return tab == null ? -1 : ExtensionUtilBridge.installedState(tab.getProfile(), id);
+    }
+
+    @Override public boolean installStoreFile(String id, String path, Consumer<String> done) {
+        Tab tab = storeTab(id);
+        if (tab == null || tab.getWebContents() == null) return false;
+        ExtensionUtilBridge.installPackage(tab.getWebContents(), id, path, result -> {
+            schedule();
+            done.accept(result);
+        });
+        return true;
     }
 
     @Override public boolean pin(int key, boolean pinned) {

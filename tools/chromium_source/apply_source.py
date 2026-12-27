@@ -199,6 +199,146 @@ def patch_js_tab(text):
         if (mPresentation != null) return mPresentation.input();""")
 
 
+# Use the Android extensions module that already owns the profile, JNI
+# conversions and Chromium's install dialog. No web-exposed API is added.
+EXTENSION_UTIL = "chrome/browser/ui/android/extensions/java/src/org/chromium/chrome/browser/ui/extensions/ExtensionUtilBridge.java"
+EXTENSION_NATIVE = "chrome/browser/ui/android/extensions/extension_util_bridge.cc"
+
+
+NTP_PROMPT = "chrome/browser/ui/extensions/settings_overridden_params_providers.cc"
+
+
+def patch_ntp_prompt(text):
+    # Rainium's default new tab is LocalHome, regardless of the native
+    # search provider. Keep the localized confirmation and both choices.
+    return once(text, "default_ntp_is_secondary && GoogleIsDefaultSearchProvider(profile);",
+                "default_ntp_is_secondary && GoogleIsDefaultSearchProvider(profile) &&\n"
+                "      !BUILDFLAG(IS_ANDROID);")
+
+
+def patch_extension_util(text):
+    text = once(text, "import org.chromium.base.ContentUriUtils;",
+                "import org.chromium.base.Callback;\nimport org.chromium.base.ContentUriUtils;")
+    key = "    @NativeMethods\n    interface Natives {"
+    return once(text, key, """    public static String newTabOverride(Profile profile) {
+        return ExtensionUtilBridgeJni.get().newTabOverride(profile);
+    }
+
+    public static int installedState(Profile profile, String id) {
+        return ExtensionUtilBridgeJni.get().installedState(profile, id);
+    }
+
+    public static void installPackage(
+            WebContents page, String id, String path, Callback<String> done) {
+        ExtensionUtilBridgeJni.get().installPackage(page, id, path, done);
+    }
+
+""" + key + """
+        @JniType("std::string") String newTabOverride(@JniType("Profile*") Profile profile);
+
+        int installedState(@JniType("Profile*") Profile profile, @JniType("std::string") String id);
+
+        void installPackage(
+                @JniType("content::WebContents*") WebContents page,
+                @JniType("std::string") String id,
+                @JniType("std::string") String path,
+                @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
+                        Callback<String> done);
+""")
+
+
+def patch_extension_native(text):
+    key = '#include "base/android/jni_android.h"'
+    text = once(text, key, """#include "base/android/callback_android.h"
+#include "base/functional/bind.h"
+#include "chrome/browser/extensions/extension_install_prompt.h"
+#include "chrome/browser/extensions/extension_url_overrides.h"
+#include "extensions/browser/crx_installer.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/browser/install/crx_install_error.h"
+#include "extensions/browser/install_prompt_data.h"
+""" + key)
+    key = "DEFINE_JNI(ExtensionUtilBridge)"
+    return once(text, key, """static std::string JNI_ExtensionUtilBridge_NewTabOverride(
+    JNIEnv* env, Profile* profile) {
+  GURL destination("chrome://newtab/");
+  if (!profile || profile->IsOffTheRecord() ||
+      !ExtensionUrlOverrides::HandleChromeURLOverride(&destination, profile) ||
+      !destination.SchemeIs("chrome-extension")) {
+    return {};
+  }
+  return destination.spec();
+}
+
+static int32_t JNI_ExtensionUtilBridge_InstalledState(
+    JNIEnv* env, Profile* profile, const std::string& id) {
+  if (!profile || profile->IsOffTheRecord()) {
+    return -1;
+  }
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  if (!registry) {
+    return -1;
+  }
+  if (registry->enabled_extensions().Contains(id)) {
+    return 1;
+  }
+  return registry->GetInstalledExtension(id) ? 2 : 0;
+}
+
+static void JNI_ExtensionUtilBridge_InstallPackage(
+    JNIEnv* env, content::WebContents* page, const std::string& id,
+    const std::string& path,
+    base::OnceCallback<void(const base::android::JavaRef<jobject>&)> done) {
+  using extensions::CrxInstaller;
+  using extensions::CrxInstallError;
+  using extensions::CrxInstallErrorDetail;
+  using extensions::CrxInstallErrorType;
+  using extensions::InstallPromptData;
+  Profile* profile = page && !page->IsBeingDestroyed()
+                         ? Profile::FromBrowserContext(page->GetBrowserContext())
+                         : nullptr;
+  const base::FilePath source(path);
+  if (JNI_ExtensionUtilBridge_InstalledState(env, profile, id) != 0 ||
+      !source.IsAbsolute() || source.ReferencesParent() ||
+      !page->GetLastCommittedURL().SchemeIs("https") ||
+      page->GetLastCommittedURL().host() != "microsoftedge.microsoft.com") {
+    std::move(done).Run(base::android::ConvertUTF8ToJavaString(env, "changed"));
+    return;
+  }
+  // The user explicitly chose the browser's extension manager. Use the same
+  // signed-file installer and permission dialog as a CRX dropped on that page.
+  auto prompt = std::make_unique<ExtensionInstallPrompt>(
+      page, std::make_unique<InstallPromptData>(InstallPromptData::UNSET_PROMPT_TYPE));
+  prompt->SetSkipPostInstallUI(true);
+  auto installer = CrxInstaller::Create(profile, std::move(prompt));
+  installer->set_expected_id(id);
+  installer->set_delete_source(true);
+  installer->set_error_on_unsupported_requirements(true);
+  installer->set_off_store_install_allow_reason(
+      CrxInstaller::OffStoreInstallAllowedFromSettingsPage);
+  installer->set_install_immediately(true);
+  installer->AddInstallerCallback(base::BindOnce(
+      [](base::OnceCallback<void(const base::android::JavaRef<jobject>&)> notify,
+         const std::optional<CrxInstallError>& error) {
+        std::u16string result;
+        if (error) {
+          if (error->type() == CrxInstallErrorType::OTHER &&
+              (error->detail() == CrxInstallErrorDetail::USER_CANCELED ||
+               error->detail() == CrxInstallErrorDetail::USER_ABORTED)) {
+            result = u"cancel";
+          } else {
+            result = error->message().empty() ? u"failed" : error->message();
+          }
+        }
+        std::move(notify).Run(base::android::ConvertUTF16ToJavaString(
+            base::android::AttachCurrentThread(), result));
+      }, std::move(done)));
+  installer->InstallCrx(source);
+}
+
+""" + key)
+
+
 def patch_edge_java(text):
     key = "    @NativeMethods\n    interface Natives {"
     return once(text, key, """    // One foreground request per appearance change. No pixel capture.
@@ -1118,6 +1258,9 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         "chrome/renderer/chrome_render_frame_observer.cc":
             "193e6a0d88cd505eb683cba41d4509785e235310560d52b23c8bf394e0430972",
     })
+    lab.PINS[EXTENSION_UTIL] = "d9da904d88ff7d780d3e7e0e9826ca4033c389129b61b859ac235c43e77f1d04"
+    lab.PINS[EXTENSION_NATIVE] = "eb5b7fdde2fdf4fbbdc1b484fa20d72c4c643a5cd649055d2437751e6141dbe9"
+    lab.PINS[NTP_PROMPT] = "2276edadd1e0f7b16235d2a6702954aa688b30441e820253b4f28a9e1a09cbd9"
     lab.PINS[BLINK_EDGE_IMPL] = BLINK_EDGE_SHA256
     base = {name: lab.upstream(name) for name in lab.PINS}
     expected = {}
@@ -1186,6 +1329,10 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(NAVIGATION): patch_navigation(base[NAVIGATION]).encode(),
         Path(EDGE_JAVA): patch_edge_java(base[EDGE_JAVA]).encode(),
         Path(EDGE_NATIVE): patch_edge_native(base[EDGE_NATIVE]).encode(),
+        Path(EXTENSION_UTIL): patch_extension_util(base[EXTENSION_UTIL]).encode(),
+        Path(EXTENSION_NATIVE): patch_extension_native(base[EXTENSION_NATIVE]).encode(),
+        Path(NTP_PROMPT): (patch_ntp_prompt(base[NTP_PROMPT]) if embedded
+                           else base[NTP_PROMPT]).encode(),
         Path(CONTENT_VIEW): (patch_content_view(base[CONTENT_VIEW]) if embedded
                              else base[CONTENT_VIEW]).encode(),
         Path(LIFECYCLE): (patch_lifecycle(base[LIFECYCLE]) if embedded

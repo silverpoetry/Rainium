@@ -106,9 +106,9 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
         }
         val blocks = if (emptySites) layout.order.filterNot { it in layout.hidden } else layout.visible(privateMode)
         HomeCanvas(Modifier.align(Alignment.TopCenter)
-            .padding(bottom = maxOf(controlsHeight, if (canResume) 100.dp else 0.dp))
-            .fillMaxSize(), blocks, layout, kind, top,
-            style.spacing.dp,
+            .padding(bottom = controlsHeight)
+            .fillMaxSize(), blocks, layout, kind, top, style.spacing.dp,
+            if (canResume) (100.dp - controlsHeight).coerceAtLeast(0.dp) else 0.dp,
             editor?.takeIf { it.framing == null }, customize.takeIf { allowEdit }) { block, gridViewport ->
                 when (block) {
                     HomeBlock.CLOCK -> {

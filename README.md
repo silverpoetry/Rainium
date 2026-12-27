@@ -11,7 +11,7 @@
 
 Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromium 扩展、智能播放器和悬浮工具栏** 放在一起，保留国内浏览器常用的单手操作。首页只放时钟、搜索框和你添加的网站，默认没有资讯流。
 
-**[下载 Android 预览版 · ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.3/Rainium-v0.1.0-preview.3-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.3)　[更新日志](CHANGELOG.md)
+**[下载 Android 预览版 · ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.4/Rainium-v0.1.0-preview.4-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.4)　[更新日志](CHANGELOG.md)
 
 ## 在手机上
 
@@ -35,7 +35,7 @@ Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromi
 | :---: | :---: |
 | ![纸间扩展切换大字排版](docs/assets/tablet-paper-large.png) | ![Rainium 播放器、时间轴与倍速控制](docs/assets/tablet-player.png) |
 
-**[扩展](docs/features.md#使用扩展)**　普通标签中打开「菜单 → 扩展 → 扩展管理」，可加载已解压的 Manifest V3 扩展。试试仓库里的[纸间](examples/paper)，在支持的文章中切换字号和行距。桌面扩展对移动设备、商店安装和特定 API 的要求不同，建议逐个验证。
+**[扩展](docs/features.md#使用扩展)**　普通标签中打开「菜单 → 扩展 → 扩展管理」，可加载已解压的 Manifest V3 扩展。也可以从 [Microsoft Edge 加载项](docs/features.md#从-microsoft-edge-加载项安装)的详情页添加扩展。试试仓库里的[纸间](examples/paper)，在支持的文章中切换字号和行距。桌面扩展对移动设备、商店安装和特定 API 的要求不同，建议逐个验证。
 
 **[智能播放器](docs/features.md#智能播放器)**　先在网页中播放视频，再点浮动工具条上的「播放器」。同页有多个视频时可从「本页视频」选择。支持倍速、滑动调节、画中画及适用场景下的后台播放。网站鉴权、受保护媒体和部分直播流可能仍需网页原生播放器。
 

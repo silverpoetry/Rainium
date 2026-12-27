@@ -192,7 +192,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
             // Keep the grid opaque until the new selection is published. A deleted or
             // rejected target leaves the overview usable and never reveals the old page.
             val published = when {
-                create -> actions.createTab(mode)?.awaitHome(snapshotFlow { latest }) == true
+                create -> actions.createTab(mode)?.awaitDestination(snapshotFlow { latest }) == true
                 target != null && target != latest.selected -> {
                     browser.select(target.id)
                     awaitSelection(target, snapshotFlow { latest })

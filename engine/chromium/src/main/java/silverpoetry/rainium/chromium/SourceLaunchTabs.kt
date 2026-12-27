@@ -62,6 +62,9 @@ class SourceLaunchTabs : SourceTabs {
     }
     override fun localFavicon(url: String, done: Consumer<Bitmap?>) = send { it.localFavicon(url, done) }
     override fun open(privateMode: Boolean) = send { it.open(privateMode) }
+    override fun storeState(id: String) = live?.storeState(id) ?: -1
+    override fun installStoreFile(id: String, path: String, done: Consumer<String>) =
+        live?.installStoreFile(id, path, done) ?: false
     override fun extensions(): Boolean {
         live?.let { return it.extensions() }
         send { it.extensions() }

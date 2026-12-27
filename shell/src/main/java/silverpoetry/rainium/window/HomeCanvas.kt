@@ -235,7 +235,7 @@ private fun Modifier.homeVacancy(drag: HomeDrag) = drawBehind {
 @Composable
 internal fun HomeCanvas(
     modifier: Modifier, blocks: List<HomeBlock>, layout: HomeLayout, kind: ToolbarKind,
-    top: Dp, gap: Dp, editor: HomeEditSession?, beginEditing: (() -> HomeEditSession?)?,
+    top: Dp, gap: Dp, resumeSpace: Dp, editor: HomeEditSession?, beginEditing: (() -> HomeEditSession?)?,
     content: @Composable (HomeBlock, ReorderViewport) -> Unit,
 ) {
     val viewport = rememberReorderViewport()
@@ -295,12 +295,21 @@ internal fun HomeCanvas(
         val origin = (top - header).roundToPx().coerceAtLeast(0)
         val slots = BlockSlots(layout, kind, blocks, sizes, height, origin, spacing, rowStep.roundToPx().coerceAtLeast(1))
         drag?.measured = slots
-        layout(constraints.maxWidth, height) {
+        // The asynchronous restore offer is a floating control, never a new
+        // coordinate system for saved anchors. Extend only the scroll tail.
+        val scrollHeight = homeScrollHeight(height, slots.rest, sizes, resumeSpace.roundToPx())
+        layout(constraints.maxWidth, scrollHeight) {
             children.forEachIndexed { index, item ->
                 item.placeRelative(0, slots.rest[index])
             }
         }
     }
+}
+
+internal fun homeScrollHeight(height: Int, offsets: IntArray, sizes: IntArray, clearance: Int): Int {
+    if (clearance <= 0) return height
+    val bottom = offsets.indices.maxOfOrNull { offsets[it] + sizes[it] } ?: return height
+    return maxOf(height, bottom + clearance)
 }
 
 @Composable

@@ -1,138 +1,132 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.FeedbackSurface
-import silverpoetry.rainium.design.ActionStyle
-import silverpoetry.rainium.design.BrowserButton
-import silverpoetry.rainium.design.LocalMiuix
-import silverpoetry.rainium.design.MessageLabel
-import silverpoetry.rainium.design.BrowserMessage
-import silverpoetry.rainium.design.MessageAction
-
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import silverpoetry.rainium.browser.*
-import silverpoetry.rainium.platform.*
+import silverpoetry.rainium.design.BrowserMessage
+import silverpoetry.rainium.design.MessageAction
+import silverpoetry.rainium.design.MessageLabel
+import silverpoetry.rainium.platform.BrowserViewport
+import java.io.File
+import java.io.IOException
 
 internal fun WindowState.extensionOfferPage(): Boolean =
-    extensionManager || (connection == Connection.ENCRYPTED &&
-        address.startsWith("https://microsoftedge.microsoft.com/", true))
+    selected?.mode == BrowsingMode.REGULAR && !home && !extensionManager &&
+        connection == Connection.ENCRYPTED && certificateWarning == null && networkFailure == null &&
+        address.startsWith("https://microsoftedge.microsoft.com/", true)
 
-/** Rendered above a committed secure detail page. Neither navigation nor observation downloads anything. */
+/** A browser-owned action, independent of the store's Edge-only install button.
+ * Neither a navigation nor a script on the page can authorize a download. */
 @Composable
-internal fun EdgeDownload(state: WindowState, modifier: Modifier) {
-    val context = LocalContext.current
-    val host = context as? ExtensionFileHost ?: return
-    if (state.extensionManager) {
-        val file = host.stagedExtension ?: return
-        BrowserMessage(modifier, leading = { Icon(Icons.Outlined.Extension, null, Modifier.size(28.dp)) },
-            action = { MessageAction("取消", host::discardExtension) }) {
-            MessageLabel(file.name, "点「从文件安装」查看权限")
-        }
-        return
-    }
-    if (Build.VERSION.SDK_INT < 29 || state.connection != Connection.ENCRYPTED) return
+internal fun EdgeDownload(browser: BrowserViewport, state: WindowState, modifier: Modifier) {
+    if (Build.VERSION.SDK_INT < 29 || !state.extensionOfferPage()) return
     val product = remember(state.address) { EdgeProduct.fromPage(state.address) } ?: return
-    val store = context.applicationContext as? ExtensionStore ?: return
-    key(state.selected, product.id) {
-        EdgeProductAction(product, store.packages, host, modifier)
+    key(state.selected, state.documentEpoch, product.id) {
+        EdgeProductAction(browser, product, modifier)
     }
 }
 
 @Composable
-private fun EdgeProductAction(product: EdgeProduct, packages: ExtensionTransfers, host: ExtensionFileHost,
-    modifier: Modifier) {
-    var status by remember { mutableStateOf<PackageStatus?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var preparing by remember { mutableStateOf(false) }
+private fun EdgeProductAction(browser: BrowserViewport, product: EdgeProduct, modifier: Modifier) {
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    DisposableEffect(packages, product.id) {
-        val observer = packages.observe(product) { status = it }
-        onDispose { observer.close() }
-    }
-    val task = status?.transfer
-    val file = status?.file
-    val loading = task?.phase == DownloadPhase.RUNNING
-    val verifying = loading && task.total > 0 && task.received == task.total
-    val caption = when {
-        file != null -> "安装扩展"
-        task == null -> "下载扩展"
-        task.phase == DownloadPhase.PAUSED -> "继续下载"
-        task.phase == DownloadPhase.INTERRUPTED -> "重试下载"
-        verifying -> "正在验签"
-        task.total > 0 -> "下载中 " + (100L * task.received / task.total).coerceIn(0, 100) + "%"
-        else -> "正在下载"
+    var job by remember { mutableStateOf<Job?>(null) }
+    var installing by remember { mutableStateOf(false) }
+    var progress by remember { mutableIntStateOf(-1) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var installed by remember { mutableIntStateOf(browser.storeState(product.id)) }
+
+    fun install() {
+        if (job != null || installing) return
+        installed = browser.storeState(product.id)
+        if (installed > 0) return
+        if (installed < 0) {
+            error = "请等待商店详情页加载完成"
+            return
+        }
+        progress = -1
+        error = null
+        job = scope.launch {
+            val result = CompletableDeferred<String>()
+            try {
+                withContext(Dispatchers.IO) {
+                    val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                        ?: throw IOException()
+                    val file = File.createTempFile("edge-", ".crx", context.cacheDir)
+                    var handedOff = false
+                    try {
+                        val transfer = coroutineContext
+                        product.fetchPackage(version, file) { percent ->
+                            transfer.ensureActive()
+                            if (percent != progress) progress = percent
+                        }
+                        withContext(Dispatchers.Main.immediate) {
+                            ensureActive()
+                            // Handoff requires the same top-level document a second time.
+                            handedOff = browser.installStoreFile(product.id, file.absolutePath) { result.complete(it) }
+                            if (!handedOff) throw IOException()
+                            installing = true
+                        }
+                    } finally {
+                        // Chromium owns deletion after handoff, even if this composable is disposed.
+                        if (!handedOff) file.delete()
+                    }
+                }
+                val outcome = result.await()
+                installed = browser.storeState(product.id)
+                error = when (outcome) {
+                    "" -> if (installed > 0) null else "请在扩展管理中查看安装状态"
+                    "cancel" -> null
+                    "changed" -> "商店页面已切换，请重试"
+                    "failed" -> "此扩展无法安装"
+                    else -> outcome.take(180)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IOException) {
+                error = "未能获取扩展，请检查网络后重试"
+            } catch (_: SecurityException) {
+                error = "无法访问扩展下载服务"
+            } finally {
+                installing = false
+                job = null
+            }
+        }
     }
 
-    val error = message ?: if (task?.phase == DownloadPhase.INTERRUPTED) {
-        if (task.issue == DownloadIssue.CONTENT) "文件或签名校验未通过"
-        else task.issue?.downloadLabel
-    } else null
-    val frame = modifier.widthIn(max = 320.dp)
-    if (loading) {
-        FeedbackSurface(frame) {
-            Row(Modifier.padding(start = 16.dp, end = 4.dp).heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (task.total > 0 && !verifying)
-                    CircularProgressIndicator({ task.received.toFloat() / task.total }, Modifier.size(20.dp),
-                        strokeWidth = 2.dp)
-                else CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Text(caption, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge)
-                if (!verifying) IconButton(onClick = {
-                    packages.control(task.mode, task.id, DownloadCommand.PAUSE)
-                }) { Icon(Icons.Outlined.Pause, "暂停下载扩展") }
-            }
-        }
-        return
+    val busy = job != null
+    val label = when {
+        installing -> "正在检查扩展"
+        busy && progress >= 0 -> "正在下载扩展 $progress%"
+        busy -> "正在下载扩展"
+        installed == 1 -> "已添加到 Rainium"
+        installed == 2 -> "已安装，尚未启用"
+        error != null -> "未能安装扩展"
+        else -> "添加到 Rainium"
     }
-    fun perform() {
-        if (preparing) return
-        message = null
+    BrowserMessage(modifier.widthIn(max = 340.dp), leading = {
+        if (busy) {
+            if (progress in 0..99 && !installing) CircularProgressIndicator(
+                { progress / 100f }, Modifier.size(20.dp), strokeWidth = 2.dp)
+            else CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else Icon(Icons.Outlined.Extension, null, Modifier.size(21.dp))
+    }, action = {
         when {
-            file != null -> {
-                preparing = true
-                scope.launch {
-                    val accessible = withContext(Dispatchers.IO) {
-                        try { context.contentResolver.openFileDescriptor(file.uri, "r")?.use { true } == true }
-                        catch (_: Exception) { false }
-                    }
-                    if (!accessible) {
-                        file.uri.lastPathSegment?.toLongOrNull()?.let(packages::removed)
-                        message = "文件已移走，可重新下载"
-                    } else if (!host.prepareExtension(file)) message = "暂时无法打开扩展管理"
-                    preparing = false
-                }
-            }
-            task != null -> packages.control(task.mode, task.id, DownloadCommand.RESUME)
-            else -> packages.start(product)
+            installing -> Unit
+            busy -> MessageAction("取消", { job?.cancel() })
+            installed > 0 -> MessageAction("管理", { browser.openExtensions() })
+            else -> MessageAction(if (error == null) "安装" else "重试", ::install)
         }
-    }
-    if (error != null) {
-        BrowserMessage(frame, action = { MessageAction(caption, ::perform, enabled = !preparing) }) {
-            Text(error)
-        }
-    } else {
-        BrowserButton(::perform, frame.heightIn(min = 48.dp), enabled = !preparing,
-            style = if (LocalMiuix.current) ActionStyle.Tonal else ActionStyle.Primary) {
-            Icon(when {
-                file != null -> Icons.Outlined.Extension
-                task?.phase == DownloadPhase.PAUSED -> Icons.Outlined.PlayArrow
-                task != null -> Icons.Outlined.Refresh
-                else -> Icons.Outlined.FileDownload
-            }, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(caption)
-        }
+    }) {
+        MessageLabel(label, error ?: "Microsoft Edge 加载项")
     }
 }

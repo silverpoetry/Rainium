@@ -1,5 +1,11 @@
 # 更新日志
 
+## [v0.1.0-preview.4](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.4)
+
+- 在 Microsoft Edge 加载项详情页底部新增「添加到 Rainium」安装入口。由 Chromium 校验原始扩展包并显示权限确认。
+- 启用替换新标签页的扩展后，点「＋」打开扩展页面。主页按钮、冷启动和无痕标签保留 Rainium 主页。
+- 修正启动时恢复提示出现、点击主页网站等待网页首帧时，时钟、搜索框和快捷网站整体移位的问题。
+
 ## [v0.1.0-preview.3](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.3)
 
 - 从标签页网格返回主页时，时钟、壁纸和悬浮栏一起缩放，消除缩略图与主页叠在一起的重影。

@@ -59,6 +59,8 @@ interface SourceTabs {
     fun pin(key: Int, pinned: Boolean): Boolean
     fun evaluatePage(address: String, script: String, done: Consumer<String?>)
     fun extensions(): Boolean
+    fun storeState(id: String): Int
+    fun installStoreFile(id: String, path: String, done: Consumer<String>): Boolean
     fun surface(): SurfaceView?
 }
 
@@ -256,7 +258,12 @@ class SourceViewport(
             firstFrameTopArgb = if (sameDocument) state.firstFrameTopArgb
                 else topColors.get(selected, origins[selected.id]),
             showProgress = keepHome || loading && !current.home && key !in painted,
-            restorableTabs = if (current.home && !current.privateMode) tabs.restoreCount() else 0,
+            restorableTabs = when {
+                current.privateMode -> 0
+                keepHome && state.selected == selected -> state.restorableTabs
+                current.home -> tabs.restoreCount()
+                else -> 0
+            },
             documentEpoch = epoch, fullscreen = fullscreen, extensionManager = address.startsWith("chrome://extensions/"),
             connection = connectionFor(address, security, failure?.problem), networkFailure = failure,
         )
@@ -379,6 +386,9 @@ class SourceViewport(
         active && !closed && policy.resolve(address)?.let { tabs.load(it.value) } == true
     override fun openExtensions() = state.selected?.mode == BrowsingMode.REGULAR && tabs.extensions()
     override fun openExtensionCatalog(catalog: ExtensionCatalog) = navigate(catalog.url)
+    override fun storeState(id: String) = if (active && !closed) tabs.storeState(id) else -1
+    override fun installStoreFile(id: String, path: String, done: (String) -> Unit): Boolean =
+        active && !closed && tabs.installStoreFile(id, path) { done(it) }
     override fun setVisible(visible: Boolean) {
         if (closed || active == visible) return
         active = visible

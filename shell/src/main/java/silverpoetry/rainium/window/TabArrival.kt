@@ -28,6 +28,15 @@ internal class NewTabRequest(before: WindowState, private val mode: BrowsingMode
     suspend fun awaitHome(updates: Flow<WindowState>): Boolean =
         withTimeoutOrNull(1500) { updates.first { phase(it) != Phase.WAITING } }?.let(::phase) == Phase.ARRIVING
 
+    // A new-tab replacement is a real extension document. It can release the
+    // overview, but must never trigger the scale-in of the local homepage.
+    suspend fun awaitDestination(updates: Flow<WindowState>): Boolean =
+        withTimeoutOrNull(1500) { updates.first { phase(it) != Phase.WAITING } }?.let { state ->
+            phase(state) == Phase.ARRIVING || (mode == BrowsingMode.REGULAR &&
+                state.selected?.mode == mode && state.selected !in existing &&
+                state.selected != source && state.address.startsWith("chrome-extension://"))
+        } == true
+
     fun phase(state: WindowState): Phase {
         val selected = state.selected ?: return Phase.WAITING
         return when {

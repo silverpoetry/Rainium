@@ -11,6 +11,27 @@ from package_ui import archive, resources, gn_targets
 
 
 class SourceTests(unittest.TestCase):
+    def test_local_home_uses_the_generic_new_tab_confirmation(self):
+        prompt = apply_source.patch_ntp_prompt(
+            "default_ntp_is_secondary && GoogleIsDefaultSearchProvider(profile);\n"
+            "show_dialog();")
+        self.assertIn("!BUILDFLAG(IS_ANDROID)", prompt)
+        self.assertIn("show_dialog();", prompt)
+
+    def test_signed_store_installs_use_the_native_prompt_and_registry(self):
+        java = apply_source.patch_extension_util(
+            "import org.chromium.base.ContentUriUtils;\n    @NativeMethods\n    interface Natives {")
+        native = apply_source.patch_extension_native(
+            '#include "base/android/jni_android.h"\nDEFINE_JNI(ExtensionUtilBridge)')
+        for method in ("newTabOverride", "installedState", "installPackage"):
+            self.assertIn(" " + method + "(", java)
+            self.assertIn("JNI_ExtensionUtilBridge_" + method[0].upper() + method[1:] + "(", native)
+        self.assertIn("ExtensionUrlOverrides::HandleChromeURLOverride", native)
+        self.assertIn("profile->IsOffTheRecord()", native)
+        self.assertIn("std::make_unique<ExtensionInstallPrompt>", native)
+        self.assertNotIn("CreateSilent", native)
+        self.assertLess(native.index("set_expected_id(id)"), native.index("InstallCrx(source)"))
+
     def test_apk_keeps_separate_license_texts_verbatim(self):
         from package_ui import release_notices, ROOT
         data = release_notices(b"Dependency text")

@@ -6,7 +6,7 @@
 
 Rainium is an Android browser for phones and tablets. It pairs Chromium extensions and a video player with floating controls designed for one-handed browsing. The home page shows a clock, search and your shortcuts, without a news feed. The interface is primarily in Simplified Chinese.
 
-**[Download the ARM64 preview](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.3/Rainium-v0.1.0-preview.3-arm64-v8a.apk)** · [Release notes and checksums](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.3)
+**[Download the ARM64 preview](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.4/Rainium-v0.1.0-preview.4-arm64-v8a.apk)** · [Release notes and checksums](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.4)
 
 ## On a phone
 
