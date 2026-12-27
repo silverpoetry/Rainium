@@ -1,0 +1,39 @@
+package silverpoetry.rainium.browser
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class BrowserOptionSnapshotTest {
+    @Test fun defaultsMissingValuesAndStoredFalseStayDistinct() {
+        val options = BrowserOption.entries
+        val defaults = BrowserOption.snapshot(emptyMap<String, Any>())
+        assertEquals(options.associateWith { it.initial }, defaults)
+        assertTrue(BrowserOption.snapshot(mapOf("unknown" to true), includeDefaults = false).isEmpty())
+        val valid = options.associate { it.key to !it.initial }
+        assertEquals(options.associateWith { !it.initial }, BrowserOption.snapshot(valid))
+    }
+
+    @Test fun invalidSettingsCannotEnableCapabilitiesOrOverwriteOtherValues() {
+        val data = mapOf("media_details" to 1, "media_artwork" to "true", "video_pip_automatic" to listOf(true),
+            "new_tab_desktop" to true, "unrelated" to "keep")
+        val stored = BrowserOption.snapshot(data, includeDefaults = false)
+        assertEquals(mapOf(BrowserOption.DETAILS to false, BrowserOption.ARTWORK to false,
+            BrowserOption.AUTO_PIP to false, BrowserOption.DESKTOP to true), stored)
+        assertEquals(true, BrowserOption.snapshot(data)[BrowserOption.BACKGROUND])
+        assertEquals("keep", data["unrelated"])
+    }
+
+    @Test fun resetKeysAreUniqueAndBelongToOnlyOneGroup() {
+        val options = BrowserOption.entries
+        assertEquals(options.size, options.map { it.key }.distinct().size)
+        assertFalse(BrowserOption.WEB_VIBRATION.initial)
+        assertFalse(BrowserOption.snapshot(mapOf("web_vibration" to "true")).getValue(BrowserOption.WEB_VIBRATION))
+        assertTrue(BrowserOption.AUTO_DARK.initial)
+        assertEquals(setOf(BrowserOption.MIUIX, BrowserOption.DOCK_BLUR, BrowserOption.COMPACT_TOP,
+            BrowserOption.WIDE_BOTTOM, BrowserOption.TAB_LIST),
+            options.filter { it.resetGroup == ResetGroup.APPEARANCE }.toSet())
+        assertEquals(setOf(BrowserOption.DESKTOP, BrowserOption.WEB_VIBRATION, BrowserOption.AUTO_DARK),
+            options.filter { it.resetGroup == ResetGroup.WEB }.toSet())
+        assertEquals(setOf(ResetGroup.VIDEO, ResetGroup.WEB, ResetGroup.APPEARANCE), options.map { it.resetGroup }.toSet())
+    }
+}

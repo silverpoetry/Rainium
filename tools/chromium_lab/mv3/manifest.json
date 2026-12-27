@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "Rainium · 本地扩展验证",
+  "version": "1.0",
+  "description": "仅验证本机对照页的内容脚本、存储、后台唤醒与网络规则。",
+  "action": {
+    "default_title": "查看本地验证",
+    "default_popup": "popup.html"
+  },
+  "permissions": [
+    "storage",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://127.0.0.1/lab/*"
+      ],
+      "js": [
+        "mark.js"
+      ]
+    }
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "lab",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  }
+}

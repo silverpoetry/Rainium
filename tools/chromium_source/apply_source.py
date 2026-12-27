@@ -1,0 +1,1261 @@
+"""Build Rainium's own window on the pinned Chromium checkout.
+
+Device and portable targets use RainiumActivity. Only the comparison targets
+mount the shell in the upstream tabbed activity.
+"""
+import hashlib
+import importlib.util
+import os
+from io import BytesIO
+from pathlib import Path
+import subprocess
+import sys
+from zipfile import ZipFile
+
+LIFECYCLE = "chrome/android/java/src/org/chromium/chrome/browser/init/ActivityLifecycleDispatcherImpl.java"
+FIRST_RUN = "chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java"
+NATIVE_PAGE = "chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java"
+NOTIFICATIONS = "chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionController.java"
+DOWNLOAD_MESSAGE = "chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiControllerImpl.java"
+TOOLBAR = "chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java"
+PROMO = "chrome/browser/ui/android/default_browser_promo/java/src/org/chromium/chrome/browser/ui/default_browser_promo/DefaultBrowserPromoUtils.java"
+JS_DIALOG = "components/javascript_dialogs/android/java/src/org/chromium/components/javascript_dialogs/JavascriptModalDialog.java"
+JS_TAB = "components/javascript_dialogs/android/java/src/org/chromium/components/javascript_dialogs/JavascriptTabModalDialog.java"
+PHONE_LAYOUT = "chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChromePhone.java"
+HUB_LAYOUT = "chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java"
+MEDIA_SAVE = "components/download/content/internal/context_menu_download.cc"
+PAGE_ACTIONS = "chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java"
+CONTEXT_MENU = "chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuCoordinator.java"
+STATUS = "chrome/android/java/src/org/chromium/chrome/browser/ui/system/StatusBarColorController.java"
+NAVIGATION = "chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedNavigationBarColorController.java"
+EDGE_JAVA = "chrome/browser/tab_ui/android/java/src/org/chromium/chrome/browser/tab_ui/TabContentManager.java"
+EDGE_NATIVE = "chrome/browser/android/compositor/tab_content_manager.cc"
+ANDROID_DEPS = "third_party/android_deps/BUILD.gn"
+IMPRESS = "cipd/libs/com_google_ar_impress/impress.aar"
+SLIM_IMPRESS = "rainium/impress.aar"
+CONTENT_VIEW = "content/browser/web_contents/web_contents_view_android.cc"
+BUILD = "chrome/android/BUILD.gn"
+HOST = "rainium/java/src/silverpoetry/rainium/source/ChromiumHost.java"
+BROWSER = "chrome/android/java/src/org/chromium/chrome/browser/"
+LAYOUT = BROWSER + "compositor/layouts/LayoutManagerImpl.java"
+CONTROLS = BROWSER + "fullscreen/BrowserControlsManager.java"
+BOTTOM = ("chrome/browser/ui/android/bottombar/java/src/org/chromium/chrome/browser/"
+          "ui/bottombar/BottomBarConfigUtils.java")
+
+
+def once(text, key, value):
+    if text.count(key) != 1:
+        raise ValueError(f"Expected a single match for {key}")
+    return text.replace(key, value)
+
+
+def patch_startup(text):
+    key = "GURL homepageGurl = HomepageManager.getInstance().getHomepageGurlForZeroTabs(incognito);"
+    return once(text, key, """GURL homepageGurl =
+                org.chromium.chrome.browser.homepage.HomepagePolicyManager.isHomepageLocationManaged()
+                        ? HomepageManager.getInstance().getHomepageGurlForZeroTabs(incognito)
+                        : GURL.emptyGURL();""")
+
+
+def patch_activity(text):
+    text = once(text, "import java.util.function.Supplier;",
+                "import java.util.function.Supplier;\n\nimport silverpoetry.rainium.source.ChromiumHost;")
+    field = "    private @Nullable TabModelSelectorTabObserver mNavigationFinishedObserver;"
+    text = once(text, field, field + "\n    private @Nullable ChromiumHost mRainiumHost;")
+    anchor = "        super.onResumeWithNative();"
+    text = once(text, anchor, anchor + """
+        if (mRainiumHost == null) {
+            mRainiumHost = new ChromiumHost(new silverpoetry.rainium.source.TabbedPort(this),
+                    getChromeAndroidTaskSupplier().get());
+        } else {
+            mRainiumHost.visible(true);
+        }""")
+    pause = "    public void onPauseWithNative() {"
+    text = once(text, pause, pause + "\n        if (mRainiumHost != null) mRainiumHost.visible(false);")
+    destroy = "    public void onDestroyInternal() {"
+    return once(text, destroy, destroy + """
+        mRainiumLaunch.close();
+        if (mRainiumHost != null) {
+            mRainiumHost.destroy();
+            mRainiumHost = null;
+        }""")
+
+
+def patch_first_run(text):
+    # This independent product has no Google setup flow. Do not write consent,
+    # telemetry or account preferences on the user's behalf.
+    key = "public static boolean checkIfFirstRunIsNecessary(boolean preferLightweightFre, boolean isCct) {"
+    return once(text, key, key + """
+        if ("silverpoetry.rainium.source".equals(
+                org.chromium.base.ContextUtils.getApplicationContext().getPackageName())) return false;""")
+
+
+def patch_notifications(text):
+    # Preserve user-triggered site permission requests and Android's own sheet.
+    key = "public boolean requestPermissionIfNeeded(boolean contextual) {"
+    return once(text, key, key + """
+        if (!contextual && "silverpoetry.rainium.source".equals(
+                org.chromium.base.ContextUtils.getApplicationContext().getPackageName())) return false;""")
+
+
+def patch_native_page(text):
+    # Keep a navigation entry for back/forward, with no Discover feed, fake search
+    # field or competing view while a navigation away from LocalHome is pending.
+    key = "protected NativePage buildNewTabPage(Tab tab, String url) {"
+    return once(text, key, key + """
+            if (mActivity instanceof org.chromium.chrome.browser.ChromeTabbedActivity) {
+                return new NativePage() {
+                    private final View mView = new View(mActivity);
+                    private String mUrl = url;
+
+                    @Override public View getView() { return mView; }
+                    @Override public String getTitle() { return "Rainium"; }
+                    @Override public String getUrl() { return mUrl; }
+                    @Override public String getHost() { return UrlConstants.NTP_HOST; }
+                    @Override public int getBackgroundColor() { return android.graphics.Color.TRANSPARENT; }
+                    @Override public boolean needsToolbarShadow() { return false; }
+                    @Override public void updateForUrl(String newUrl) { mUrl = newUrl; }
+                    @Override public void destroy() {}
+                };
+            }""")
+
+
+def patch_download_message(text):
+    # The window shows live progress and the checked MediaStore completion action.
+    # Retain failure, intervention, policy and protection UI.
+    key = "protected void showMessage(@UiState int state, DownloadProgressMessageUiData info) {"
+    return once(text, key, key + """
+        if ("silverpoetry.rainium.source".equals(ContextUtils.getApplicationContext().getPackageName())
+                && (state == UiState.DOWNLOADING || info.resultState == ResultState.COMPLETE)) return;""")
+
+
+def patch_toolbar(text):
+    # A browser window has one native extensions view model. The tabbed activity
+    # supplies its own task-scoped presenter, including on phone-width windows.
+    key = "if (extensionsToolbarStub != null) {"
+    return once(text, key, """if (extensionsToolbarStub != null
+                && !(mActivity instanceof org.chromium.chrome.browser.ChromeTabbedActivity)) {""")
+
+
+def patch_promo(text):
+    key = "        if (source == DefaultBrowserPromoEntryPoint.FRE) {"
+    text = once(text, key, """        if ("silverpoetry.rainium.source".equals(activity.getPackageName())) return false;
+""" + key)
+    key = "    public void maybeShowDefaultBrowserPromoMessages("
+    start = text.index(key)
+    end = text.index(" {", start) + 2
+    return text[:end] + """
+        if ("silverpoetry.rainium.source".equals(context.getPackageName())) return;""" + text[end:]
+
+
+def patch_js_dialog(text):
+    # Keep upstream dialog types, origin labels, native ownership and dismissal.
+    # A missing presenter falls back to the upstream modal for non-tabbed windows.
+    key = "    private final String mTitle;"
+    text = once(text, key, """    public interface Presentation {
+        String input();
+        void withdraw();
+    }
+
+    public interface Response {
+        void answer(@Nullable Boolean accepted, String input, boolean suppress);
+    }
+
+    public interface Presenter {
+        @Nullable Presentation presentScriptDialog(String title, String message,
+                @Nullable String input, String positive, String negative,
+                boolean canSuppress, Response response);
+    }
+
+    protected @Nullable Presentation mPresentation;
+
+""" + key)
+    key = "        assert manager != null;"
+    text = once(text, key, key + """
+        if (context instanceof Presenter presenter) {
+            mPresentation = presenter.presentScriptDialog(mTitle, mMessage, mDefaultPromptText,
+                    context.getString(mPositiveButtonTextId),
+                    mNegativeButtonTextId == 0 ? "" : context.getString(mNegativeButtonTextId),
+                    mShouldShowSuppressCheckBox, (accepted, input, suppress) -> {
+                        if (mPresentation == null) return;
+                        mPresentation = null;
+                        if (Boolean.TRUE.equals(accepted)) accept(input, suppress);
+                        else cancel(accepted != null, suppress);
+                    });
+            if (mPresentation != null) return;
+        }""")
+    key = "    protected void dismiss(@DialogDismissalCause int dismissalCause) {"
+    return once(text, key, key + """
+        if (mPresentation != null) {
+            mPresentation.withdraw();
+            mPresentation = null;
+            return;
+        }""")
+
+
+def patch_js_tab(text):
+    key = "    private String getUserInput() {"
+    return once(text, key, key + """
+        if (mPresentation != null) return mPresentation.input();""")
+
+
+def patch_edge_java(text):
+    key = "    @NativeMethods\n    interface Natives {"
+    return once(text, key, """    // One foreground request per appearance change. No pixel capture.
+    public static void readViewportEdges(Tab tab, Callback<int @Nullable []> callback) {
+        TabContentManagerJni.get().readViewportEdges(tab, callback);
+    }
+
+    // One foreground request. Zero depth means the visible viewport, never the full page.
+    public static void readViewportBand(
+            Tab tab, int depth, int width, int height, Callback<@Nullable Bitmap> callback) {
+        TabContentManagerJni.get().readViewportPixels(tab, depth, width, height, callback);
+    }
+
+""" + key + """
+        void readViewportEdges(
+                @JniType("TabAndroid*") Tab tab,
+                @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
+                        Callback<int @Nullable []> callback);
+
+        void readViewportPixels(
+                @JniType("TabAndroid*") Tab tab,
+                int depth, int width, int height,
+                @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
+                        Callback<@Nullable Bitmap> callback);
+""")
+
+
+def slim_impress(aar, strip):
+    """Strip only the pinned arm64 debug symbol tables. Preserve the input AAR."""
+    if hashlib.sha256(aar).hexdigest() != "77585ba0977c7cc90d23a91e1ae9c024f46f50999e0ea977ca10e97c6f3eb1ca":
+        raise ValueError("Unexpected Impress SDK")
+    output = BytesIO()
+    member = "jni/arm64-v8a/libimpress_api_jni.so"
+    with ZipFile(BytesIO(aar)) as original, ZipFile(output, "w") as archive:
+        for info in original.infolist():
+            data = original.read(info)
+            if info.filename == member:
+                data = strip(data)
+                if hashlib.sha256(data).hexdigest() != "6f21d834feb22835e56ecf113fc7bb0c59b7cd2f4c4774c091c70f7a1419c041":
+                    raise ValueError("Unexpected stripped Impress runtime")
+            archive.writestr(info, data)
+    return output.getvalue()
+
+
+def patch_content_view(text):
+    """Keep the original web surface until swap; no blurred outgoing layer."""
+    return once(text, """bool WebContentsViewAndroid::ShouldShowBlurTransitionAnimation(
+    NavigationHandle* navigation_handle) {
+  if (delegate_) {
+    return delegate_->ShouldShowBlurTransitionAnimation(navigation_handle);
+  }
+  return false;
+}""", """bool WebContentsViewAndroid::ShouldShowBlurTransitionAnimation(
+    NavigationHandle* /*navigation_handle*/) {
+  // Rainium keeps the live page or its home until the next document paints.
+  // Never layer a filtered copy of the previous document above that surface.
+  return false;
+}""")
+
+
+def patch_touch_queue(text):
+    return once(text, """          auto raw_event = std::make_unique<WebCoalescedInputEvent>(
+              std::make_unique<WebPointerEvent>(touch_event, touch_point),
+              event->latency_info());
+          raw_event->EventPointer()->SetType(
+              WebInputEvent::Type::kPointerRawUpdate);""",
+                """          // The coalescing constructor immediately clones the first sample.
+          auto pointer =
+              std::make_unique<WebPointerEvent>(touch_event, touch_point);
+          pointer->SetType(WebInputEvent::Type::kPointerRawUpdate);
+          auto raw_event = std::make_unique<WebCoalescedInputEvent>(
+              std::move(pointer), event->latency_info());""")
+
+
+def patch_worker_watcher(text):
+    return once(text, """  auto service_worker_node = std::move(it->second);
+
+  // First, disconnect all current clients of this service worker.
+  DisconnectAllServiceWorkerClients(service_worker_node.get(), version_id);""",
+                """  // Disconnect can still need IsServiceWorkerNode() when a client
+  // vanished before the service worker. Keep the node registered until then.
+  DisconnectAllServiceWorkerClients(it->second.get(), version_id);
+  auto service_worker_node = std::move(it->second);""")
+
+
+def patch_thin_view(text):
+    return once(text, "  web_contents_->GetNativeView()->OnPhysicalBackingSizeChanged(size);",
+                """  // Fixed elements, sticky positioning and the end of the document
+  // use the unobscured size. Paint into the full backing behind the dock.
+  gfx::Size backing = size;
+  if (auto* delegate = web_contents_->GetDelegate();
+      delegate && !size.IsEmpty()) {
+    backing.Enlarge(0, delegate->GetBottomControlsMinHeight());
+  }
+  web_contents_->GetNativeView()->OnPhysicalBackingSizeChanged(backing);""")
+
+
+def patch_root_clip(text):
+    include = '#include "third_party/blink/renderer/core/frame/local_frame.h"'
+    text = once(text, include, """#include "third_party/blink/renderer/core/frame/browser_controls.h"
+#include "third_party/blink/renderer/core/frame/page_scale_constraints_set.h"
+""" + include)
+    anchor = "            box_fragment.OverflowClipRect(FindPreviousBreakToken(box_fragment));"
+    return once(text, anchor, anchor + """
+        // An always-visible bottom control reserves layout space. Only extend
+        // the root paint clip. Never change child scrollers or hit testing.
+        if (object_.IsLayoutView() && object_.GetFrame()->IsOutermostMainFrame() &&
+            !object_.GetDocument().Printing()) {
+          auto* page = object_.GetFrame()->GetPage();
+          const auto& controls = page->GetBrowserControls();
+          if (controls.BottomMinHeight() > 0 && controls.ShrinkViewport() &&
+              controls.BottomMinHeight() == controls.BottomHeight()) {
+            const float scale = page->GetPageScaleConstraintsSet()
+                                    .FinalConstraints().minimum_scale;
+            if (scale > 0) {
+              clip_rect.size.height +=
+                  LayoutUnit::FromFloatCeil(controls.BottomMinHeight() / scale);
+            }
+          }
+        }""")
+
+
+def patch_layer_tree(text):
+    anchor = "    outer_clip_node->clip.set_height(adjusted_container_height);"
+    return once(text, anchor, """    // Keep Blink's paint extension when the compositor adjusts the
+    // viewport. The scroll node still ends above the controls.
+    if (browser_controls_shrink_blink_size() && bottom_controls_height() > 0 &&
+        bottom_controls_height() == bottom_controls_min_height()) {
+      adjusted_container_height += bottom_content_offset / min_page_scale_factor();
+    }
+""" + anchor)
+
+
+BLINK_EDGE_IMPL = "third_party/blink/renderer/core/frame/web_local_frame_impl.cc"
+BLINK_EDGE_SHA256 = "39318ae80662920d7d41ce8ec266251e27db0520a2ebb54a91533fa3cf8f8516"
+BLINK_EDGE_HEADER = "third_party/blink/public/web/web_rainium_edges.h"
+BLINK_EDGE_API = """#ifndef THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_RAINIUM_EDGES_H_
+#define THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_RAINIUM_EDGES_H_
+
+#include <stdint.h>
+
+#include <array>
+
+#include "third_party/blink/public/platform/web_common.h"
+
+namespace blink {
+class WebLocalFrame;
+
+// Straight ARGB: document canvas, top, bottom, mask (attached top 1,
+// attached bottom 2, complex cover 4 or constrained scrolled background 8).
+// An unavailable document returns zero in every field.
+BLINK_EXPORT std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* frame);
+
+}  // namespace blink
+
+#endif  // THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_RAINIUM_EDGES_H_
+"""
+
+
+def patch_blink_edges(text):
+    include = '#include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"'
+    text = once(text, include, include + """
+
+#include "third_party/blink/public/web/web_rainium_edges.h"
+#include "third_party/blink/renderer/core/css/properties/css_property_instances.h"
+#include "third_party/blink/renderer/core/css/properties/longhands.h"
+#include "third_party/blink/renderer/core/dom/document_lifecycle.h"
+#include "third_party/blink/renderer/core/html/html_element.h"
+#include "third_party/blink/renderer/core/layout/hit_test_location.h"
+#include "third_party/blink/renderer/core/layout/hit_test_request.h"
+#include "third_party/blink/renderer/core/layout/layout_box.h"
+#include "third_party/blink/renderer/core/style/computed_style.h"
+""")
+    end = "}  // namespace blink\n"
+    return once(text, end, """std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* web_frame) {
+  ScriptForbiddenScope no_script;
+  auto* frame = web_frame ? To<WebLocalFrameImpl>(web_frame)->GetFrame() : nullptr;
+  if (!frame || !frame->IsAttached() || !frame->IsOutermostMainFrame() ||
+      !frame->GetPage() || !frame->GetPage()->IsPageVisible()) {
+    return {};
+  }
+  Document* document = frame->GetDocument();
+  LocalFrameView* view = frame->View();
+  if (!document || !view || !document->IsActive() || document->IsPrerendering() ||
+      !document->Url().ProtocolIsInHttpFamily() || document->IsInitialEmptyDocument() ||
+      !document->IsHTMLDocument() || document->IsImageDocument() ||
+      document->IsMediaDocument() || document->IsPluginDocument() ||
+      document->IsTextDocument() || document->IsViewSource() ||
+      document->IsPrintingOrPaintingPreview()) {
+    return {};
+  }
+
+  // Never run lifecycle work to answer a UI query, including during navigation.
+  const auto state = document->Lifecycle().GetState();
+  LayoutView* root = document->GetLayoutView();
+  if ((state != DocumentLifecycle::kPaintClean &&
+       state != DocumentLifecycle::kPrePaintClean) ||
+      view->IsUpdatingLifecycle() || view->ShouldThrottleRendering() ||
+      document->NeedsLayoutTreeUpdate() || view->NeedsLayout() || !root ||
+      !root->Layer() || !root->FirstFragment().HasLocalBorderBoxProperties()) {
+    return {};
+  }
+
+  // Only inspect non-link background styles. Do not resolve text, currentColor,
+  // visited-dependent values or descendants in embedded frames.
+  const auto background = [](const LayoutObject& object) -> Color {
+    const auto& style = object.Style();
+    const auto& property = GetCSSPropertyBackgroundColor();
+    if (style.IsLink() || style.InsideLink() != EInsideLink::kNotInsideLink ||
+        property.IsAffectedByCurrentColor(style)) {
+      return Color::kTransparent;
+    }
+    return property.ColorIncludingFallback(false, style);
+  };
+  Color canvas = view->BaseBackgroundColor();
+  if (!canvas.IsOpaque()) {
+    canvas = Color::kWhite.Blend(canvas);
+  }
+  for (Element* element : {document->documentElement(),
+                           static_cast<Element*>(document->body())}) {
+    if (element && element->GetLayoutObject()) {
+      canvas = canvas.Blend(background(*element->GetLayoutObject()));
+    }
+  }
+  // Blink has already applied its forced page darkening to the root canvas.
+  const bool forced = root->Style().ColorSchemeForced();
+  if (forced) {
+    canvas = view->DocumentBackgroundColor();
+  }
+  std::array<uint32_t, 4> result = {canvas.MakeOpaque().Rgb(), 0, 0, 0};
+  // A full-bleed hero may be in normal flow without a composited layer.
+  // Never authorize a cover readback from a scrolled or zoomed document.
+  const bool at_origin = view->LayoutViewport() &&
+      view->LayoutViewport()->GetScrollOffset().y() == 0 &&
+      frame->GetPage()->GetVisualViewport().VisibleRect().y() == 0;
+  const bool has_layers = root->Layer()->HasSelfPaintingLayerDescendant();
+  if (!has_layers && !at_origin) {
+    return result;
+  }
+
+  // All coordinates are in the main frame's space, including pinch zoom.
+  const auto viewport = frame->GetPage()->GetVisualViewport().VisibleRect();
+  const float zoom = frame->LayoutZoomFactor();
+  const float margin = 4.f * zoom;
+  if (viewport.width() <= 2 * margin || viewport.height() <= 2 * margin) {
+    return result;
+  }
+  const auto read_edge = [&](bool bottom, uint32_t& color) -> bool {
+    const float y = bottom ? viewport.bottom() - margin : viewport.y() + margin;
+    HitTestLocation point(gfx::PointF(viewport.CenterPoint().x(), y));
+    HitTestRequest request(HitTestRequest::kReadOnly |
+                           HitTestRequest::kIgnorePointerEventsNone |
+                           HitTestRequest::kIgnoreZeroOpacityObjects);
+    HitTestResult hit(request, point);
+    if (!root->HitTestNoLifecycleUpdate(point, hit) || hit.GetScrollbar() ||
+        !hit.InnerElement()) {
+      return false;
+    }
+
+    // Distinguish a top-of-document cover from ordinary scrolling content.
+    // Reuse the same hit. The host can resolve a composited background once,
+    // after a visual state acknowledgement for this document.
+    constexpr int kMaxDepth = 24;
+    auto* leaf = hit.InnerElement()->GetLayoutObject();
+    auto* bar = leaf;
+    int depth = 0;
+    for (; bar && bar != root && depth < kMaxDepth;
+         bar = bar->Parent(), ++depth) {
+      if (!bar->IsBox()) {
+        continue;
+      }
+      const auto& style = bar->Style();
+      if (!bottom && at_origin && !forced && !(result[3] & 4) &&
+          !bar->IsBody() && !bar->IsDocumentElement() &&
+          (style.HasBackgroundImage() || bar->IsLayoutImage() ||
+           bar->IsAbsolutePositioned() || bar->IsFixedPositioned() ||
+           bar->IsStickyPositioned() || style.HasBackdropFilter())) {
+        const auto& box = To<LayoutBox>(*bar);
+        const auto bounds = box.LocalRectToAbsoluteQuad(
+            box.PhysicalBorderBoxRect()).BoundingBox();
+        if (bounds.width() >= 0.9f * viewport.width() &&
+            bounds.height() >= 24.f * zoom && bounds.y() <= y &&
+            bounds.bottom() >= y && style.Opacity() >= 0.1f &&
+            style.Visibility() == EVisibility::kVisible) {
+          result[3] |= 4;
+        }
+      }
+      if (!bar->HasLayer()) {
+        continue;
+      }
+      if (bar->IsFixedPositioned() ||
+          (bar->IsStickyPositioned() &&
+           !(bottom ? style.Bottom() : style.Top()).IsAuto())) {
+        break;
+      }
+    }
+    if (!bar || bar == root || depth == kMaxDepth) {
+      return false;
+    }
+    // A transform can anchor position:fixed to a moving ancestor.
+    auto* ancestor = bar->Parent();
+    for (; ancestor && ancestor != root && depth < kMaxDepth;
+         ancestor = ancestor->Parent(), ++depth) {
+      if ((bar->IsFixedPositioned() && ancestor->CanContainFixedPositionObjects()) ||
+          ancestor->Style().Opacity() < 0.1f) {
+        return false;
+      }
+    }
+    if (ancestor != root) {
+      return false;
+    }
+
+    const auto bounds = [](const LayoutObject& object) {
+      const auto& box = To<LayoutBox>(object);
+      return box.LocalRectToAbsoluteQuad(box.PhysicalBorderBoxRect()).BoundingBox();
+    };
+    const float min_width = 0.9f * (viewport.width() - 2 * margin);
+    const auto rect = bounds(*bar);
+    if (rect.width() < min_width || rect.height() <= 10 * zoom ||
+        rect.height() >= 0.9f * viewport.height() ||
+        rect.y() > y || rect.bottom() < y ||
+        bar->Style().Visibility() != EVisibility::kVisible ||
+        bar->Style().Opacity() < 0.1f) {
+      return false;
+    }
+
+    // A sticky/fixed element with its own image can paint a different
+    // appearance away from the top (for example via a pseudo-element).
+    // Only this constrained container can request the second color.
+    if (!bottom && !at_origin && !forced && bar->Style().HasBackgroundImage()) {
+      result[3] |= 8;
+    }
+    if (forced) {
+      return true;
+    }
+    uint32_t solid = 0;
+    for (auto* item = leaf; item; item = item->Parent()) {
+      const auto& style = item->Style();
+      if (style.HasBackdropFilter() || style.HasFilter() || style.HasBlendMode() ||
+          style.HasMask() || style.HasCurrentBackgroundColorAnimation()) {
+        return true;
+      }
+      if (item->IsBox() && style.Opacity() >= 0.1f) {
+        Color fill = background(*item);
+        if (!fill.IsFullyTransparent() || style.HasBackgroundImage()) {
+          const auto box = item == bar ? rect : bounds(*item);
+          if (box.width() >= min_width && box.height() > 10 * zoom) {
+            if (style.HasBackgroundImage()) {
+              return true;
+            }
+            fill.SetAlpha(fill.Alpha() * style.Opacity());
+            if (solid && solid != fill.Rgb()) {
+              return true;
+            }
+            solid = fill.Rgb();
+          }
+        }
+      }
+      if (item == bar) {
+        break;
+      }
+    }
+    color = solid;
+    return true;
+  };
+
+  if (read_edge(false, result[1])) {
+    result[3] |= 1;
+  }
+  // A known opaque strip needs no composited sample. A transparent
+  // header over a photo or gradient must not inherit the body fill.
+  if ((result[1] >> 24) == 255) {
+    result[3] &= ~(4u | 8u);
+  }
+  if (has_layers && read_edge(true, result[2])) {
+    result[3] |= 2;
+  }
+  return result;
+}
+
+""" + end)
+
+
+def patch_frame_messages(text):
+    anchor = "interface ChromeRenderFrame {"
+    return once(text, anchor, anchor + """
+  // One asynchronous read of already-laid-out main frame edges.
+  RainiumViewportEdges() => (uint32 page, uint32 top, uint32 bottom, uint32 flags);
+""")
+
+
+def patch_frame_header(text):
+    anchor = "  // chrome::mojom::ChromeRenderFrame:"
+    return once(text, anchor, anchor + """
+  void RainiumViewportEdges(RainiumViewportEdgesCallback callback) override;""")
+
+
+def patch_frame_observer(text):
+    anchor = '#include "chrome/renderer/chrome_render_frame_observer.h"'
+    text = once(text, anchor, anchor + '\n#include "third_party/blink/public/web/web_rainium_edges.h"')
+    anchor = "ChromeRenderFrameObserver::~ChromeRenderFrameObserver() = default;"
+    return once(text, anchor, anchor + """
+
+void ChromeRenderFrameObserver::RainiumViewportEdges(
+    RainiumViewportEdgesCallback callback) {
+  const auto edges = blink::RainiumViewportEdges(render_frame()->GetWebFrame());
+  std::move(callback).Run(edges[0], edges[1], edges[2], edges[3]);
+}""")
+
+
+def patch_edge_native(text):
+    header = '#include "chrome/browser/android/compositor/tab_content_manager.h"'
+    text = once(text, header, header + """
+#include "chrome/common/chrome_render_frame.mojom.h"
+#include "mojo/public/cpp/bindings/associated_remote.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
+#include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
+""")
+    key = "static jni_zero::JniUniquePtr<TabContentManager> JNI_TabContentManager_Init("
+    return once(text, key, """static void JNI_TabContentManager_ReadViewportEdges(
+    JNIEnv* env,
+    TabAndroid* tab,
+    base::OnceCallback<void(const base::android::JavaRef<jobject>&)> callback) {
+  auto* page = tab ? tab->GetContents() : nullptr;
+  auto* frame = page && !page->IsBeingDestroyed()
+                    ? page->GetPrimaryMainFrame() : nullptr;
+  if (!frame || !frame->IsRenderFrameLive()) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame> remote;
+  frame->GetRemoteAssociatedInterfaces()->GetInterface(&remote);
+  auto* service = remote.get();
+  auto reply = base::BindOnce(
+      [](mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame> keep_alive,
+         base::OnceCallback<void(const base::android::JavaRef<jobject>&)> done,
+         uint32_t page, uint32_t top, uint32_t bottom, uint32_t flags) {
+        const int32_t values[] = {static_cast<int32_t>(page),
+                                  static_cast<int32_t>(top),
+                                  static_cast<int32_t>(bottom),
+                                  static_cast<int32_t>(flags)};
+        std::move(done).Run(base::android::ToJavaIntArray(AttachCurrentThread(),
+                                                         values));
+      }, std::move(remote), std::move(callback));
+  service->RainiumViewportEdges(mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      std::move(reply), 0u, 0u, 0u, 0u));
+}
+
+// Read the actual Blink surface, including when SurfaceControl composes the
+// page as a child of the Java SurfaceView. No disk cache or capturer lease.
+static void JNI_TabContentManager_ReadViewportPixels(
+    JNIEnv* env,
+    TabAndroid* tab,
+    int32_t depth,
+    int32_t width,
+    int32_t height,
+    base::OnceCallback<void(const base::android::JavaRef<jobject>&)> callback) {
+  content::WebContents* contents = tab ? tab->GetContents() : nullptr;
+  auto* view = contents && !contents->IsBeingDestroyed()
+                   ? GetRwhv(contents)
+                   : nullptr;
+  if (!view || !view->IsSurfaceAvailableForCopy() || !view->GetNativeView()) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  const gfx::Size size = view->GetNativeView()->GetPhysicalBackingSize();
+  if (size.width() < 9 || size.height() < 16) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  const bool cover = depth == -1 && width == 29 && height == 2;
+  if (width <= 0 || height <= 0 || width > 4096 || height > 4096 ||
+      width * height > 1610000 || (depth < 0 && !cover)) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  const int band = cover ? 2 : depth == 0 ? size.height() : std::min(depth, size.height());
+  const gfx::Rect strip(0, cover ? 0 : size.height() - band, size.width(), band);
+  view->CopyFromSurface(
+      strip, gfx::Size(width, height), base::Milliseconds(180),
+      base::BindOnce(
+          [](base::OnceCallback<void(const base::android::JavaRef<jobject>&)> done,
+             const content::CopyFromSurfaceResult& result) {
+            ScopedJavaLocalRef<jobject> row;
+            if (result.has_value() && !result->bitmap.drawsNothing()) {
+              row = gfx::ConvertToJavaBitmap(result->bitmap);
+            }
+            std::move(done).Run(row);
+          },
+          std::move(callback)));
+}
+
+""" + key)
+
+
+def patch_status(text):
+    key = "    public void updateStatusBarColor() {"
+    return once(text, key, key + """
+        if (mActivity instanceof org.chromium.chrome.browser.ChromeTabbedActivity) return;""")
+
+
+def patch_navigation(text):
+    key = "    private void updateNavigationBarColor(boolean forceShowDivider, boolean disableAnimation) {"
+    return once(text, key, key + """
+        if (mContext instanceof org.chromium.chrome.browser.ChromeTabbedActivity) return;""")
+
+
+def patch_window(text):
+    route = "                maybeHandleUrlIntent(intent);"
+    text = once(text, route, """                if (mRainiumHost != null && Intent.ACTION_VIEW.equals(intent.getAction())
+                        && ("http".equals(intent.getScheme()) || "https".equals(intent.getScheme()))) {
+                    // Select the tab with a resumed window. Do not recreate the
+                    // activity or replay a URL to recover a stale compositor.
+                    getWindow().getDecorView().postOnAnimation(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (maybeHandleUrlIntent(intent)) getLayoutManager().resumeExternalBrowsing();
+                    });
+                } else {
+                    maybeHandleUrlIntent(intent);
+                }""")
+    key = "    public void onStopWithNative() {"
+    text = once(text, key, key + """
+        if (mRainiumHost != null && !isChangingConfigurations() && !isInPictureInPictureMode()) {
+            mRainiumHost.stopped();
+        }""")
+    fq = "org.chromium.components.javascript_dialogs.JavascriptModalDialog"
+    key = "public class ChromeTabbedActivity extends ChromeActivity implements PreAttachIntentObserver {"
+    return once(text, key, key[:-2] + ", " + fq + ".Presenter {" + """
+    private final silverpoetry.rainium.SourceLaunch mRainiumLaunch =
+            new silverpoetry.rainium.SourceLaunch();
+
+    @Override
+    protected void onInitialLayoutInflationComplete() {
+        mRainiumLaunch.prepare(this, findViewById(R.id.control_container));
+        super.onInitialLayoutInflationComplete();
+    }
+
+    public silverpoetry.rainium.SourceLaunch rainiumLaunch() {
+        return mRainiumLaunch;
+    }
+
+    // Match ExclusiveAccessManagerBackPressHandler. The controller must see
+    // the exit before its fullscreen delegate notifies WebContents observers.
+    public boolean exitRainiumExclusiveAccess() {
+        var access = mRootUiCoordinator.getExclusiveAccessManager();
+        if (access == null || !access.hasExclusiveAccess()) return false;
+        access.exitExclusiveAccess();
+        return true;
+    }
+
+    public @Nullable ChromiumHost rainiumHost() {
+        return mRainiumHost;
+    }
+
+    @Override
+    public org.chromium.components.javascript_dialogs.JavascriptModalDialog.@Nullable Presentation
+            presentScriptDialog(String title, String message, @Nullable String input, String positive,
+                    String negative, boolean canSuppress,
+                    org.chromium.components.javascript_dialogs.JavascriptModalDialog.Response response) {
+        return mRainiumHost == null ? null : mRainiumHost.scriptDialog(
+                title, message, input, positive, negative, canSuppress, response);
+    }
+""")
+
+
+def patch_phone_layout(text):
+    # A second compositor animation requires a visible native toolbar. The Rainium
+    # switcher already performs the transition. Keep the browsing layout active.
+    key = "    protected void tabCreating(int sourceId, boolean isIncognito) {"
+    return once(text, key, key + """
+        if (usesExternalControls()) {
+            super.tabCreating(sourceId, isIncognito);
+            return;
+        }""")
+
+
+def patch_hub_layout(text):
+    key = "    public void showLayout(int layoutType, boolean animate) {"
+    return once(text, key, key + """
+        if (usesExternalControls() && layoutType == LayoutType.HUB) return;""")
+
+
+def patch_media_save(text):
+    # The image command already says Save. Leave explicit Save As on links
+    # (including linked images), as well as policy and target selection, intact.
+    header = '#include "net/traffic_annotation/network_traffic_annotation.h"'
+    text = once(text, header, header +
+                '\n#include "third_party/blink/public/mojom/context_menu/context_menu.mojom-shared.h"')
+    key = """  dl_params->set_prompt(
+      base::FeatureList::IsEnabled(
+          download::features::kEnableDownloadSaveAsContextMenu) ||
+      base::android::device_info::is_desktop());"""
+    return once(text, key, """  const bool save_image =
+      is_media && params.media_type == blink::mojom::ContextMenuDataMediaType::kImage;
+  dl_params->set_prompt(
+      !save_image &&
+      (base::FeatureList::IsEnabled(
+           download::features::kEnableDownloadSaveAsContextMenu) ||
+       base::android::device_info::is_desktop()));""")
+
+
+def patch_page_actions(text):
+    # The independent activity never runs the upstream onboarding screens.
+    # Do not set first-run, consent, account, incognito or download preferences.
+    key = "        return FirstRunStatus.getFirstRunFlowComplete()"
+    return once(text, key, """        return (mContext instanceof silverpoetry.rainium.source.RainiumActivity
+                        || FirstRunStatus.getFirstRunFlowComplete())""")
+
+
+def patch_context_menu(text):
+    # The upstream controller still builds the allowed actions and handles the
+    # selected command. No URL reconstruction, re-fetch or synthetic second tap.
+    key = "    private boolean mUsePopupWindow;"
+    text = once(text, key, key + """
+    private @Nullable Runnable mDismissActions;
+
+    private boolean presentActions(WebContents page, ContextMenuParams params, List<ModelList> items,
+            Callback<Integer> click, Runnable shown, Runnable closed) {
+        if (!(mActivity instanceof org.chromium.chrome.browser.ChromeTabbedActivity activity)
+                || ContextMenuUtils.isMouseOrHighlightPopup(params) || params.isPage()) return false;
+        var host = activity.rainiumHost();
+        if (host == null) return false;
+        var rows = new ArrayList<silverpoetry.rainium.browser.WebChoice.Row>();
+        List<Integer> ids = new ArrayList<>();
+        for (ModelList group : items) {
+            for (ListItem item : group) {
+                if (item.type == org.chromium.ui.listmenu.ListItemType.DIVIDER) continue;
+                if (item.type != org.chromium.ui.listmenu.ListItemType.MENU_ITEM
+                        && item.type != ContextMenuItemType.CONTEXT_MENU_ITEM_WITH_ICON_BUTTON) return false;
+                CharSequence label = item.model.get(org.chromium.ui.listmenu.ListMenuItemProperties.TITLE);
+                if (label == null) return false;
+                int id = item.model.get(MENU_ITEM_ID);
+                if (id == R.id.contextmenu_save_image) label = "保存图片";
+                rows.add(new silverpoetry.rainium.browser.WebChoice.Row(label.toString(), false,
+                        item.model.get(org.chromium.ui.listmenu.ListMenuItemProperties.ENABLED), false));
+                ids.add(id);
+            }
+        }
+        if (rows.isEmpty()) return false;
+        String title = params.isImage() ? "图片" : params.isVideo() ? "视频" : "链接";
+        String domain = params.getUrl().getHost();
+        if (!domain.isEmpty()) title += " · " + domain;
+        mDismissActions = host.presentPageActions(page, title, rows, selected -> {
+            mDismissActions = null;
+            try {
+                if (selected != null && !activity.isFinishing() && !activity.isDestroyed()) {
+                    click.onResult(ids.get(selected));
+                }
+            } finally {
+                closed.run();
+            }
+        });
+        if (mDismissActions == null) return false;
+        shown.run();
+        return true;
+    }""")
+    # Keep Chromium's initializer contract on its native dialog path only.
+    start = text.index("    @Initializer\n    void displayMenuWithChip(")
+    end = text.index(" {", start) + 2
+    declaration = text[start:end]
+    wrapper = declaration.replace("    @Initializer\n", "") + """
+        if (!presentActions(webContents, params, items, onItemClicked, onMenuShown, onMenuClosed)) {
+            displayNativeMenuWithChip(window, webContents, params, items, onItemClicked,
+                    onMenuShown, onMenuClosed, chipDelegate);
+        }
+    }
+
+"""
+    text = once(text, declaration, wrapper + declaration.replace("void displayMenuWithChip(",
+                                                                  "private void displayNativeMenuWithChip("))
+    key = "    private void dismissDialogs() {"
+    return once(text, key, key + """
+        if (mDismissActions != null) {
+            mDismissActions.run();
+            return;
+        }""")
+
+
+def patch_manifest(text):
+    for key, value in (
+        ("{% block application_label %}@string/app_name{% endblock %}",
+         "{% block application_label %}Rainium{% endblock %}"),
+        ('android:icon="@drawable/ic_launcher"', 'android:icon="@mipmap/rainium_launcher"'),
+        ('android:roundIcon="@drawable/ic_launcher_round"', 'android:roundIcon="@mipmap/rainium_launcher"'),
+        ('android:enableOnBackInvokedCallback="true"', 'android:enableOnBackInvokedCallback="false"'),
+    ):
+        text = once(text, key, value)
+    return text
+
+
+def patch_lifecycle(text):
+    # Reuse the stock observer ordering, state machine and destruction semantics.
+    # These entry points normally have package visibility for AsyncInitializationActivity.
+    for event in ("dispatchPreInflationStartup", "dispatchOnInflationComplete",
+                  "dispatchPostInflationStartup", "onCreateWithNative",
+                  "dispatchNativeInitializationFinished", "dispatchOnStartWithNative",
+                  "dispatchOnResumeWithNative", "dispatchOnPauseWithNative", "dispatchOnStopWithNative",
+                  "dispatchOnActivityResultWithNative", "dispatchOnWindowFocusChanged",
+                  "dispatchOnConfigurationChanged", "dispatchOnUserLeaveHint",
+                  "dispatchOnTopResumedActivityChanged", "dispatchOnTopResumedActivityChangedWithNative",
+                  "dispatchOnSaveInstanceState(Bundle outBundle)"):
+        text = once(text, "    void " + event + ("" if "(" in event else "("),
+                    "    public void " + event + ("" if "(" in event else "("))
+    return text
+
+
+APK_TEMPLATE = "chrome/android/chrome_public_apk_tmpl.gni"
+# Local distribution includes the Chinese variants and English fallbacks.
+# This affects only UI strings and locale packs, not pages, fonts, ICU, codecs or extensions.
+UI_LOCALES = '[ "zh-CN", "zh-HK", "zh-TW", "en-US", "en-GB" ]'
+
+
+def patch_locale_targets(build, template):
+    return (
+        once(build, 'foreach(_locale, platform_pak_locales)', 'foreach(_locale, ' + UI_LOCALES + ')'),
+        once(template, 'aapt_locale_allowlist = platform_pak_locales',
+             'aapt_locale_allowlist = ' + UI_LOCALES),
+    )
+
+
+def patch_delivery(text, extract=True):
+    # GN signs the installable APK. Leave directly accessed resource packs alone.
+    start = '  chrome_public_apk_or_module_tmpl("chrome_public_apk") {\n    target_type = "android_apk"'
+    packaging = '\n    library_always_compress = [ ".so" ]' if extract else ""
+    return once(text, start, start + packaging + '\n    uncompress_dex = false')
+
+
+def patch_embedded_manifest(text, extract=True):
+    # Android must extract the compressed native libraries at install time.
+    native = "true" if extract else "false"
+    text = once(text, "<application", f'<application android:extractNativeLibs="{native}"')
+    # Both Android aliases point directly at the same activity, including on warm launch.
+    # Limit the external contract to what this host handles. It does not import files
+    # or accept privileged navigation extras from callers.
+    main = '        <activity-alias android:name="com.google.android.apps.chrome.Main"'
+    target = 'android:targetActivity="org.chromium.chrome.browser.ChromeTabbedActivity"'
+    route = '        <activity-alias android:name="com.google.android.apps.chrome.IntentDispatcher"'
+    start = text.index(route + '\n            android:targetActivity="org.chromium.chrome.browser.document.ChromeLauncherActivity"')
+    end = text.index('        </activity-alias>', start) + len('        </activity-alias>')
+    entry = """        <activity android:name="silverpoetry.rainium.source.RainiumActivity"
+            android:theme="@style/Theme.RainiumWindow"
+            android:windowSoftInputMode="adjustResize"
+            android:launchMode="singleTop"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboard|keyboardHidden|screenLayout|uiMode|density" />
+        <activity-alias android:name="com.google.android.apps.chrome.IntentDispatcher"
+            android:targetActivity="silverpoetry.rainium.source.RainiumActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>"""
+    text = once(text, text[start:end], entry)
+    text = once(text, '            <meta-data android:name="android.app.shortcuts"\n'
+                      '                android:resource="@xml/launchershortcuts" />', '')
+    return once(text, main + "\n            " + target, main +
+                '\n            android:targetActivity="silverpoetry.rainium.source.RainiumActivity"')
+
+
+def patch_scene(text):
+    # A toolbar may be drawn as a texture while its Android View is hidden. Retain all
+    # page, permission and interstitial layers. Only the tabbed window opts into this.
+    anchor = "    @Override\n    public void addSceneOverlay(SceneOverlay overlay) {"
+    return once(text, anchor, """    private boolean mExternalTopControls;
+
+    protected final boolean usesExternalControls() {
+        return mExternalTopControls;
+    }
+
+    private static boolean isBrowserBar(SceneOverlay overlay) {
+        return overlay instanceof StripLayoutHelperManager
+                || overlay instanceof TopToolbarOverlayCoordinator;
+    }
+
+    public void resumeExternalBrowsing() {
+        Layout active = getActiveLayout();
+        if (mExternalTopControls && active != null
+                && getActiveLayoutType() == LayoutType.BROWSING && !active.isStartingToHide()) {
+            startShowing(active, false);
+            requestUpdate();
+        }
+    }
+
+    public void useExternalTopControls() {
+        mExternalTopControls = true;
+        mSceneOverlays.removeIf(LayoutManagerImpl::isBrowserBar);
+    }
+
+""" + anchor + """
+        if (mExternalTopControls && isBrowserBar(overlay)) return;""")
+
+
+def patch_bottom(text):
+    # The optional Android bottom bar has a separate host, visual layer, preference
+    # and education flow. Reject it at eligibility instead of hiding one of its views.
+    anchor = "    public static boolean isBottomBarEligible(Context context) {"
+    return once(text, anchor, anchor + """
+        if ("silverpoetry.rainium.source".equals(context.getPackageName())) return false;""")
+
+
+def patch_controls(text):
+    # Consume toolbar ownership at the height source. Rewriting the height in a
+    # tab callback races future tab strip measurements and rotation.
+    anchor = "    @Override\n    public void setTopControlsHeight(int topControlsHeight, int topControlsMinHeight) {"
+    text = once(text, anchor, """    private boolean mExternalTopControls;
+
+    public void useExternalTopControls() {
+        mExternalTopControls = true;
+        setTopControlsHeight(0, 0);
+        updateVisibility();
+    }
+
+""" + anchor + """
+        if (mExternalTopControls) {
+            topControlsHeight = 0;
+            topControlsMinHeight = 0;
+        }""")
+    text = once(text, "    private boolean shouldShowAndroidControls() {",
+                "    private boolean shouldShowAndroidControls() {\n        if (mExternalTopControls) return false;")
+    return once(text, "        if (mControlsPosition == controlsPosition) return;",
+                "        if (mExternalTopControls || mControlsPosition == controlsPosition) return;")
+
+
+def move_renamed_drawables(folder, expected, changes):
+    """Reuse an unchanged generated XML under its new name before GN enumerates resources."""
+    drawable = folder / "ui/res/drawable"
+    moves = []
+    for old, digest in expected.items():
+        if old.parent != drawable or old.suffix != ".xml" or old in changes or not old.exists():
+            continue
+        targets = [p for p, data in changes.items()
+                   if p.parent == drawable and p.suffix == ".xml" and p not in expected
+                   and hashlib.sha256(data).hexdigest() == digest]
+        if len(targets) != 1:
+            continue
+        new = targets[0]
+        if (old.resolve() != old.absolute() or not old.is_file() or old.read_bytes() != changes[new]
+                or new.exists() or new.is_symlink() or new.resolve() != new.absolute()):
+            raise RuntimeError(f"Unexpected drawable at {old} or {new}")
+        moves.append((old, new))
+    if len({new for _, new in moves}) != len(moves):
+        raise RuntimeError("Ambiguous names for a generated drawable")
+    for old, new in moves:
+        old.rename(new)
+
+
+def apply(shared, source, runtime, libraries, previous, variant="source"):
+    if variant not in ("source", "review", "embedded", "embedded-source", "device", "portable", "device-review", "public"):
+        raise ValueError("Unexpected product")
+    embedded = variant not in ("source", "review")
+    localized = variant in ("device", "portable", "device-review", "public")
+    extract = variant not in ("device", "device-review")
+    root = Path.cwd()
+    if root != Path("/work/chromium/src") or os.getuid() == 0:
+        raise RuntimeError("Run as the isolated builder from the mounted source directory")
+    mounts = Path("/proc/self/mountinfo").read_text().splitlines()
+    if not any(line.split()[4] == str(root) and " - overlay " in line for line in mounts):
+        raise RuntimeError("An overlay checkout is required")
+    spec = importlib.util.spec_from_file_location("shared", shared)
+    lab = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(lab)
+    if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != lab.REVISION:
+        raise RuntimeError("Base revision mismatch")
+    lab.PINS[BUILD] = "24c416c06cecc21aadfac2ecd6228648f3e874cfbbe171d3dc2a2a48b4b45691"
+    lab.PINS[LAYOUT] = "277e1d398e1bbf48bb1bd575b92766097d7f980c91f11aa69edda1dcb5e7dfd6"
+    lab.PINS[CONTROLS] = "c1cba669fda8697ea367e83ad111e06c50fc3a20add1a3be39f307d8c2a69c1d"
+    lab.PINS[BOTTOM] = "826bb8f4f1a056490b87f28f7bc1a44c19c3779f89d910f63e57999533944df8"
+    lab.PINS[FIRST_RUN] = "9f5d0251930549988c2a7a10e20312dac16cfe26afbf598f1f6b62248b278fb6"
+    lab.PINS[NATIVE_PAGE] = "e5c7330facacdf0cfdc71d9e6eaa39f7a2a22d81847518f2af63d3ceffeb9d70"
+    lab.PINS[NOTIFICATIONS] = "59e5d7311873f33104017f9291b483336a4aea76b4878735cdaaadb8dcf1ef5b"
+    lab.PINS[DOWNLOAD_MESSAGE] = "375a6f8cb708aa44b85e53b5a0e8e57b7ea4c157685c81d93dee9c6a1c35a818"
+    lab.PINS[TOOLBAR] = "a62469bece0541498e3408ff9d3144c3a932dc311d42b670e2ac99423e80d45a"
+    lab.PINS[PROMO] = "175d2794803b72e67997ba89a4208763faef98712c8c5356f6600396f340bc76"
+    lab.PINS[JS_DIALOG] = "f36141512519edab50eb3f272f69833056445f79f9f0c5d2164994bb985d785b"
+    lab.PINS[JS_TAB] = "393f79d8ecc06d1d8522ddb43e6d80c0b67d4380fc013d00ae85f1e978376855"
+    lab.PINS[PHONE_LAYOUT] = "984f177246b4deffdd88d43a610fabeeddd5db3f5441ce2e098da06cb5eb8e9c"
+    lab.PINS[HUB_LAYOUT] = "3e64ff2a855a1f9e9664d4918d3cd0e526239b4a7b4454a419d7345f1e5f0d07"
+    lab.PINS[MEDIA_SAVE] = "cf91a6df7a5a443641236872f2cd208f082dc21dc104cd768b2bcdc87ed58095"
+    lab.PINS[PAGE_ACTIONS] = "89c1a4c08cf5c5c3a2479505acde7c98ce4d2ddb82bd795d488911d8fa7a73d8"
+    lab.PINS[CONTEXT_MENU] = "bc6c33c9676d2c521dc7f942144c0f61940f1aa512ee91e0fdae3edfefabab48"
+    lab.PINS[STATUS] = "f7c4ecff260af3df9822f56bf9dcf8f1a4fa2c59fc6c417efb22dfda9d874620"
+    lab.PINS[NAVIGATION] = "909a0a4fc9716a6e9c7c0761c238dfdc4604e1318491e80e003d766e587ce335"
+    lab.PINS[EDGE_JAVA] = "e5778d3378b3f92e90fd1d6c9b2f6c07b756ef7b21a532bb409712d78d1fb93a"
+    lab.PINS[ANDROID_DEPS] = "ccfd02c8c5e89d5d2f07e084a705fc979b36b386943bf4bc23d5bb46fcf863df"
+    lab.PINS[CONTENT_VIEW] = "de8f9b051e615543de8b330878e10c249ffeaf82dcc0685af8af4566a4e73f50"
+    lab.PINS[EDGE_NATIVE] = "3a31c4542a5398bde29f46738ec2ff3f8ae63287f1704bf3f41cf311371b290c"
+    lab.PINS[LIFECYCLE] = "720be7fbde8517c0bda4c805320f958930954bdfe197c70dcfda291727e83f44"
+    lab.PINS[APK_TEMPLATE] = "b46ba22bb583fd7cb88c14f9b0ff4053cdf3e20cac56889f46024decab487d6b"
+    lab.PINS.update({
+        "third_party/blink/renderer/platform/widget/input/main_thread_event_queue.cc":
+            "eb6bdf6befdd3cac26e84cfd66d53dd75ce5e4bc4a1d1d7adc5f409b0051712e",
+        "components/performance_manager/worker_watcher.cc":
+            "4715031b7f6b345613df67a5a20a26ff8cec958ec771f0344877460e9da94566",
+        "components/thin_webview/internal/thin_webview.cc":
+            "36ef3875d967d618d5f355ec5bbf5c0e81812c31cfe6bd06c98d8384231472d4",
+        "third_party/blink/renderer/core/paint/paint_property_tree_builder.cc":
+            "a1215f9b824144f7d6cb187507dbe4aff022a605cc21161fae900e567ff8b7aa",
+        "cc/trees/layer_tree_impl.cc":
+            "ece554c434379df043e7ba95a5d502b9fda1613659f568ddaead49ce850c8d6c",
+        "chrome/common/chrome_render_frame.mojom":
+            "59cd286429ad99590a8fbbd9e5dda837716a5ad7c244e9cbfa141468760a714f",
+        "chrome/renderer/chrome_render_frame_observer.h":
+            "b3172f2b05944287a157906c16231ad457775525f314abad96d2d423af77d353",
+        "chrome/renderer/chrome_render_frame_observer.cc":
+            "193e6a0d88cd505eb683cba41d4509785e235310560d52b23c8bf394e0430972",
+    })
+    lab.PINS[BLINK_EDGE_IMPL] = BLINK_EDGE_SHA256
+    base = {name: lab.upstream(name) for name in lab.PINS}
+    expected = {}
+    if previous:
+        for line in Path(previous).read_text().splitlines():
+            digest, path = line.split()
+            expected[Path(path)] = digest
+    folder = Path("chrome/android/rainium")
+    with ZipFile(source) as z:
+        changes = {}
+        for file in z.namelist():
+            if Path(file).is_absolute() or ".." in Path(file).parts:
+                raise ValueError(file)
+            target = folder / file
+            if file.endswith(".java") and "/" not in file:
+                target = Path("chrome/android") / Path(HOST).parent / file
+            changes[target] = z.read(file)
+    deps = base[ANDROID_DEPS]
+    if localized:
+        # Keep the original archive intact in CIPD, including symbols for diagnostics.
+        objcopy = root / "third_party/llvm-build/Release+Asserts/bin/llvm-objcopy"
+        deps_dir = Path(ANDROID_DEPS).parent
+        changes[deps_dir / SLIM_IMPRESS] = slim_impress(
+            (deps_dir / IMPRESS).read_bytes(),
+            lambda data: subprocess.check_output([objcopy, "--strip-unneeded", "-", "-"], input=data))
+        deps = once(deps, f'aar_path = "{IMPRESS}"', f'aar_path = "{SLIM_IMPRESS}"')
+    changes[Path(ANDROID_DEPS)] = deps.encode()
+    changes[folder / "runtime.jar"] = Path(runtime).read_bytes()
+    changes[folder / "libraries.jar"] = Path(libraries).read_bytes()
+    anchor = '  android_library("chrome_java") {\n    deps = ['
+    gn = once(base[BUILD], anchor, changes[folder / "targets.gn"].decode() + "\n" + anchor +
+              '\n      ":rainium_java",\n      ":rainium_icons_java",\n      "//third_party/android_deps:kotlin_stdlib_java",')
+    if embedded:
+        gn = patch_delivery(gn, extract)
+    template = base[APK_TEMPLATE]
+    if localized:
+        gn, template = patch_locale_targets(gn, template)
+    android = Path("chrome/android")
+    # Track all generated sources in the digest inventory when switching variants,
+    # but compile only one implementation of the window contract.
+    excluded = {"TabbedPort.java"} if embedded else {"RainiumActivity.java", "PageDelegates.java", "PageTouchPane.java"}
+    java_sources = sorted(str(f.relative_to(android)) for f in changes
+                          if f.parent == android / Path(HOST).parent and f.suffix == ".java"
+                          and f.name not in excluded)
+    if HOST not in java_sources:
+        raise ValueError("Missing host")
+    sources = lab.after(base[lab.SOURCES], '  "java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java",',
+                        ''.join(f'\n  "{file}",' for file in java_sources))
+    changes.update({
+        Path(FIRST_RUN): patch_first_run(base[FIRST_RUN]).encode(),
+        Path(NATIVE_PAGE): patch_native_page(base[NATIVE_PAGE]).encode(),
+        Path(NOTIFICATIONS): patch_notifications(base[NOTIFICATIONS]).encode(),
+        Path(DOWNLOAD_MESSAGE): patch_download_message(base[DOWNLOAD_MESSAGE]).encode(),
+        Path(TOOLBAR): patch_toolbar(base[TOOLBAR]).encode(),
+        Path(PROMO): patch_promo(base[PROMO]).encode(),
+        Path(JS_DIALOG): patch_js_dialog(base[JS_DIALOG]).encode(),
+        Path(JS_TAB): patch_js_tab(base[JS_TAB]).encode(),
+        Path(PHONE_LAYOUT): patch_phone_layout(base[PHONE_LAYOUT]).encode(),
+        Path(HUB_LAYOUT): patch_hub_layout(base[HUB_LAYOUT]).encode(),
+        Path(MEDIA_SAVE): (patch_media_save(base[MEDIA_SAVE]) if embedded
+                           else base[MEDIA_SAVE]).encode(),
+        Path(PAGE_ACTIONS): (patch_page_actions(base[PAGE_ACTIONS]) if embedded
+                             else base[PAGE_ACTIONS]).encode(),
+        Path(CONTEXT_MENU): patch_context_menu(base[CONTEXT_MENU]).encode(),
+        Path(STATUS): patch_status(base[STATUS]).encode(),
+        Path(NAVIGATION): patch_navigation(base[NAVIGATION]).encode(),
+        Path(EDGE_JAVA): patch_edge_java(base[EDGE_JAVA]).encode(),
+        Path(EDGE_NATIVE): patch_edge_native(base[EDGE_NATIVE]).encode(),
+        Path(CONTENT_VIEW): (patch_content_view(base[CONTENT_VIEW]) if embedded
+                             else base[CONTENT_VIEW]).encode(),
+        Path(LIFECYCLE): (patch_lifecycle(base[LIFECYCLE]) if embedded
+                          else base[LIFECYCLE]).encode(),
+        Path(BUILD): gn.encode(),
+        Path(APK_TEMPLATE): template.encode(),
+        Path(LAYOUT): patch_scene(base[LAYOUT]).encode(),
+        Path(BOTTOM): patch_bottom(base[BOTTOM]).encode(),
+        Path(CONTROLS): patch_controls(base[CONTROLS]).encode(),
+        Path(lab.SOURCES): sources.encode(),
+        Path(lab.ACTIVITY): patch_window(patch_activity(patch_startup(base[lab.ACTIVITY]))).encode(),
+        Path(lab.MANIFEST): patch_manifest(base[lab.MANIFEST]).encode(),
+        Path(lab.RULES): lab.patch_rules(base[lab.RULES]).encode(),
+    })
+    manifest = Path(lab.MANIFEST)
+    preview = variant in ("review", "embedded", "device-review")
+    if preview or variant == "public":
+        # Change only package checks. Java classes retain their source namespace.
+        app_id = b'"silverpoetry.rainium.review"' if preview else b'"silverpoetry.rainium.browser"'
+        for path in (FIRST_RUN, NOTIFICATIONS, BOTTOM, DOWNLOAD_MESSAGE, PROMO):
+            file = Path(path)
+            changes[file] = changes[file].replace(b'"silverpoetry.rainium.source"', app_id)
+    if preview:
+        changes[manifest] = once(changes[manifest].decode(),
+            "{% block application_label %}Rainium{% endblock %}",
+            "{% block application_label %}Rainium 预览{% endblock %}").encode()
+    if embedded:
+        changes[manifest] = patch_embedded_manifest(changes[manifest].decode(), extract).encode()
+        # No product window attached inside the upstream tabbed activity. Revert
+        # the toolbar, strip, NTP, overview and system bar overrides as a group.
+        for path in (lab.ACTIVITY, NATIVE_PAGE, TOOLBAR, PHONE_LAYOUT, HUB_LAYOUT, STATUS,
+                     NAVIGATION, LAYOUT, BOTTOM, CONTROLS):
+            changes[Path(path)] = base[path].encode()
+        changes[Path(CONTEXT_MENU)] = once(changes[Path(CONTEXT_MENU)].decode(),
+            "instanceof org.chromium.chrome.browser.ChromeTabbedActivity activity",
+            "instanceof silverpoetry.rainium.source.RainiumActivity activity").encode()
+    for path, patch in (
+        ("third_party/blink/renderer/platform/widget/input/main_thread_event_queue.cc",
+         patch_touch_queue),
+        ("components/performance_manager/worker_watcher.cc",
+         patch_worker_watcher),
+        ("components/thin_webview/internal/thin_webview.cc",
+         patch_thin_view),
+        ("third_party/blink/renderer/core/paint/paint_property_tree_builder.cc",
+         patch_root_clip),
+        ("cc/trees/layer_tree_impl.cc",
+         patch_layer_tree),
+    ):
+        changes[Path(path)] = (patch(base[path]) if embedded else base[path]).encode()
+    changes[Path(BLINK_EDGE_HEADER)] = BLINK_EDGE_API.encode()
+    for path, patch in (
+        (BLINK_EDGE_IMPL, patch_blink_edges),
+        ("chrome/common/chrome_render_frame.mojom",
+         patch_frame_messages),
+        ("chrome/renderer/chrome_render_frame_observer.h",
+         patch_frame_header),
+        ("chrome/renderer/chrome_render_frame_observer.cc",
+         patch_frame_observer),
+    ):
+        changes[Path(path)] = patch(base[path]).encode()
+    for path, data in changes.items():
+        if path.is_symlink() or not path.resolve().is_relative_to(root):
+            raise ValueError(path)
+        if path.exists() and path.read_bytes() != data:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if digest not in (expected.get(path), lab.PINS.get(str(path))):
+                raise RuntimeError(f"Unexpected local change at {path}")
+    move_renamed_drawables(folder, expected, changes)
+    for path, data in sorted(changes.items()):
+        if not path.exists() or path.read_bytes() != data:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        print(hashlib.sha256(data).hexdigest(), path)
+
+
+if __name__ == "__main__":
+    apply(*sys.argv[1:])

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全与隐私问题
+    url: https://github.com/silverpoetry/Rainium/security/advisories/new
+    about: 私下报告可能泄露用户数据或影响浏览安全的问题。

@@ -1,0 +1,391 @@
+package silverpoetry.rainium.window
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+
+import silverpoetry.rainium.design.browserVerticalScroll
+import silverpoetry.rainium.design.BrowserListItem
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import silverpoetry.rainium.browser.*
+import silverpoetry.rainium.design.LocalMiuix
+import silverpoetry.rainium.design.ToolbarPopup
+import silverpoetry.rainium.design.ToolbarPopupAnchor
+import silverpoetry.rainium.browser.BrowserCommand.*
+
+internal val BrowserCommand.menuLabel: String get() = when (this) {
+    NEW_PRIVATE -> "新建无痕"
+    NEW_TAB -> "新建标签"
+    CLOSE_TAB -> "关闭标签"
+    HISTORY -> "历史"
+    SHARE -> "分享"
+    EXTENSIONS -> "扩展"
+    else -> label
+}
+
+@Composable
+internal fun toolWindowWidth(): Dp {
+    val width = LocalWindowInfo.current.containerSize.width
+    val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val direction = LocalLayoutDirection.current
+    return with(LocalDensity.current) {
+        (width - safe.getLeft(this, direction) - safe.getRight(this, direction)).coerceAtLeast(0).toDp()
+    }
+}
+
+@Composable
+internal fun menuCaptionStyle(): androidx.compose.ui.text.TextStyle {
+    val style = MaterialTheme.typography.labelMedium
+    return if (LocalDensity.current.fontScale < 1.2f) style
+        else style.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading)
+}
+
+/** The edit grid and the live menu always wrap at the same column. A four-
+ * column phone menu remains the default. Make room for three full glyphs
+ * per line when the system's large text would split basic commands. */
+@Composable
+internal fun menuColumns(wide: Boolean): Int {
+    val width = toolWindowWidth()
+    val space = menuWidth(wide, width) - 36.dp
+    return (space / minimumToolWidth()).toInt().coerceIn(2, 4)
+}
+
+@Composable
+internal fun menuWidth(wide: Boolean, width: Dp): Dp = when {
+    wide -> minOf(412.dp, (width - 16.dp).coerceAtLeast(0.dp))
+    LocalMiuix.current -> minOf(564.dp, (width - 20.dp).coerceAtLeast(0.dp))
+    else -> minOf(584.dp, width)
+}
+
+@Composable
+internal fun minimumToolWidth(): Dp {
+    val character = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.fontSize.toDp() + 1.dp }
+    return maxOf(54.dp, character * 3 + 4.dp)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar: Toolbar,
+    choices: List<ExtensionShortcut>, openSettings: (() -> Unit)?, edit: ((ToolbarSection) -> Unit)?,
+    anchor: ToolbarPopupAnchor?) {
+    val wide = bar.kind == ToolbarKind.TABLET
+    val columns = menuColumns(wide)
+    val colors = MaterialTheme.colorScheme
+    val page = commands.state
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val byId = remember(choices) { choices.associateBy { it.id } }
+    val entries = remember(bar, page.home, commands.mode, page.canBack, page.canForward, byId.keys) {
+        bar.visibleMenu(page.home, commands.mode, page.canBack, page.canForward, byId.keys)
+    }
+    var extensions by remember { mutableStateOf(false) }
+    val close = { if (extensions) extensions = false else actions.dismiss() }
+    val body = @Composable {
+        // GlassTransformPopup owns its viewport and vertical scroll.
+        val scroll = if (anchor == null) Modifier.browserVerticalScroll(rememberScrollState()) else Modifier
+        AnimatedContent(extensions, modifier = Modifier.fillMaxWidth().then(scroll),
+            label = "menuPage", transitionSpec = {
+                val direction = if (targetState) 1 else -1
+                (slideInHorizontally(BrowserMotion.step()) { direction * it } togetherWith
+                    slideOutHorizontally(BrowserMotion.step()) { -direction * it })
+                    .using(SizeTransform { _, _ -> BrowserMotion.step() })
+            }) { showList ->
+            Column(Modifier.fillMaxWidth().blockMovingTouches(showList != extensions).padding(horizontal = 14.dp)
+                .padding(bottom = 16.dp).semantics { paneTitle = if (showList) "扩展" else "浏览器菜单" }) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (showList) IconButton({ extensions = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回菜单") }
+                    Text(if (showList) "扩展" else "菜单", Modifier.weight(1f).padding(start = 8.dp),
+                        style = if (LocalMiuix.current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
+                    if (showList) {
+                        TextButton({ actions.run(EXTENSIONS) }) { Text("扩展管理") }
+                    } else {
+                        if (edit != null) IconButton({ edit(ToolbarSection.MENU) }) { Icon(Icons.Outlined.Edit, "编辑菜单") }
+                        if (openSettings != null) IconButton(openSettings) { Icon(Icons.Outlined.Settings, "设置") }
+                        else IconButton({ actions.run(DIAGNOSTICS) }) { Icon(Icons.Outlined.Info, "关于与诊断") }
+                    }
+                }
+                if (showList) {
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp).heightIn(min = 46.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("已启用", Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                        if (edit != null && choices.isNotEmpty()) {
+                            TextButton({ edit(ToolbarSection.EXTENSIONS) }) { Text("固定与排序") }
+                        }
+                    }
+                    if (choices.isEmpty()) Text(
+                        if (page.extensionActionsReady) "暂无已启用的扩展" else "正在读取扩展…",
+                        Modifier.padding(start = 12.dp, bottom = 12.dp), style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant)
+                    else Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerLow) {
+                        Column {
+                            for (item in choices) key(item.id) {
+                                val run = item.executable
+                                BrowserListItem(
+                                    headlineContent = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                    supportingContent = { Text(if (run) "在当前网页运行" else "打开网页后可运行") },
+                                    leadingContent = { ExtensionIcon(actions, item) },
+                                    trailingContent = if (edit == null) null else ({
+                                        IconButton({ edit(ToolbarSection.EXTENSIONS) }) {
+                                            Icon(Icons.Outlined.Tune, "调整 " + item.title + " 的位置")
+                                        }
+                                    }),
+                                    modifier = Modifier.clickable(enabled = run || edit != null) {
+                                        if (run) actions.invoke(item) else edit?.invoke(ToolbarSection.EXTENSIONS)
+                                    },
+                                    containerColor = Color.Transparent,
+                                )
+                            }
+                        }
+                    }
+                    if (commands.hasExtensionCatalogs) {
+                        Spacer(Modifier.height(10.dp))
+                        Text("获取扩展", Modifier.padding(start = 12.dp, top = 6.dp, bottom = 8.dp),
+                            style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                        Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerLow) {
+                            Column {
+                                for (store in ExtensionCatalog.entries) {
+                                    BrowserListItem(
+                                        headlineContent = { Text(store.label) },
+                                        supportingContent = { Text(store.domain, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        leadingContent = { Icon(if (store == ExtensionCatalog.CHROME) Icons.Outlined.Storefront
+                                            else Icons.Outlined.ShoppingBag, null, tint = colors.primary) },
+                                        trailingContent = { Icon(Icons.Outlined.OpenInNew, null, tint = colors.onSurfaceVariant) },
+                                        containerColor = Color.Transparent,
+                                        modifier = Modifier.clickable(role = Role.Button) {
+                                            if (!actions.openCatalog(store)) android.widget.Toast.makeText(
+                                                context, "暂时无法打开商店", android.widget.Toast.LENGTH_SHORT).show()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        Text(if (android.os.Build.VERSION.SDK_INT >= 29 && context.applicationContext is silverpoetry.rainium.platform.ExtensionStore)
+                            "在 Edge 详情页点「下载扩展」。本地 CRX 或 ZIP 可从扩展管理导入。"
+                            else "本地 CRX 或 ZIP 文件可从扩展管理导入。",
+                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                } else {
+                    BrowserMenuGrid(entries, columns, byId, commands, actions,
+                        changePins = edit?.let { { it(ToolbarSection.MENU) } }, showExtensions = { extensions = true })
+                }
+            }
+        }
+    }
+    MenuSurface(actions, wide, anchor, close, onOpen = { extensions = actions.extensionListRequested }, content = body)
+}
+
+/** The same menu is used in the live sheet and in the layout editor.
+ * Keep measurement independent of selection, animation and availability. */
+@Composable
+internal fun BrowserMenuGrid(
+    entries: List<MenuEntry>, columns: Int, byId: Map<String, ExtensionShortcut>,
+    commands: CommandContext, actions: BrowserActions, editing: ToolEditing? = null,
+    currentContext: Boolean = true, changePins: (() -> Unit)? = null, showExtensions: () -> Unit = {},
+) {
+    val page = commands.state
+    val source = editing?.drag?.source ?: -1
+    // The automatic escape route is never written to the user's menu.
+    // Preview the very same fallback even if the last pin is disabled.
+    val fixed = entries.isEmpty() && editing != null
+    val items = entries.ifEmpty {
+        val home = if (currentContext) page.home else !page.home
+        listOf(MenuEntry.Tool(if (home) TABS else HOME))
+    }
+    val removable = entries.size > 1
+    val rows = remember(items, columns) { items.chunked(columns) }
+    val style = menuCaptionStyle()
+    val em = with(LocalDensity.current) { style.fontSize.toDp() + 1.dp }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val maxChars = ((maxWidth / columns - 4.dp) / em).toInt().coerceAtLeast(1)
+        val lines = if (maxChars < 5 || entries.any { it is MenuEntry.Addon && it.label(byId).length > maxChars }) 2 else 1
+        Column(Modifier.fillMaxWidth()) {
+            for ((row, line) in rows.withIndex()) {
+                Row(Modifier.fillMaxWidth().zIndex(if (source >= 0 && source / columns == row) 1f else 0f)) {
+                    for ((column, entry) in line.withIndex()) key(entry) {
+                        val index = row * columns + column
+                        val tile = Modifier.weight(1f).draggableTool(if (fixed) null else editing, index, 29.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                        val editor = when {
+                            fixed -> tile
+                            editing == null -> null
+                            else -> tile.selectableTool(editing, index, entry.label(byId), removable || entry is MenuEntry.Addon)
+                        }
+                        when (entry) {
+                            is MenuEntry.Tool -> {
+                                val slot = entry.command
+                                val command = if (slot == REFRESH && currentContext && page.loading) STOP else slot
+                                val enabled = !currentContext || commands.enabled(command)
+                                CommandTile(command, command.menuLabel, enabled, true,
+                                    editor ?: tile.clickable(enabled = enabled, role = Role.Button) {
+                                        if (slot == EXTENSIONS && (commands.hasExtensionCatalogs || !page.home)) showExtensions()
+                                        else actions.run(command)
+                                    }, currentContext && command == DESKTOP && page.desktop == true, lines,
+                                    transfer = actions.takeIf { currentContext && editing == null &&
+                                        command == DOWNLOADS && commands.mode == BrowsingMode.REGULAR && actions.hasTransfer })
+                            }
+                            is MenuEntry.Addon -> {
+                                val item = byId.getValue(entry.id)
+                                MenuTile(item.label, true, true, editor ?: tile.combinedClickable(
+                                    role = Role.Button, onLongClickLabel = "调整菜单位置", onLongClick = changePins,
+                                    onClick = { if (item.executable) actions.invoke(item) else showExtensions() },
+                                ), false, lines) { ExtensionIcon(actions, item) }
+                            }
+                        }
+                    }
+                    repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuGrip(actions: BrowserActions, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(40.dp).semantics {
+        contentDescription = "菜单手柄"
+        dismiss { actions.dismiss(); true }
+    }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp, 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .5f), CircleShape))
+    }
+}
+
+@Composable
+private fun MenuSurface(actions: BrowserActions, wide: Boolean, anchor: ToolbarPopupAnchor?,
+    close: () -> Unit, onOpen: () -> Unit, content: @Composable () -> Unit) {
+    val shown = actions.menuOpen
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val motion = remember(wide, anchor) { MenuMotion(scope, initial = if (anchor == null) 0f else 1f) }
+    LaunchedEffect(shown, motion) {
+        if (shown) onOpen()
+        if (anchor == null) motion.settle(shown) else if (!shown) motion.settle(true)
+    }
+    if (anchor != null) {
+        // Only a deliberate handle drag offsets the panel. The library animates
+        // the actual glass bounds, icon and content, including interrupted closes.
+        Box(Modifier.fillMaxSize()) {
+            ToolbarPopup(
+                anchor = anchor, show = shown, onDismissRequest = close,
+                width = menuWidth(wide, toolWindowWidth()), wide = wide,
+                modifier = if (wide) Modifier else Modifier.drawWithContent {
+                    val offset = motion.height * (1f - motion.fraction)
+                    if (offset == 0f) drawContent()
+                    else translate(top = offset) { this@drawWithContent.drawContent() }
+                },
+                onMeasured = { motion.height = it.height },
+                icon = { ToolbarGlyph(MENU) },
+            ) {
+                if (!wide) MenuGrip(actions, Modifier.menuHandle(motion, actions, close, gripOnly = true))
+                content()
+            }
+        }
+        return
+    }
+
+    // Material keeps its bottom sheet on phones and top-end surface on tablets.
+    BackHandler(enabled = shown, onBack = close)
+    val hidden = Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false }
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        alpha = motion.fraction * (if (wide) .19f else BrowserMotion.dim)
+    }.background(colors.scrim).then(if (shown) Modifier.clickable(
+        indication = null, interactionSource = null, onClick = close) else hidden))
+    val area = if (wide) Modifier.fillMaxSize().safeDrawingPadding().padding(top = TabletNavigationHeight + 4.dp)
+        .padding(horizontal = 12.dp)
+    else Modifier.fillMaxSize().statusBarsPadding().displayCutoutPadding().padding(top = 24.dp).clipToBounds()
+    val parked by remember(motion) { derivedStateOf { motion.fraction == 0f } }
+    val settled by remember(motion) { derivedStateOf { motion.fraction == 1f } }
+    val interaction = when {
+        !shown -> hidden.blockMovingTouches(!parked)
+        wide -> Modifier
+        else -> Modifier.menuHandle(motion, actions, close)
+    }
+    Box(area.then(interaction), contentAlignment = if (wide) Alignment.TopEnd else Alignment.BottomCenter) {
+        Surface(
+            modifier = (if (wide) Modifier.width(412.dp) else Modifier.widthIn(max = 584.dp).fillMaxWidth())
+                .onSizeChanged { motion.height = it.height.toFloat() }
+                .graphicsLayer {
+                    val p = motion.fraction
+                    if (wide) {
+                        transformOrigin = TransformOrigin(.96f, 0f)
+                        val start = (48.dp.toPx() / size.width.coerceAtLeast(1f)).coerceAtMost(1f)
+                        scaleX = start + (1f - start) * p
+                        scaleY = scaleX
+                        alpha = (p * 4f).coerceIn(0f, 1f)
+                        translationY = if (p == 0f) size.height + 32.dp.toPx() else 0f
+                    } else translationY = size.height * (1f - p)
+                }.then(if (!settled) Modifier.clearAndSetSemantics {} else Modifier),
+            shape = if (wide) RoundedCornerShape(24.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = colors.surface,
+            contentColor = colors.onSurface,
+            shadowElevation = if (wide) 5.dp else 0.dp,
+        ) {
+            Column(if (wide) Modifier else Modifier.navigationBarsPadding()) {
+                if (!wide) MenuGrip(actions)
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CommandTile(command: BrowserCommand, title: String, enabled: Boolean, highlighted: Boolean,
+    modifier: Modifier, selected: Boolean = false, lines: Int = 1, transfer: BrowserActions? = null) {
+    MenuTile(title, enabled, highlighted, modifier, selected, lines) {
+        if (transfer != null) TransferGlyph(transfer) else ToolbarGlyph(command)
+    }
+}
+
+@Composable
+private fun MenuTile(title: String, enabled: Boolean, highlighted: Boolean, modifier: Modifier,
+    selected: Boolean, lines: Int, icon: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val ink = if (selected) colors.primary else colors.onSurface
+    val fill = when {
+        selected -> colors.secondaryContainer
+        highlighted && LocalMiuix.current -> colors.onSurface.copy(alpha = .045f)
+        highlighted -> colors.surfaceContainerLow
+        else -> Color.Transparent
+    }
+    CompositionLocalProvider(LocalContentColor provides if (enabled) ink else ink.copy(alpha = .38f)) {
+        Column(modifier.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Top)) {
+            Box(Modifier.size(if (highlighted) 40.dp else 32.dp).background(fill,
+                    if (silverpoetry.rainium.design.LocalMiuix.current) CircleShape else RoundedCornerShape(15.dp)),
+                contentAlignment = Alignment.Center) { icon() }
+            Text(title, Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                style = menuCaptionStyle(), textAlign = TextAlign.Center,
+                minLines = lines, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}

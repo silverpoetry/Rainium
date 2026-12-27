@@ -1,0 +1,17 @@
+name: 功能建议
+description: 描述你想改进的浏览体验
+title: "[建议] "
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: 使用场景
+      description: 在哪种设备和布局中，哪一步让你觉得不方便？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望怎样操作
+    validations:
+      required: true

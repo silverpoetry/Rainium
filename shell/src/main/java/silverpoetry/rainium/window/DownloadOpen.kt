@@ -1,0 +1,45 @@
+package silverpoetry.rainium.window
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import silverpoetry.rainium.documents.DocumentSource
+import silverpoetry.rainium.downloads.AndroidDownloads
+
+/** Only a user action can grant access. The recipient gets one read-only content URI. */
+internal fun Context.chooseFileReader(intent: Intent, privateMode: Boolean = false) {
+    require(intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "content")
+    val view = Intent(Intent.ACTION_VIEW).setDataAndType(intent.data, intent.type)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val chooser = Intent.createChooser(view,
+        if (privateMode) "其他应用可能保留打开记录" else "用其他应用打开")
+    // The enabled document and media activities depend on the build and file type.
+    // Scope only the lookup. The chooser must still reach other applications.
+    val localReaders = packageManager.queryIntentActivities(
+        Intent(view).setPackage(packageName), PackageManager.MATCH_DEFAULT_ONLY
+    ).map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+    if (localReaders.isNotEmpty()) {
+        chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, localReaders.toTypedArray())
+    }
+    startActivity(chooser)
+}
+
+internal fun Context.openDownloadedFile(name: String, intent: Intent, choose: Boolean,
+    privateMode: Boolean = false, preview: (DocumentSource) -> Unit) {
+    val file = intent.data?.takeUnless { choose || requiresExternalViewer(name) }
+        ?.let { DocumentSource.identify(it, name, intent.type) }
+    if (file != null) preview(file) else chooseFileReader(intent, privateMode)
+}
+
+/** Recheck publication and ownership at tap time, even on a cold notification start. */
+suspend fun BrowserActions.openPublishedFile(context: Context, id: Long, choose: Boolean,
+    expectedName: String? = null, current: () -> Boolean) {
+    val (name, intent) = withContext(Dispatchers.IO) { AndroidDownloads(context).publishedFile(id) }
+    if (!current()) return
+    if (expectedName != null && name != expectedName) return showDownloads()
+    context.openDownloadedFile(name, intent, choose) { previewDownload(it) }
+    if (downloaded == id) dismissDownload()
+}

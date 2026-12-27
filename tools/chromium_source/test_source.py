@@ -1,0 +1,328 @@
+import unittest
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import apply_source
+from zipfile import ZipFile
+from io import BytesIO
+
+from apply_source import once, patch_activity, patch_bottom, patch_controls, patch_manifest, patch_scene
+from package_ui import archive, resources, gn_targets
+
+
+class SourceTests(unittest.TestCase):
+    def test_apk_keeps_separate_license_texts_verbatim(self):
+        from package_ui import release_notices, ROOT
+        data = release_notices(b"Dependency text")
+        for path in ("LICENSE", "LICENSES/Chromium.txt"):
+            self.assertIn((ROOT / path).read_bytes(), data)
+        self.assertTrue(data.endswith(b"Dependency text"))
+
+    def test_only_exact_generated_drawable_renames_are_reused(self):
+        with TemporaryDirectory() as location:
+            folder = Path(location).resolve()
+            drawable = folder / "ui/res/drawable"
+            drawable.mkdir(parents=True)
+            old, new = drawable / "old.xml", drawable / "new.xml"
+            icon = b"<vector/>"
+            expected = {old: sha256(icon).hexdigest()}
+            current = {new: icon}
+            old.write_bytes(b"edited")
+            with self.assertRaises(RuntimeError):
+                apply_source.move_renamed_drawables(folder, expected, current)
+            self.assertEqual(old.read_bytes(), b"edited")
+            old.write_bytes(icon)
+            apply_source.move_renamed_drawables(folder, {}, current)
+            self.assertTrue(old.exists())
+            apply_source.move_renamed_drawables(folder, expected, current)
+            self.assertFalse(old.exists())
+            self.assertEqual(new.read_bytes(), icon)
+            apply_source.move_renamed_drawables(folder, expected, current)
+
+    def test_unrecognized_impress_archive_never_reaches_objcopy(self):
+        with self.assertRaisesRegex(ValueError, "Unexpected Impress SDK"):
+            apply_source.slim_impress(b"unverified", lambda _: self.fail("unexpected strip"))
+
+    def test_embedded_surface_declines_native_blur_at_commit(self):
+        gate = """bool WebContentsViewAndroid::ShouldShowBlurTransitionAnimation(
+    NavigationHandle* navigation_handle) {
+  if (delegate_) {
+    return delegate_->ShouldShowBlurTransitionAnimation(navigation_handle);
+  }
+  return false;
+}"""
+        result = apply_source.patch_content_view("before\n" + gate + "\nafter")
+        self.assertIn("return false;", result)
+        self.assertNotIn("delegate_->", result)
+        self.assertTrue(result.startswith("before\n") and result.endswith("\nafter"))
+        for drift in ("", gate + gate, gate.replace("if (delegate_)", "if (enabled)")):
+            with self.assertRaises(ValueError):
+                apply_source.patch_content_view(drift)
+
+    def test_independent_entry_points_reject_unknown_sources(self):
+        for name in ("first_run", "native_page", "notifications", "startup", "promo", "toolbar",
+                     "download_message", "js_dialog", "js_tab", "context_menu", "hub_layout", "phone_layout",
+                     "status", "navigation", "lifecycle", "embedded_manifest", "page_actions", "media_save"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                getattr(apply_source, "patch_" + name)("unsupported")
+
+    def test_embedded_routes_do_not_create_a_tabbed_activity(self):
+        manifest = """<application>
+        <activity-alias android:name="com.google.android.apps.chrome.IntentDispatcher"
+            android:targetActivity="org.chromium.chrome.browser.document.ChromeLauncherActivity">
+                <data android:scheme="file" />
+        </activity-alias>
+        <activity-alias android:name="com.google.android.apps.chrome.Main"
+            android:targetActivity="org.chromium.chrome.browser.ChromeTabbedActivity">
+            <meta-data android:name="android.app.shortcuts"
+                android:resource="@xml/launchershortcuts" />
+        </activity-alias>
+</application>"""
+        result = apply_source.patch_embedded_manifest(manifest)
+        self.assertEqual(result.count('android:targetActivity="silverpoetry.rainium.source.RainiumActivity"'), 2)
+        self.assertEqual(result.count('android:name="silverpoetry.rainium.source.RainiumActivity"'), 1)
+        self.assertLess(result.index("<activity "), result.index("<activity-alias "))
+        self.assertEqual(result.count('android:launchMode="singleTop"'), 1)
+        self.assertIn('android:theme="@style/Theme.RainiumWindow"', result)
+        self.assertIn('android:windowSoftInputMode="adjustResize"', result)
+        self.assertIn('android:extractNativeLibs="true"', result)
+        rules = apply_source.patch_delivery(
+            '  chrome_public_apk_or_module_tmpl("chrome_public_apk") {\n    target_type = "android_apk"')
+        self.assertIn('library_always_compress = [ ".so" ]', rules)
+        self.assertIn("uncompress_dex = false", rules)
+        direct = apply_source.patch_embedded_manifest(manifest, extract=False)
+        self.assertIn('android:extractNativeLibs="false"', direct)
+        self.assertNotIn("library_always_compress", apply_source.patch_delivery(
+            '  chrome_public_apk_or_module_tmpl("chrome_public_apk") {\n    target_type = "android_apk"',
+            extract=False))
+        paks, strings = apply_source.patch_locale_targets(
+            "foreach(_locale, platform_pak_locales)", "aapt_locale_allowlist = platform_pak_locales")
+        for locale in ("zh-CN", "zh-TW", "zh-HK", "en-US", "en-GB"):
+            self.assertIn(locale, paks)
+            self.assertIn(locale, strings)
+        self.assertIn('android.intent.action.SEND', result)
+        self.assertIn('android:mimeType="text/plain"', result)
+        for scheme in ("http", "https"):
+            self.assertIn(f'android:scheme="{scheme}"', result)
+        for removed in ("ChromeTabbedActivity", "ChromeLauncherActivity", "launchershortcuts", 'scheme="file"'):
+            self.assertNotIn(removed, result)
+        with self.assertRaises(ValueError):
+            apply_source.patch_embedded_manifest(result)
+
+    def test_tabbed_new_tab_is_only_a_native_history_entry(self):
+        source = "protected NativePage buildNewTabPage(Tab tab, String url) { return original(); }"
+        result = apply_source.patch_native_page(source)
+        self.assertIn("new View(mActivity)", result)
+        self.assertIn("getHost() { return UrlConstants.NTP_HOST;", result)
+        self.assertIn("instanceof org.chromium.chrome.browser.ChromeTabbedActivity", result)
+        self.assertNotIn("new NewTabPage(", result)
+        self.assertIn("return original();", result)
+
+    def test_touch_type_precedes_the_first_coalesced_clone(self):
+        old = """          auto raw_event = std::make_unique<WebCoalescedInputEvent>(
+              std::make_unique<WebPointerEvent>(touch_event, touch_point),
+              event->latency_info());
+          raw_event->EventPointer()->SetType(
+              WebInputEvent::Type::kPointerRawUpdate);"""
+        fixed = apply_source.patch_touch_queue(old)
+        self.assertLess(fixed.index("pointer->SetType("), fixed.index("make_unique<WebCoalesced"))
+        self.assertIn("std::move(pointer), event->latency_info()", fixed)
+        self.assertEqual(1, fixed.count("kPointerRawUpdate"))
+        with self.assertRaises(ValueError):
+            apply_source.patch_touch_queue(old + old)
+
+    def test_worker_stays_registered_through_last_client_callback(self):
+        old = """  auto service_worker_node = std::move(it->second);
+
+  // First, disconnect all current clients of this service worker.
+  DisconnectAllServiceWorkerClients(service_worker_node.get(), version_id);"""
+        fixed = apply_source.patch_worker_watcher(old)
+        self.assertLess(fixed.index("DisconnectAllServiceWorkerClients(it->second.get()"),
+                        fixed.index("std::move(it->second)"))
+
+    def test_dock_extends_paint_without_enlarging_layout(self):
+        old = """  web_contents_->GetNativeView()->OnPhysicalBackingSizeChanged(size);
+  web_contents_->GetNativeView()->OnSizeChanged(size.width(), size.height());"""
+        patched = apply_source.patch_thin_view(old)
+        self.assertIn("OnPhysicalBackingSizeChanged(backing)", patched)
+        self.assertIn("OnSizeChanged(size.width(), size.height())", patched)
+        self.assertIn("delegate->GetBottomControlsMinHeight()", patched)
+        root = apply_source.patch_root_clip(
+            '#include "third_party/blink/renderer/core/frame/local_frame.h"\n'
+            '            box_fragment.OverflowClipRect(FindPreviousBreakToken(box_fragment));')
+        self.assertIn("IsOutermostMainFrame()", root)
+        self.assertIn("controls.ShrinkViewport()", root)
+        self.assertNotIn("SetNeedsLayout", root)
+
+    def test_edge_query_does_not_force_layout_or_capture_pixels(self):
+        body = apply_source.patch_blink_edges(
+            '#include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"\n'
+            '}  // namespace blink\n')
+        self.assertIn("HitTestNoLifecycleUpdate(", body)
+        self.assertIn("IsOutermostMainFrame()", body)
+        for side_effect in ("UpdateStyleAndLayout", "CopyFromSurface", "ExecuteJavaScript", "UpdateAllLifecycle"):
+            self.assertNotIn(side_effect, body)
+        java = apply_source.patch_edge_java("    @NativeMethods\n    interface Natives {")
+        self.assertNotIn("192, 1", java)
+        self.assertIn("readViewportEdges(tab, callback)", java)
+        self.assertIn("readViewportBand(", java)
+
+    def test_cover_is_distinct_from_backdrop_and_ordinary_scroll(self):
+        target = ('#include "chrome/browser/android/compositor/tab_content_manager.h"\n'
+                  'static jni_zero::JniUniquePtr<TabContentManager> JNI_TabContentManager_Init(')
+        native = apply_source.patch_edge_native(target)
+        self.assertIn("depth == -1 && width == 29 && height == 2", native)
+        self.assertIn("depth < 0 && !cover", native)
+        self.assertIn("cover ? 0 : size.height() - band", native)
+        blink = apply_source.patch_blink_edges(
+            '#include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"\n'
+            '}  // namespace blink\n')
+        self.assertIn("GetScrollOffset().y() == 0", blink)
+        self.assertIn("!at_origin && !forced && bar->Style().HasBackgroundImage()", blink)
+        self.assertIn("result[3] &= ~(4u | 8u)", blink)
+
+    def test_backdrop_reads_only_the_requested_visible_strip(self):
+        target = ('#include "chrome/browser/android/compositor/tab_content_manager.h"\n'
+                  'static jni_zero::JniUniquePtr<TabContentManager> JNI_TabContentManager_Init(')
+        source = apply_source.patch_edge_native(target)
+        self.assertIn("GetPhysicalBackingSize()", source)
+        self.assertIn("GetRwhv(contents)", source)
+        self.assertIn("IsSurfaceAvailableForCopy", source)
+        self.assertIn("strip, gfx::Size(width, height)", source)
+        self.assertIn("width * height > 1610000", source)
+        self.assertIn("size.height() - band", source)
+        self.assertNotIn("thumbnail_cache_", source)
+        self.assertNotIn("WriteFile", source)
+
+    def test_lifecycle_reuses_upstream_implementations(self):
+        names = ("dispatchPreInflationStartup", "dispatchOnInflationComplete",
+                 "dispatchPostInflationStartup", "onCreateWithNative",
+                 "dispatchNativeInitializationFinished", "dispatchOnStartWithNative",
+                 "dispatchOnResumeWithNative", "dispatchOnPauseWithNative", "dispatchOnStopWithNative",
+                 "dispatchOnActivityResultWithNative", "dispatchOnWindowFocusChanged",
+                 "dispatchOnConfigurationChanged", "dispatchOnUserLeaveHint",
+                 "dispatchOnTopResumedActivityChanged", "dispatchOnTopResumedActivityChangedWithNative")
+        source = "".join(f"    void {name}() {{ passToListeners(); }}\n" for name in names)
+        source += "    void dispatchOnSaveInstanceState(Bundle outBundle) {}"
+        result = apply_source.patch_lifecycle(source)
+        self.assertEqual(result.replace("public void ", "void "), source)
+        self.assertEqual(result.count("public void "), len(names) + 1)
+
+    def test_page_menu_keeps_profile_requirements(self):
+        guard = "&& !ForcedSigninStatusProvider.getForProfile(profile).isForcedSigninShowing();"
+        result = apply_source.patch_page_actions(
+            "        return FirstRunStatus.getFirstRunFlowComplete()\n                " + guard)
+        self.assertIn("mContext instanceof silverpoetry.rainium.source.RainiumActivity", result)
+        self.assertIn("|| FirstRunStatus.getFirstRunFlowComplete())", result)
+        self.assertTrue(result.endswith(guard))
+        self.assertNotIn("FirstRunStatus.set", result)
+
+    def test_save_image_does_not_change_link_save_as(self):
+        src = """#include "net/traffic_annotation/network_traffic_annotation.h"
+  dl_params->set_prompt(
+      base::FeatureList::IsEnabled(
+          download::features::kEnableDownloadSaveAsContextMenu) ||
+      base::android::device_info::is_desktop());"""
+        result = apply_source.patch_media_save(src)
+        self.assertIn("is_media && params.media_type == blink::mojom::ContextMenuDataMediaType::kImage", result)
+        self.assertIn("!save_image &&", result)
+        self.assertIn("kEnableDownloadSaveAsContextMenu", result)
+        self.assertIn("device_info::is_desktop()", result)
+
+    def test_patch_drift_fails_closed(self):
+        for text in ("", "anchor anchor"):
+            with self.assertRaises(ValueError):
+                once(text, "anchor", "replacement")
+        for patch in (patch_activity, patch_manifest, patch_controls, patch_scene, patch_bottom):
+            with self.assertRaises(ValueError):
+                patch("unexpected upstream version")
+
+    def test_activity_owns_one_window_across_resume(self):
+        java = patch_activity("""
+import java.util.function.Supplier;
+    private @Nullable TabModelSelectorTabObserver mNavigationFinishedObserver;
+        super.onResumeWithNative();
+    public void onPauseWithNative() {
+    public void onDestroyInternal() {
+""")
+        self.assertEqual(java.count("new ChromiumHost("), 1)
+        self.assertIn("if (mRainiumHost == null)", java)
+        self.assertIn("mRainiumHost.visible(false)", java)
+        self.assertIn("mRainiumHost.visible(true)", java)
+        self.assertEqual(java.count("mRainiumHost.destroy()"), 1)
+
+    def test_exclusive_access_and_external_resume_are_owned_by_the_activity(self):
+        java = apply_source.patch_window("""
+public class ChromeTabbedActivity extends ChromeActivity implements PreAttachIntentObserver {
+    public void onStopWithNative() {
+                maybeHandleUrlIntent(intent);
+""")
+        self.assertLess(java.index("mRainiumLaunch.prepare"), java.index("super.onInitialLayoutInflationComplete()"))
+        self.assertIn("getExclusiveAccessManager()", java)
+        self.assertIn("access.exitExclusiveAccess()", java)
+        self.assertIn("Intent.ACTION_VIEW.equals(intent.getAction())", java)
+        self.assertIn("getDecorView().postOnAnimation", java)
+        self.assertNotIn(".recreate()", java)
+        self.assertIn("if (isFinishing() || isDestroyed()) return;", java)
+        self.assertIn("if (maybeHandleUrlIntent(intent)) getLayoutManager().resumeExternalBrowsing();", java)
+        self.assertIn("!isInPictureInPictureMode()", java)
+
+    def test_phone_excludes_the_separate_upstream_bar_host(self):
+        eligibility = patch_bottom("""
+    public static boolean isBottomBarEligible(Context context) {
+        return enabled;
+    }
+""")
+        self.assertIn('"silverpoetry.rainium.source".equals(context.getPackageName())', eligibility)
+        self.assertLess(eligibility.index("return false"), eligibility.index("return enabled"))
+
+    def test_only_tabbed_windows_replace_native_bars(self):
+        layout = patch_scene("""
+    @Override
+    public void addSceneOverlay(SceneOverlay overlay) {
+""")
+        self.assertIn("mExternalTopControls && isBrowserBar(overlay)", layout)
+        self.assertIn("mSceneOverlays.removeIf(LayoutManagerImpl::isBrowserBar)", layout)
+        self.assertNotIn("mSceneOverlays.clear()", layout)
+        bars = patch_controls("""
+    @Override
+    public void setTopControlsHeight(int topControlsHeight, int topControlsMinHeight) {
+    private boolean shouldShowAndroidControls() {
+        if (mControlsPosition == controlsPosition) return;
+""")
+        self.assertIn("if (mExternalTopControls) return false", bars)
+        self.assertIn("setTopControlsHeight(0, 0)", bars)
+
+    def test_icon_aliases_are_separate_from_generated_resources(self):
+        bundle = {}
+        aliases = resources(bundle)
+        targets = gn_targets(bundle, aliases).decode()
+        alias_target = targets.split('android_library("rainium_aliases_java")')[1].split("}")[0]
+        self.assertNotIn("resources_package", alias_target)
+        self.assertIn('":rainium_icons_java"', alias_target)
+        self.assertEqual(len(set(aliases)), 3)
+        for name in aliases:
+            self.assertIn(name, alias_target)
+            self.assertIn(b"public static final int ", bundle[name])
+        launch = bundle["ui/res/values/rainium_window.xml"]
+        self.assertNotIn(b"windowSplashScreen", launch)
+        self.assertNotIn(b"TabbedMode", launch)
+        self.assertIn(b"android:windowBackground", launch)
+        launch = bundle["ui/res/values-v31/rainium_window.xml"]
+        self.assertIn(b"windowSplashScreenBackground", launch)
+        self.assertIn(b"@drawable/rainium_launch_mark", launch)
+        self.assertIn(b'@drawable/ic_rainium_mark"', bundle["ui/res/drawable/rainium_launch_mark.xml"])
+        icon = bundle["ui/res/mipmap-anydpi-v26/rainium_launcher.xml"]
+        for mark in ("ic_rainium_mark", "ic_rainium_mark_mono"):
+            self.assertIn(f'@drawable/{mark}"'.encode(), icon)
+            self.assertIn(f"ui/res/drawable/{mark}.xml", bundle)
+        self.assertNotIn(b"TabbedMode", launch)
+        data = archive(bundle)
+        self.assertEqual(data, archive(dict(reversed(list(bundle.items())))))
+        with ZipFile(BytesIO(data)) as z:
+            self.assertIsNone(z.testzip())
+            self.assertIn("ui/res/drawable/rainium_window_ic_history.xml", z.namelist())
+
+
+if __name__ == "__main__":
+    unittest.main()

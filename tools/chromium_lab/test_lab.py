@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import hashlib
+from http.client import HTTPConnection
+import unittest
+
+from apply_sample import patch_activity, patch_manifest, patch_rules
+from lab_site import DIGEST, FILE, serve
+from verify_smoke import check_extension, check_processes, check_storage, check_transfers
+
+
+class LabTests(unittest.TestCase):
+    def test_dock_must_not_resize_blink_on_release(self):
+        from verify_dock import assert_gesture
+        scroll = [0, 445, 48, 497]
+        assert_gesture([820] * 4, scroll, 820)
+        assert_gesture([880] * 4, scroll, 880)
+        with self.assertRaises(AssertionError):
+            assert_gesture([820, 832, 820, 832], scroll, 820)
+        with self.assertRaises(AssertionError):
+            assert_gesture([820] * 4, [0] * 4, 820)
+
+    def test_avc_range_and_render_evidence(self):
+        with serve(18765, clip=b"test clip") as (site, port):
+            conn = HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                conn.request("GET", "/lab/avc.mp4", headers={"Range": "bytes=5-"})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 206)
+                self.assertEqual(response.getheader("Content-Range"), "bytes 5-8/9")
+                self.assertEqual(response.read(), b"clip")
+                conn.request("GET", "/lab/avc.mp4", headers={"Range": "bytes=120-"})
+                self.assertEqual(conn.getresponse().status, 416)
+                for body, status in ((b"frame 45 480 270 1833", 204), (b"untrusted text", 400)):
+                    conn.request("POST", "/lab/playback", body)
+                    self.assertEqual(conn.getresponse().status, status)
+                self.assertEqual(site.snapshot()[-2]["playback"], "frame 45 480 270 1833")
+                self.assertNotIn("untrusted", repr(site.snapshot()))
+            finally:
+                conn.close()
+
+    def test_reject_unknown_chromium_revision(self):
+        with self.assertRaises(ValueError):
+            patch_activity("unexpected version")
+        for patch in (patch_manifest, patch_rules):
+            with self.assertRaises(ValueError):
+                patch("unexpected version")
+
+    def test_reject_replayed_post(self):
+        events = [dict(path="/lab/protected", method="GET", status=200, size=len(FILE)),
+                  dict(path="/lab/post", method="POST", status=200, size=len(FILE))]
+        files = {m: dict(method=m, sha256=DIGEST, bytes=len(FILE)) for m in ("GET", "POST")}
+        blob = b"Rainium local blob\n"
+        files["blob"] = dict(method="BLOB", sha256=hashlib.sha256(blob).hexdigest(), bytes=len(blob))
+        check_transfers(events, files)
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            check_transfers(events + [events[1]], files)
+
+    def test_reject_shared_profile_or_renderer(self):
+        rows = [dict(path="/lab/ready", document="/lab/" + page, status=204, before=value)
+                for page, value in (("index", "empty"), ("next", "normal"), ("next", "private"),
+                                    ("index", "normal"), ("index", "normal"))]
+        with self.assertRaises(ValueError):
+            check_storage(rows)
+        procs = [dict(type=role, id=i) for i, role in enumerate(("browser", "GPU", "renderer"), 1)]
+        with self.assertRaisesRegex(ValueError, "renderer isolation"):
+            check_processes(procs, "u0_a1 1 0 S 123 pkg\nu0_a1 2 0 S 122 pkg:gpu\n"
+                            "u0_a1 3 0 S 111 pkg:sandboxed_process0", "pkg")
+
+    def test_extension_proof_requires_worker_restart_and_network_control(self):
+        names = ("first", "normal-again", "restarted", "awakened", "enabled")
+        results = {name: dict(visits=i, worker=name, dnr="TypeError")
+                   for i, name in enumerate(names, 1)}
+        for name in ("disabled", "removed", "private"):
+            results[name] = dict(visits=None, worker=None, dnr=200)
+        events = [dict(path="/lab/dnr-test", status=200)] * 4
+        check_extension(results, events, {"workers": 0})
+        with self.assertRaisesRegex(ValueError, "worker suspension"):
+            check_extension(results, events, {"workers": 1})
+        with self.assertRaisesRegex(ValueError, "network rule"):
+            check_extension(results, events[:-1], {"workers": 0})
+        results["awakened"]["worker"] = results["restarted"]["worker"]
+        with self.assertRaisesRegex(ValueError, "worker restarted"):
+            check_extension(results, events, {"workers": 0})
+
+    def test_only_local_fixture_served(self):
+        with serve(18765) as (site, port):
+            conn = HTTPConnection("127.0.0.1", port, timeout=5)
+            self.addCleanup(conn.close)
+
+            def get(path, status, *, data=None, headers=None):
+                conn.request("GET" if data is None else "POST", path, data, headers or {})
+                response = conn.getresponse()
+                body = response.read()
+                self.assertEqual(status, response.status)
+                return response, body
+
+            get("/lab/index", 400, headers={"Host": "example.invalid"})
+            get("/.git/config", 404)
+            self.assertIn(b"/lab/rainium-tile.svg", get("/lab/picture", 200)[1])
+            tile, payload = get("/lab/rainium-tile.svg", 200)
+            self.assertEqual(tile.getheader("Content-Type"), "image/svg+xml")
+            self.assertIn(b"<svg ", payload)
+            get("/lab/protected", 403)
+            page, _ = get("/lab/index", 200)
+            cookie = {"Cookie": page.getheader("Set-Cookie").split(";")[0]}
+            self.assertIn(b"topTap", get("/lab/edges?top=fixed", 200)[1])
+            get("/lab/post", 405, headers=cookie)
+            get("/lab/post", 400, data="wrong", headers=cookie)
+            get("/lab/post", 403, data="proof=one")
+            get("/lab/ready", 204, data="/lab/index")
+            for path, data in [("/lab/protected", None), ("/lab/post", "proof=one")]:
+                response, body = get(path, 200, data=data, headers=cookie)
+                self.assertEqual(DIGEST, hashlib.sha256(body).hexdigest())
+                self.assertIn("attachment", response.getheader("Content-Disposition"))
+            successful = [event for event in site.snapshot() if event["status"] == 200]
+            self.assertEqual(1, sum(event["method"] == "POST" for event in successful))
+            self.assertNotIn(site.token, repr(site.snapshot()))
+
+
+if __name__ == "__main__":
+    unittest.main()

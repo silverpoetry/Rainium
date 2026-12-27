@@ -1,0 +1,1212 @@
+package silverpoetry.rainium.window
+
+import silverpoetry.rainium.design.browserVerticalScroll
+import silverpoetry.rainium.design.BrowserButton
+import silverpoetry.rainium.design.BrowserField
+import silverpoetry.rainium.design.BrowserMessage
+import silverpoetry.rainium.design.MessageClose
+import silverpoetry.rainium.design.MessageAction
+
+import silverpoetry.rainium.design.BrowserDialog
+import silverpoetry.rainium.design.BrowserStyle
+import silverpoetry.rainium.design.ToolbarPopupAnchor
+import silverpoetry.rainium.design.rememberToolbarPopupAnchor
+import silverpoetry.rainium.design.LocalGlassSource
+import silverpoetry.rainium.design.glassSource
+import silverpoetry.rainium.design.rememberGlassSource
+import silverpoetry.rainium.design.supportsGlass
+import silverpoetry.rainium.platform.BrowserViewport
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.togetherWith
+import androidx.core.view.WindowCompat
+import silverpoetry.rainium.design.applySystemBarAppearance
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.zIndex
+import android.view.MotionEvent
+import androidx.compose.ui.input.pointer.motionEventSpy
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import silverpoetry.rainium.browser.*
+import silverpoetry.rainium.platform.HomeImages
+import silverpoetry.rainium.browser.BrowserCommand.*
+import silverpoetry.rainium.feature.search.SearchModel
+import silverpoetry.rainium.feature.search.SearchSettings
+import silverpoetry.rainium.search.*
+
+private enum class BottomNotice { COPY, NETWORK, UNDO, DOWNLOAD, EXTENSION, SESSION }
+
+// Keep the exiting page bound to its own model. A second tap can open another editor
+// before the first exit finishes, even when both edit the same physical toolbar.
+private class ToolbarDestination(
+    val initial: Toolbar,
+    val section: ToolbarSection,
+    val gap: Int = -1,
+) {
+    var visible by mutableStateOf(true)
+}
+
+/** The scanner paints an opaque full-window background, including before the camera starts. */
+interface ScannerHost {
+    @Composable fun Scanner(open: (String) -> Unit, close: () -> Unit)
+}
+
+/** Single-use launch snapshot. Never pre-populate a second profile or a later import. */
+class FirstLayout(val home: HomeLayout, val bars: Map<ToolbarKind, Toolbar>)
+
+@Composable
+fun BrowserScreen(browser: BrowserViewport, state: WindowState, catalog: SearchCatalog?, exit: () -> Unit,
+    actions: BrowserActions, homeStore: HomeImages? = null, toolbarStore: ToolbarStore? = null, playerWindow: android.view.Window? = null,
+    searchModel: SearchModel? = null, overlays: @Composable () -> Unit = {},
+    bindController: ((android.media.session.MediaController?) -> Unit)? = null,
+    initial: FirstLayout? = null) {
+    val visibleMode = actions.overviewMode ?: state.selected?.mode
+    val icons = if (visibleMode == BrowsingMode.REGULAR) browser.icons else null
+    CompositionLocalProvider(
+        LocalSiteIcons provides icons,
+        LocalShortcutStore provides homeStore.takeIf { visibleMode == BrowsingMode.REGULAR },
+    ) {
+        BrowserStyle(actions.options[Option.MIUIX], PrivateBrowserColors.takeIf { visibleMode == BrowsingMode.PRIVATE },
+            popupBlur = actions.options[Option.DOCK_BLUR]) {
+            BoxWithConstraints(Modifier.fillMaxSize().scrollPerformance(playerWindow)) {
+                val window = WindowLayout.resolve(maxWidth.value, maxHeight.value, actions.options::get)
+                WindowContent(browser, state, catalog, exit, actions, homeStore, toolbarStore, playerWindow,
+                    searchModel, bindController, window, androidx.compose.ui.unit.DpSize(maxWidth, maxHeight), initial)
+            }
+            // Activity requests (including uploads and diagnostics) inherit the same
+            // palette and privacy scope even when they create an Android window.
+            overlays()
+        }
+    }
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog: SearchCatalog?, exit: () -> Unit,
+    actions: BrowserActions, homeStore: HomeImages?, toolbarStore: ToolbarStore?, playerWindow: android.view.Window?,
+    searchModel: SearchModel?, bindController: ((android.media.session.MediaController?) -> Unit)?,
+    window: WindowLayout, frame: androidx.compose.ui.unit.DpSize, initial: FirstLayout?) {
+    val previews = remember(browser) { TabPreviews() }
+    SideEffect { previews.update(state) }
+    val commands = remember(state, browser) { actions.context() }
+    val online = browser.policy.online
+    val scanner = androidx.compose.ui.platform.LocalContext.current.applicationContext as? ScannerHost
+    var preferencesOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var scanning by remember(state.selected, state.home) { mutableStateOf(false) }
+    var layout by remember(homeStore) { mutableStateOf(initial?.home) }
+    var homeEdit by remember(state.selected, state.home, homeStore) { mutableStateOf<HomeEditSession?>(null) }
+    var editError by remember(state.selected) { mutableStateOf(false) }
+    var readFailed by remember { mutableStateOf(false) }
+    val bars = remember(toolbarStore) {
+        mutableStateMapOf<ToolbarKind, Toolbar>().apply { initial?.let { putAll(it.bars) } }
+    }
+    var barPage by remember(browser, state.selected?.mode) { mutableStateOf<ToolbarDestination?>(null) }
+    val editingBar = barPage?.visible == true
+    var writingBar by remember(toolbarStore) { mutableStateOf(false) }
+    var barError by remember(toolbarStore) { mutableStateOf<String?>(null) }
+    var toolbarLoaded by remember(toolbarStore) { mutableStateOf(initial != null || toolbarStore == null) }
+    // Opening settings from the engine strip keeps this tab's editor and its unsent draft alive.
+    var engineSettings by remember(browser, state.selected, actions.panel, actions.sharedText) { mutableStateOf(false) }
+    val searchSettingsOpen = searchModel != null && (engineSettings || actions.panel == SEARCH_SETTINGS)
+    val configure = preferencesOpen || searchSettingsOpen || editingBar || homeEdit != null
+    val scope = rememberCoroutineScope()
+    DisposableEffect(actions, configure) {
+        actions.configuring = configure
+        onDispose { actions.configuring = false }
+    }
+    val profileRevision = actions.profileRevision
+    LaunchedEffect(profileRevision) {
+        if (profileRevision > 0 && BackupSection.SEARCH in actions.changes && searchModel != null) {
+            searchModel.state.first { !it.busy }
+            searchModel.load()
+        }
+    }
+    LaunchedEffect(toolbarStore, profileRevision) {
+        if (profileRevision == 0 && initial != null) return@LaunchedEffect
+        if (profileRevision > 0 && BackupSection.TOOLBARS !in actions.changes) return@LaunchedEffect
+        if (toolbarStore != null) {
+            // Read both modes off the UI thread, then publish the coherent layout in one turn.
+            val loaded = withContext(Dispatchers.IO) {
+                buildMap {
+                    for (kind in ToolbarKind.entries) {
+                        try {
+                            put(kind, toolbarStore.read(kind))
+                        } catch (_: IOException) {
+                            // Keep the last known layout. Never overwrite unreadable preferences.
+                        }
+                    }
+                }
+            }
+            bars.putAll(loaded)
+            if (loaded.size != ToolbarKind.entries.size) {
+                barError = "部分工具栏设置读取失败，原有配置已保留"
+            }
+        }
+        toolbarLoaded = true
+    }
+    fun savePreference(next: Toolbar) {
+        if (toolbarStore == null || writingBar) return
+        writingBar = true
+        barError = null
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { toolbarStore.write(next) }
+                bars[next.kind] = next
+            } catch (_: IOException) {
+                barError = "保存失败，原设置已保留"
+            } finally { writingBar = false }
+        }
+    }
+    LaunchedEffect(homeStore, profileRevision) {
+        if (profileRevision == 0 && initial != null) return@LaunchedEffect
+        if (profileRevision > 0 && BackupSection.HOME !in actions.changes) return@LaunchedEffect
+        if (profileRevision > 0) homeStore?.releasePreview()
+        if (homeStore != null && online) {
+            try {
+                layout = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { homeStore.read() }
+                readFailed = false
+            } catch (_: java.io.IOException) { readFailed = true }
+        }
+    }
+    val colors = MaterialTheme.colorScheme
+    val mode = state.selected?.mode ?: BrowsingMode.REGULAR
+    val choices = if (mode == BrowsingMode.REGULAR) state.extensionActions else emptyList()
+    val homePins = if (online && homeStore != null) {
+        rememberHomePins(homeStore) { layout = it }.takeIf {
+            mode == BrowsingMode.REGULAR && layout != null && homeEdit == null
+        }
+    } else null
+    val newController by rememberUpdatedState(bindController)
+    val media = remember(browser) { WindowMedia { newController?.invoke(it) } }
+    var handoff by remember(browser, state.selected, state.video?.token) { mutableStateOf<VideoHandoff?>(null) }
+    var documentPlayer by remember(browser, state.selected, state.video?.token) { mutableStateOf<DocumentPlayer?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun playVideo(video: PageVideo) {
+        if (video.transferable) handoff = browser.handoff(video)
+        else documentPlayer = browser.documentPlayer(video)
+        if (handoff == null && documentPlayer == null)
+            android.widget.Toast.makeText(context, "视频已切换，请重新选择", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    var requestedVideo by remember(state.selected, state.address) { mutableStateOf<PageVideo?>(null) }
+    LaunchedEffect(requestedVideo, state.video) {
+        val target = requestedVideo ?: return@LaunchedEffect
+        if (target.token == state.video?.token) {
+            requestedVideo = null
+            playVideo(state.video ?: return@LaunchedEffect)
+        }
+    }
+    var smallPlayer by remember(browser, state.selected, state.video?.token) { mutableStateOf(false) }
+    var triedVideo by remember(browser, state.selected, state.video?.token) { mutableStateOf(false) }
+    val canTake = mode == BrowsingMode.REGULAR && state.video != null && actions.options[Option.VIDEO_ASSIST] &&
+        actions.options[Option.AUTO_PLAYER] && !actions.menuOpen && !configure && !state.home && state.failure == null &&
+        actions.panel == null && state.webChoice == null && state.repost == null
+    LaunchedEffect(state.selected, state.video?.token, state.video?.paused, state.video?.transferable, canTake) {
+        val video = state.video ?: return@LaunchedEffect
+        if (canTake && !triedVideo && !video.paused && video.externalOrigin == null && documentPlayer == null &&
+            !video.playerOnly && handoff == null) {
+            triedVideo = true
+            playVideo(video)
+        }
+    }
+    // Web fullscreen and the independent player share one window. A handoff
+    // between them must not briefly restore the navigation bar.
+    val darkSystemTheme = androidx.compose.foundation.isSystemInDarkTheme()
+    val automaticDark = actions.options[Option.AUTO_DARK]
+    LaunchedEffect(browser, darkSystemTheme, automaticDark) {
+        browser.webAppearance(WebAppearance(darkSystemTheme, automaticDark))
+    }
+    val immersivePlayer = state.fullscreen || documentPlayer != null || handoff != null && !smallPlayer
+    if (playerWindow != null && immersivePlayer) {
+        DisposableEffect(playerWindow) {
+            val decor = playerWindow.decorView
+            val controller = WindowCompat.getInsetsController(playerWindow, decor)
+            val previous = controller.systemBarsBehavior
+            val bars = WindowInsetsCompat.Type.systemBars()
+            val oldInsets = androidx.core.view.ViewCompat.getRootWindowInsets(decor)
+            val restore = listOf(WindowInsetsCompat.Type.statusBars(), WindowInsetsCompat.Type.navigationBars())
+                .filter { oldInsets?.isVisible(it) != false }.fold(0, Int::or)
+            fun hide() {
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(bars)
+            }
+            val focusListener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { if (it) hide() }
+            decor.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
+            hide()
+            onDispose {
+                if (decor.viewTreeObserver.isAlive) decor.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
+                controller.systemBarsBehavior = previous
+                if (restore != 0) controller.show(restore)
+            }
+        }
+    }
+    val preparing = !state.home && state.awaitingFirstFrame && state.failure == null
+    val fromHome = remember(state.selected, state.home || preparing) { state.home }
+    val homeVisible = state.home || preparing && fromHome
+    val scannerVisible = scanning && scanner != null && state.home
+    val backdropUpdates = remember(browser, state.selected, state.documentEpoch) {
+        kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    }
+    val certificate = state.certificateWarning
+    val panel = actions.panel
+    val inLibrary = panel == HISTORY || panel == BOOKMARKS
+    val inDownloads = panel == DOWNLOADS
+    val rendering = windowRendering()
+    val started = rendering.started
+    val settingsMotion = rememberPageMotion(preferencesOpen)
+    val downloadsMotion = rememberPageMotion(inDownloads)
+    val libraryMotion = rememberPageMotion(inLibrary)
+    val canShowLibrary = inLibrary && commands.mode == BrowsingMode.REGULAR && commands.enabled(checkNotNull(panel))
+    val searchMotion = rememberPageMotion(searchSettingsOpen)
+    val toolbarMotion = rememberPageMotion(editingBar)
+    val document = if (panel == OPEN_FILE) rememberDocumentRoute(actions.document) else null
+    // Capture the live tab before the overview enters. Its busy flag also flips
+    // before selecting a returning tab, so the first exit frame is never blank.
+    val overview = if (panel == TABS) remember(browser) { OverviewPresentation() } else null
+    val settingsRendering = rendering
+        .behind(searchSettingsOpen, searchMotion, colors.surfaceContainerLow)
+        .behind(editingBar && toolbarStore != null, toolbarMotion, colors.surfaceContainerLow)
+    val contentRendering = settingsRendering
+        .behind(preferencesOpen, settingsMotion, colors.surfaceContainerLow)
+        .behind(inDownloads, downloadsMotion, collectionPaper())
+        .behind(canShowLibrary, libraryMotion, collectionPaper())
+        .behind(document != null, document?.motion, colors.surface)
+        .behind(overview != null, overview?.busy?.value == false, overviewPaper())
+        .behind(scannerVisible, opaque = true)
+    val plainBars = contentRendering.obscured
+    val samplePage = contentRendering.canSample
+    val viewport = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+    val tabletWindow = window.tablet
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    // The status bar and the tablet toolbar share one sampled page color.
+    // The gesture inset only affects the lower sample and safe viewport.
+    val gestureNavigation = WindowInsets.tappableElement.getBottom(LocalDensity.current) == 0
+    val gestureInset = if (gestureNavigation) insets.getBottom(LocalDensity.current) else 0
+    val dockDepth = if (window.floating) with(LocalDensity.current) { NavigationRowHeight.roundToPx() } else 0
+    val sampleEdges = (online || window.floating) && !immersivePlayer && certificate == null
+    val edge = pageEdge(browser, state, sampleEdges, samplePage, viewport, backdropUpdates)
+    // The document may already be visible while the compositor is still
+    // delivering its first edge. Keep only the backing behind the status
+    // glyphs. Never block the web surface or paint a white placeholder.
+    val holdTop = !homeVisible && edge != null && edge.top == null
+    val leftHome = remember(browser, state.selected, state.documentEpoch) { homeVisible }
+    val orientation = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val toolbarWidth = with(LocalDensity.current) {
+        (frame.width.roundToPx() - insets.getLeft(this, orientation) - insets.getRight(this, orientation))
+            .coerceAtLeast(0).toDp().value.toInt()
+    }
+    val barMode = actions.overviewMode ?: mode
+    val darkStatusIcons = when {
+        immersivePlayer || scannerVisible -> false
+        plainBars || certificate != null -> !darkSystemTheme && barMode != BrowsingMode.PRIVATE
+        homeEdit != null || holdTop -> false
+        window.floatingTop && homeVisible -> false
+        tabletWindow && edge?.top != null -> edge.darkIcons == true
+        tabletWindow && mode == BrowsingMode.PRIVATE -> false
+        tabletWindow -> !darkSystemTheme
+        homeVisible -> false
+        else -> edge?.darkIcons ?: if (state.failure != null) !darkSystemTheme && mode != BrowsingMode.PRIVATE else true
+    }
+    val darkNavigationIcons = when {
+        immersivePlayer || scannerVisible -> false
+        !plainBars && window.floating && homeVisible -> false
+        !plainBars && (window.floating || tabletWindow) && edge?.bottom != null -> edge.bottom.luminance() >= .179f
+        else -> !darkSystemTheme && barMode != BrowsingMode.PRIVATE
+    }
+    DisposableEffect(playerWindow, started, immersivePlayer, darkStatusIcons, darkNavigationIcons) {
+        if (started) playerWindow?.applySystemBarAppearance(darkStatusIcons, darkNavigationIcons)
+        onDispose { }
+    }
+    var opening by remember(browser, state.selected) { mutableStateOf<String?>(null) }
+    val navigate: (String) -> Boolean = { url ->
+        when {
+            !browser.policy.accepts(url) -> false
+            opening != null -> false
+            else -> { opening = url; true }
+        }
+    }
+    val ime = WindowInsets.ime
+    val imeVisible = WindowInsets.isImeVisible
+    val density = LocalDensity.current
+    val imeHasHeight by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    // Let navigation and keyboard dismissal overlap. A cold engine can still
+    // yield at its own preparation boundaries; a ready one starts immediately.
+    LaunchedEffect(opening, state.selected) {
+        val url = opening ?: return@LaunchedEffect
+        if (opening == url && !browser.navigate(url)) {
+            android.widget.Toast.makeText(browser.view.context, "无法打开此网址", android.widget.Toast.LENGTH_SHORT).show()
+        }
+        opening = null
+    }
+    BackHandler {
+        if (opening != null) opening = null
+        else if (actions.showingPrompt()) return@BackHandler
+        else if (actions.menuOpen) actions.dismiss()
+        else if (state.webSelection != null && actions.panel == null) state.webSelection?.dismiss()
+        else if (!actions.returnToCaller() && !actions.run(BACK)) exit()
+    }
+    Surface(modifier = Modifier.fillMaxSize().renderContent(contentRendering).then(
+        if (plainBars)
+            Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false } else Modifier),
+        color = if (immersivePlayer) androidx.compose.ui.graphics.Color.Black else colors.surface) {
+        // Measure the pane before the editor exists. Waiting for the editor's
+        // first layout would briefly use the root origin in an offset window.
+        var paneOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        Box(Modifier.fillMaxSize().onGloballyPositioned { paneOrigin = it.positionInRoot() }) {
+            val wide = window.tablet
+            val menuAnchor = rememberToolbarPopupAnchor()
+            val kind = window.kind
+            val defaultBar = remember(kind) { Toolbar.initial(kind) }
+            val bar = bars[kind] ?: defaultBar
+            val editor = homeEdit
+            val homeCommands = if (editor != null && homeStore != null) {
+                rememberHomeEditCommands(editor, homeStore, { layout = it; homeEdit = null }, { homeEdit = null })
+            } else null
+            val transparentTools = homeCommands != null && editor?.framing == null
+            val displayed = editor?.draft ?: layout
+            val style = displayed?.style ?: HomeStyle()
+            val customPicture = online && mode == BrowsingMode.REGULAR &&
+                (homeVisible || holdTop && leftHome) && style.picture != null
+            val wallpaperSize = remember(viewport) {
+                WallpaperSize(viewport.width.coerceAtLeast(1), viewport.height.coerceAtLeast(1)).bucket()
+            }
+            val decoded = rememberWallpaper(homeStore, style, if (customPicture) wallpaperSize else null,
+                if (customPicture) editor?.replacement else null)
+            val picture = decoded.image
+            val homeReady = layout != null || readFailed || homeStore == null || !online
+            val homeImageReady = decoded.ready
+            val homeContentReady = homeReady && homeImageReady && toolbarLoaded
+            if (overview != null) {
+                val home = state.selected.takeIf { state.home && homeContentReady && contentRendering.active }
+                LaunchedEffect(overview, home) {
+                    overview.presentedHome = null
+                    if (home != null) {
+                        // Let the wallpaper and its glass layer draw behind the still-opaque grid.
+                        withFrameNanos { }
+                        overview.presentedHome = home
+                    }
+                }
+            }
+            val arrival = rememberTabArrival(actions, state, homeContentReady)
+            val rootView = androidx.compose.ui.platform.LocalView.current
+            // A tab can lose focus without ever entering the overview (external links,
+            // hardware shortcuts and the tablet strip). Never wake a renderer for its card.
+            val canPrepareCard = samplePage && !actions.options[Option.TAB_LIST] &&
+                state.selected?.mode == BrowsingMode.REGULAR && !state.showProgress &&
+                (!state.home || homeContentReady) && !immersivePlayer && state.video == null &&
+                state.webChoice == null && state.repost == null && state.extensionPanel == null &&
+                !actions.menuOpen && actions.panel == null && editor == null && !configure &&
+                !imeVisible && !imeHasHeight && opening == null && state.connection != Connection.DANGEROUS
+            LaunchedEffect(browser, canPrepareCard, state.selected, state.documentEpoch,
+                state.address, state.appearanceRevision) {
+                if (canPrepareCard) {
+                    kotlinx.coroutines.delay(500)
+                    previews.capture(state, browser, playerWindow, rootView, warm = true)
+                }
+            }
+            val wallpaper = editor?.framingImage ?: picture
+            val groupedTop = window.floatingTop
+            val showTabs = !groupedTop || commands.modeTabs.size > 1
+            val fit = remember(bar, toolbarWidth, choices, window.floating, groupedTop) {
+                ToolbarFit.measure(bar, toolbarWidth, choices, window.floating, groupedTop)
+            }
+            val homeInput = actions.panel == HOME_SEARCH
+            val addressInput = online && actions.panel == ADDRESS
+            val editing = homeInput || addressInput
+            // isImeVisible flips at the start of dismissal, while the keyboard still has height.
+            var settling by remember { mutableStateOf(false) }
+            LaunchedEffect(editing) {
+                if (editing) settling = true
+                else if (settling) {
+                    snapshotFlow { ime.getBottom(density) }.first { it == 0 }
+                    settling = false
+                }
+            }
+            var homeSlot by remember(state.selected) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+            var barY by remember { mutableFloatStateOf(0f) }
+            var addressSlot by remember(wide, state.selected, viewport) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+            val hideActions = !wide || fit.tabletBar?.let { it.editingWidth < TabletInputMinDp } == true
+            val barAnchor = Modifier.onGloballyPositioned { barY = it.positionInRoot().y }
+                .alpha(if (addressInput && hideActions) 0f else 1f)
+            val slotAnchor = if (!wide && !fit.floating) Modifier else Modifier.onGloballyPositioned {
+                addressSlot = it.boundsInRoot()
+            }.alpha(if (addressInput) 0f else 1f)
+            val showBars = !state.fullscreen && documentPlayer == null
+            // Keep HTML responsive to the keyboard without turning browser chrome into an IME accessory.
+            // Follow visibility at the start and the animated inset at the end of dismissal.
+            val webIme = !homeVisible && !editing && !settling && (imeVisible || imeHasHeight)
+            val dock = fit.floating && homeCommands == null
+            // The cover can outlive a navigation request. Use the actual document
+            // state for viewport geometry, independently of wallpaper transitions.
+            val dockWeb = dock && showBars && !state.home && !state.awaitingFirstFrame &&
+                state.certificateWarning == null && state.failure == null
+            // Keep the initial layout and later paints on the same safe viewport.
+            val gestureWeb = (dock || wide) && showBars && gestureNavigation
+            val safeBottom = if (gestureWeb) gestureInset else 0
+            val movableBar = showBars && bar.autoHide && !state.home && certificate == null &&
+                state.selected != null && when {
+                    dock -> dockWeb && !state.extensionManager
+                    wide -> !state.awaitingFirstFrame && !state.extensionManager
+                    else -> !state.loading
+                } && state.failure == null
+            // Temporarily covering the page stops new drags. Opening the keyboard or
+            // a menu must not replace the moving bar with a differently measured one.
+            val collapsible = movableBar && (actions.panel == null || actions.panel == TABS) &&
+                !actions.menuOpen && !configure && !webIme
+            val collapsed = remember(browser, kind, movableBar, state.selected, state.documentEpoch, dock) {
+                mutableStateOf(false)
+            }
+            val gestureDriven = dock || wide
+            val dockMotion = remember(collapsed, gestureDriven) {
+                if (movableBar && gestureDriven) DockMotion(scope) else null
+            }
+            DisposableEffect(dockMotion) { onDispose { dockMotion?.dispose() } }
+            val compact = dockMotion?.compact ?: collapsed.value
+            // Layout and hit testing end above the controls. The underlying
+            // scrolling layer paints through the reserved band, even on first load.
+            val nativeInset = when {
+                !showBars || webIme -> 0
+                wide -> safeBottom
+                dock -> safeBottom + dockDepth
+                else -> 0
+            }
+            val underlay = if (dock && !wide && !state.extensionManager) nativeInset else 0
+            val extendBottom = nativeInset > 0 && (underlay == 0 || edge?.fixedBottom == true)
+            val drawControls: @Composable () -> Unit = {
+                if (!toolbarLoaded) Spacer(Modifier.fillMaxWidth().height(if (wide) TabletNavigationHeight else NavigationRowHeight))
+                else if (homeCommands != null) {
+                    HomeEditor(homeCommands, kind)
+                } else NavigationBar(commands, actions, online, bar, fit, barAnchor, slotAnchor,
+                    menuButton = menuAnchor?.button ?: Modifier, motion = dockMotion) { index ->
+                    barPage = ToolbarDestination(bar, ToolbarSection.BUTTONS, index)
+                }
+            }
+            val protectedBottom = with(density) { safeBottom.toDp() } + when {
+                !dock || !showBars || webIme -> 0.dp
+                else -> NavigationRowHeight
+            }
+            // The currently visible layer owns the material, including the
+            // interval between submitting a search and Chromium's first frame.
+            val pageBackdrop = !homeVisible && samplePage
+            val modalSample = pageBackdrop && silverpoetry.rainium.design.needsOverlaySample()
+            // All floating notices compete for one position. Keep the pending work
+            // outside the slot so dismissing a dialog cannot replay a page action.
+            val network = state.networkFailure
+            var networkClosed by remember(state.selected, state.address, network) { mutableStateOf(false) }
+            val canOverlay = !configure && !state.fullscreen && actions.panel == null &&
+                !actions.menuOpen && !actions.showingPrompt() && state.webChoice == null &&
+                state.repost == null && state.extensionPanel == null && certificate == null && state.failure == null
+            val selectionVisible = canOverlay && state.webSelection != null && !state.home && !preparing
+            val notice = when {
+                !canOverlay || state.webSelection != null -> null
+                state.copyProposal != null && !state.home -> BottomNotice.COPY
+                network != null && !network.replacePage && !networkClosed && !state.loading && !network.problem.certificate &&
+                    state.connection != Connection.DANGEROUS -> BottomNotice.NETWORK
+                imeVisible -> null
+                mode == BrowsingMode.REGULAR && actions.pendingUndo != null -> BottomNotice.UNDO
+                mode == BrowsingMode.REGULAR && actions.hasDownloadResult -> BottomNotice.DOWNLOAD
+                online && mode == BrowsingMode.REGULAR && !state.home && !preparing && !webIme &&
+                    network == null && state.extensionOfferPage() -> BottomNotice.EXTENSION
+                state.startupIssue != null || state.sessionIssue != null -> BottomNotice.SESSION
+                else -> null
+            }
+            // Only fixed chrome consumes Android layout space. A website inset
+            // changes the renderer's usable height, never the outer view.
+            val stableToolbar = !dock && bar.autoHide && showBars && certificate == null && editor == null &&
+                (android.os.Build.VERSION.SDK_INT >= 30 || !webIme)
+            val expandedProgress = remember { mutableFloatStateOf(0f) }
+            val topMotion = if (wide && stableToolbar) {
+                key(state.selected, state.documentEpoch, movableBar) {
+                    rememberTabletCollapse(dockMotion?.progress ?: expandedProgress, showTabs)
+                }
+            } else null
+            val overlap = when {
+                topMotion != null -> if (!topMotion.atFullHeight) topMotion.small else topMotion.full
+                stableToolbar && !collapsed.value -> with(density) { NavigationRowHeight.roundToPx() }
+                else -> 0
+            }
+            DisposableEffect(browser, state.selected, overlap, nativeInset, underlay) {
+                browser.setToolbarOverlap(overlap + nativeInset, underlay)
+                onDispose { }
+            }
+            // Tablets without a bottom bar only need the small bottom sample during a notice.
+            val glass = rememberDockBackdrop(
+                showBars && actions.options[Option.DOCK_BLUR] &&
+                    !immersivePlayer && !webIme && contentRendering.canDrawBackdrop(homeVisible) &&
+                    (homeVisible || dock || groupedTop || modalSample || selectionVisible || notice != null),
+                browser, state, homeVisible, viewport, safeBottom, overlap + nativeInset - underlay, backdropUpdates = backdropUpdates,
+                overlayOnly = (groupedTop || extendBottom) && notice == null,
+                expanded = modalSample || selectionVisible || actions.menuOpen || actions.panel == ADDRESS || actions.panel == HOME_SEARCH ||
+                    state.extensionPanel != null || state.copyProposal != null,
+            )
+            if (pageBackdrop) silverpoetry.rainium.design.BindPageBackdrop(glass?.popupSource)
+            // The extended color is already drawn by Compose. Reuse that small
+            // layer for glass without asking Chromium for the pixels behind it.
+            val solidBar = (groupedTop || extendBottom) && !homeVisible
+            val localGlass = if (solidBar && showBars && !webIme && samplePage &&
+                actions.options[Option.DOCK_BLUR] && supportsGlass()) rememberGlassSource() else null
+            val toolbarGlass = if (solidBar) localGlass else glass?.source
+            val controls: @Composable () -> Unit = {
+                CompositionLocalProvider(LocalGlassSource provides toolbarGlass) { drawControls() }
+            }
+            val statusInset = WindowInsets.statusBars.union(WindowInsets.displayCutout)
+            if (homeVisible || holdTop) {
+                val backing = if (homeVisible) Modifier.glassSource(glass?.source)
+                    else if (wide) Modifier else Modifier.drawWithContent {
+                        clipRect(bottom = statusInset.getTop(this).toFloat()) { this@drawWithContent.drawContent() }
+                    }
+                Box(Modifier.matchParentSize().then(backing)) {
+                    HomeScene(editor, style, wallpaper, darkSystemTheme || mode == BrowsingMode.PRIVATE)
+                    if (wallpaper != null && (!wide || groupedTop || editor != null)) StatusContrast()
+                }
+            }
+            val scroll = remember(collapsed) { ToolbarScroll() }
+            val drag = if (!collapsible) Modifier else if (dockMotion != null) {
+                // Screen-space motion also covers nested web scrollers, without
+                // treating viewport compensation as an opposite scroll.
+                Modifier.then(ObserveDock(dockMotion))
+            } else Modifier.motionEventSpy { event ->
+                val y = event.rawY / density.density
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> scroll.begin(y)
+                    MotionEvent.ACTION_MOVE -> scroll.move(y)
+                    MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> scroll.end()
+                }
+            }
+            // Gesture-driven bars already receive touch events. Continuous Chromium offsets
+            // are needed only while a live page backdrop or a scroll-driven control consumes them.
+            val glassUpdates = if (pageBackdrop && !state.showProgress) glass?.updates else null
+            val trackBar = !gestureDriven && collapsible
+            val observe = samplePage && (trackBar || glassUpdates != null)
+            val onOffset by rememberUpdatedState<(Float, Boolean) -> Unit> { offset, user ->
+                glassUpdates?.trySend(Unit)
+                if (trackBar && !actions.menuOpen && actions.panel == null) {
+                    collapsed.value = scroll.update(offset, user)
+                }
+            }
+            DisposableEffect(browser, observe) {
+                if (observe) {
+                    browser.observeScroll { offset, user -> onOffset(offset, user) }
+                }
+                onDispose { if (observe) browser.observeScroll(null) }
+            }
+            // Reserve status and cutout space for HTML and controls. Only decorative backdrops
+            // extend behind the system glyphs. A fullscreen player owns the entire window.
+            Column(Modifier.fillMaxSize()
+                .then(if (!showBars) Modifier
+                    else Modifier.windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal))
+                        .then(if (!wide) Modifier.windowInsetsPadding(
+                            statusInset.only(WindowInsetsSides.Top))
+                        else Modifier))
+                // The system keyboard overlays the stable browser surface. Blink receives
+                // the occluded region separately, including when the bottom bar is covered.
+                .then(if (android.os.Build.VERSION.SDK_INT < 30 && showBars && !editing && !settling)
+                    Modifier.imePadding() else Modifier)) {
+                if (wide && showBars) {
+                    Box(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.matchParentSize().glassSource(localGlass)
+                            .background(when {
+                                homeCommands != null || groupedTop && homeVisible || holdTop -> androidx.compose.ui.graphics.Color.Transparent
+                                !homeVisible && edge?.top != null -> edge.top
+                                groupedTop -> colors.surfaceContainerLow
+                                mode == BrowsingMode.PRIVATE -> colors.surfaceContainerLowest
+                                else -> colors.surfaceContainer
+                            }))
+                        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+                            if (homeCommands != null) {
+                                // Keep the canvas fixed as the top bar gives way to bottom edit controls.
+                                Spacer(Modifier.height(if (showTabs) TabletNavigationHeight + TabletStripHeight else TabletNavigationHeight))
+                            } else {
+                                CompositionLocalProvider(LocalGlassSource provides toolbarGlass) {
+                                    val topRows: @Composable () -> Unit = {
+                                        Box(Modifier.fillMaxWidth().background(if (groupedTop || edge != null)
+                                            androidx.compose.ui.graphics.Color.Transparent else colors.surface)) { controls() }
+                                        if (showTabs) {
+                                            if (groupedTop && topMotion != null) {
+                                                if (!compact) Box(Modifier.retreat(topMotion.progress, tabs = true)) {
+                                                    TabletTabs(state, browser, actions, fit)
+                                                }
+                                            } else TabletTabs(state, browser, actions, fit)
+                                        }
+                                    }
+                                    if (topMotion == null) topRows()
+                                    else CollapsibleTabletBar(topMotion, groupedTop, compact, commands,
+                                        expand = { dockMotion?.expand() }, content = topRows)
+                                }
+                            }
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { previews.viewport = it.boundsInRoot() }, contentAlignment = Alignment.Center) {
+                    AndroidView(factory = { browser.view }, modifier = Modifier.fillMaxSize().then(drag)
+                        // A SurfaceView punches through the window background.
+                        // Keep its compositor running, but do not expose its old
+                        // buffer through the home while waiting for the new frame.
+                        .drawWithContent { if (!homeVisible) drawContent() }
+                        .layout { measurable, constraints ->
+                            // Compensate for exactly the pixels occupied by the animated rail.
+                            // The compositor keeps its backing size throughout the gesture.
+                            val covered = topMotion?.heightPx() ?: overlap
+                            val buffer = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(
+                                constraints.maxWidth, constraints.maxHeight + covered))
+                            layout(constraints.maxWidth, constraints.maxHeight) { buffer.place(0, 0) }
+                        })
+                    // Match a reserved viewport with one solid color. No copies of
+                    // text, page buttons or stretched scanlines under the controls.
+                    if (extendBottom && !homeVisible && !preparing && !state.home) {
+                        val fill = edge?.bottom ?: colors.surface
+                        Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .height(with(density) { nativeInset.toDp() })
+                            .glassSource(if (groupedTop) null else localGlass).background(fill))
+                    }
+                    if (network?.replacePage == true && !preparing && !state.home) {
+                        Surface(Modifier.matchParentSize().padding(bottom = protectedBottom), color = colors.surface) {
+                            Column(Modifier.fillMaxSize().browserVerticalScroll(rememberScrollState()).padding(28.dp),
+                                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("连接未成功", style = MaterialTheme.typography.headlineSmall)
+                                Spacer(Modifier.height(12.dp))
+                                Text(network.problem.description, style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.onSurfaceVariant)
+                                Spacer(Modifier.height(24.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    TextButton(onClick = { actions.run(BACK) }) { Text("返回") }
+                                    BrowserButton(onClick = { actions.run(REFRESH) }, enabled = !state.loading) {
+                                        Text(if (state.loading) "连接中…" else "重新加载")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Cover Chromium's entire surface until the destination presents a frame.
+                    // Only interactive controls avoid the dock and the system gesture inset.
+                    if (preparing) Surface(Modifier.matchParentSize(), color = colors.surface) {
+                        if (online && fromHome) {
+                            val width = frame.width
+                            val height = frame.height
+                            Box(Modifier.fillMaxSize().clipToBounds()
+                                .layout { measurable, constraints ->
+                                    val backdrop = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(
+                                        width.roundToPx(), height.roundToPx()))
+                                    layout(constraints.maxWidth, constraints.maxHeight) {
+                                        val viewport = previews.viewport
+                                        backdrop.place(-viewport.left.toInt(), -viewport.top.toInt())
+                                    }
+                                }) {
+                                HomeBackdrop(editor?.framing ?: style, wallpaper,
+                                    darkSystemTheme || mode == BrowsingMode.PRIVATE)
+                                if (wallpaper != null && !wide) StatusContrast()
+                            }
+                        } else if (online) HomeBackdrop(style, picture, darkSystemTheme || mode == BrowsingMode.PRIVATE)
+                    }
+                    ViewportControls(Modifier.matchParentSize().padding(bottom = protectedBottom), glass?.source) {
+                        if (selectionVisible) {
+                            state.webSelection?.let { selection ->
+                                SelectionBar(selection, commands.enabled(SHARE), actions::editSharedText,
+                                    open = { url ->
+                                        if (browser.policy.accepts(url)) {
+                                            browser.open(mode)
+                                            browser.navigate(url)
+                                        }
+                                    },
+                                    share = actions::shareLink)
+                            }
+                        }
+                        val placement = Modifier.align(Alignment.BottomCenter).zIndex(1f)
+                        val message = placement.padding(12.dp).widthIn(max = 440.dp)
+                        when (notice) {
+                            BottomNotice.COPY -> state.copyProposal?.let { request ->
+                                BrowserMessage(message,
+                                    action = { MessageAction("复制", { request.finish(true) }) },
+                                    dismissAction = { MessageClose("取消复制") { request.finish(false) } },
+                                ) {
+                                    Column {
+                                        Text("网页请求复制文字", style = MaterialTheme.typography.labelLarge)
+                                        Text(request.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                            BottomNotice.UNDO -> TabUndo(actions, message)
+                            BottomNotice.DOWNLOAD -> DownloadReady(actions, placement)
+                            BottomNotice.NETWORK -> network?.let { failure ->
+                                BrowserMessage(message, action = {
+                                    MessageAction(if (failure.retryable) "重试" else "返回",
+                                        { actions.run(if (failure.retryable) REFRESH else BACK) })
+                                }, dismissAction = { MessageClose { networkClosed = true } }) {
+                                    Text(failure.problem.description)
+                                }
+                            }
+                            BottomNotice.EXTENSION -> EdgeDownload(state,
+                                Modifier.align(if (state.extensionManager) Alignment.BottomCenter else Alignment.BottomEnd)
+                                    .zIndex(1f).padding(16.dp))
+                            BottomNotice.SESSION, null -> Unit
+                        }
+                        BrowserNotice(state, display = notice == BottomNotice.SESSION, modifier = message)
+                        if (state.capture.active && !configure && !state.home && !actions.menuOpen &&
+                            actions.panel == null && state.extensionPanel == null) {
+                            val currentSite = SiteKey.from(state.selected, state.address, browser.policy)
+                            if (currentSite != null) ActiveCapture(state.capture,
+                                Modifier.align(Alignment.TopCenter).zIndex(2f).statusBarsPadding().padding(8.dp)) {
+                                browser.siteAction(currentSite, SiteAction.StopCapture) { result ->
+                                    if (result != SiteActionResult.FINISHED) actions.run(SITE)
+                                }
+                            }
+                        }
+                        val video = state.video
+                        if (video != null && !state.home && !imeVisible && handoff == null && documentPlayer == null) {
+                            VideoPill(video, actions.options[Option.VIDEO_EXPAND],
+                                visible = canOverlay && notice == null && !selectionVisible,
+                                launchPlayer = {
+                                    triedVideo = true
+                                    playVideo(video)
+                                }) { browser.controlVideo(video, it) }
+                        }
+                        if (certificate != null && !state.home && state.failure == null) {
+                            CertificatePage(certificate, browser.view, { browser.certificateSource(certificate) }) {
+                                browser.respondToCertificate(certificate, it)
+                            }
+                        }
+                        if (state.failure != null) InterruptedPage(state, actions)
+                        if (state.fullscreen) {
+                            val host = state.selected?.let { state.origins[it.id]?.label }.orEmpty()
+                            FullscreenNotice(host, Modifier.align(Alignment.TopCenter)) { actions.run(BACK) }
+                        }
+                        // Keep the existing composition only when the same tab leaves its home.
+                        // Restored pages and external links must not flash an unrelated home.
+                        if (state.home || (online && preparing && fromHome)) {
+                            if (homeContentReady) {
+                                val interactive = state.home && opening == null
+                                Box(if (interactive) arrival else Modifier.clearAndSetSemantics {}) {
+                                    LocalHome(mode == BrowsingMode.PRIVATE, { if (interactive) actions.run(HOME_SEARCH) },
+                                        displayed ?: HomeLayout(), contentRendering.active,
+                                        if (layout != null || readFailed) ({
+                                            val saved = layout
+                                            when {
+                                                !interactive || homeEdit != null -> null
+                                                saved == null -> { editError = true; null }
+                                                else -> HomeEditSession(saved).also { homeEdit = it }
+                                            }
+                                        }) else null,
+                                        { if (interactive) navigate(it) }, picture, state.restorableTabs, editing,
+                                        { homeSlot = it }, kind, homeCommands, if (interactive) homePins else null,
+                                        if (interactive && online && scanner != null && editor == null && !editing) {
+                                            { scanning = true }
+                                        } else null,
+                                        { from, to ->
+                                            val saved = layout
+                                            if (interactive && editor == null && saved != null && mode == BrowsingMode.REGULAR) {
+                                                homeEdit = HomeEditSession(saved).apply { editTile(from, to) }
+                                            }
+                                        }) {
+                                            if (interactive) browser.restoreSession()
+                                        }
+                                    if (!interactive) Spacer(Modifier.matchParentSize().pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                                        }
+                                    })
+                                }
+                            }
+                        }
+                        if (showBars && !state.fullscreen && !dock && !groupedTop && (wide || !collapsed.value)) {
+                            PageProgress(opening != null || state.showProgress,
+                                Modifier.align(if (wide) Alignment.TopCenter else Alignment.BottomCenter))
+                        }
+                        if (state.selected == null) {
+                            BrowserButton(onClick = { actions.run(TABS) }) { Text("打开标签页") }
+                        }
+                    }
+                }
+                if ((dock || wide) && showBars) {
+                    if (!gestureWeb) Spacer(Modifier.fillMaxWidth().navigationBarsPadding())
+                } else if (!wide && showBars && (android.os.Build.VERSION.SDK_INT >= 30 || !webIme) &&
+                    (!collapsed.value || stableToolbar || mode == BrowsingMode.PRIVATE)) {
+                    Column(Modifier.fillMaxWidth()
+                        .background(if (transparentTools) androidx.compose.ui.graphics.Color.Transparent
+                            else if (mode == BrowsingMode.PRIVATE) PrivateBarSurface
+                            else if (collapsed.value) edge?.bottom ?: colors.surface
+                            else if (state.home) colors.surface.copy(alpha = .82f)
+                            else edge?.bottom?.let { androidx.compose.ui.graphics.lerp(colors.surface, it, .12f) } ?: colors.surface)
+                        .navigationBarsPadding()) {
+                        if (!collapsed.value) controls()
+                    }
+                }
+            }
+            if (dock && showBars && !webIme) {
+                Box(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(
+                    insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+                    controls()
+                }
+            }
+            if (!wide && showBars && !homeVisible && !holdTop) {
+                Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(statusInset)
+                    .background(edge?.top ?: colors.surface))
+            }
+            CompositionLocalProvider(LocalGlassSource provides glass?.popupSource) {
+                PreparedMenu(commands, actions, bar, choices, menuAnchor,
+                    ready = !online || homeStore == null || layout != null || readFailed,
+                    settings = if (online) ({
+                        actions.dismiss()
+                        preferencesOpen = true
+                    }) else null,
+                    edit = if (bars[kind] == null) null else ({ section ->
+                        actions.dismiss()
+                        barPage = ToolbarDestination(bar, section)
+                    }))
+            }
+
+            TabUndoLifetime(actions, mode)
+            if (editor != null && homeStore != null) HomeEditorOverlay(editor, kind)
+            if (editing) key(state.selected, actions.panel, actions.sharedText) {
+                CompositionLocalProvider(LocalGlassSource provides glass?.popupSource) {
+                    val source = if (homeInput) InputSource.HOME else InputSource.ADDRESS_BAR
+                    val homeAnchor = if (homeInput) homeSlot?.translate(-paneOrigin) else null
+                    AddressPanel(state, catalog, browser, source, actions.bookmarks,
+                        if (homeInput) homeAnchor?.top else if (wide) barY - paneOrigin.y else null, actions.sharedText,
+                        wide, if (homeInput) homeAnchor.takeIf { window.floating || groupedTop } else addressSlot,
+                        navigate, actions::dismiss,
+                        floating = window.floating || groupedTop, focusWidthDp = fit.tabletBar?.editingWidth,
+                        toolbarGlass = toolbarGlass, settingsOpen = engineSettings,
+                        paneOriginX = paneOrigin.x, openSettings = if (searchModel != null) ({ engineSettings = true }) else null)
+                }
+            }
+            state.extensionPanel?.let { panel ->
+                key(panel.instance) {
+                    browser.extensionView(panel)?.let { ExtensionOverlay(panel, it, window.expanded && wide, actions) { browser.back() } }
+                }
+            }
+
+            documentPlayer?.let { active ->
+                key(active) {
+                    DocumentPlayerOverlay(active, actions.options, state.title,
+                        state.selected?.mode == BrowsingMode.REGULAR, playerWindow,
+                        remember { IconOrigin.from(state.address, browser.policy)?.label }, media.takeIf { bindController != null }) {
+                        if (documentPlayer === active) documentPlayer = null
+                    }
+                }
+            }
+            handoff?.let { active ->
+                val controls = media.takeIf { bindController != null && state.selected?.mode == BrowsingMode.REGULAR }
+                key(active) {
+                    val origin = remember { IconOrigin.from(state.address, browser.policy)?.label }
+                    val pageTitle = remember { state.title }
+                    PlayerOverlay(active, playerWindow, controls, actions.options, pageTitle, origin,
+                        smallPlayer, { smallPlayer = it }) { smallPlayer = false; handoff = null }
+                }
+            }
+        }
+    }
+    state.repost?.let { request -> key(request) { EnginePrompt(request) {} } }
+    state.webChoice?.let { request -> key(request) { WebChoiceDialog(request) } }
+    if (settingsMotion != null) PageSlide(settingsMotion, preferencesOpen) {
+        val showSettings = preferencesOpen && !editingBar && !searchSettingsOpen
+        Box(Modifier.renderContent(settingsRendering).then(if (showSettings) Modifier else
+            Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false })) {
+            SettingsScreen(actions, catalog, bars, window, frame, toolbarStore != null, writingBar, barError, ::savePreference,
+                edit = { bar, section ->
+                    barPage = ToolbarDestination(bar, section)
+                }, close = { preferencesOpen = false }, active = showSettings)
+        }
+    }
+    if (searchModel != null && searchMotion != null) PageSlide(searchMotion, searchSettingsOpen) {
+        SearchSettings(searchModel, back = {
+            if (engineSettings) engineSettings = false else actions.dismiss()
+        }, active = searchSettingsOpen)
+    }
+    if (toolbarStore != null && toolbarMotion != null) PageSlide(toolbarMotion, editingBar) {
+        val page = barPage ?: return@PageSlide
+        key(page) {
+            ToolbarEditor(page.initial, toolbarStore, page.section, choices, actions, page.gap,
+                window, toolbarWidth, online, {
+                if (barPage === page) bars[it.kind] = it
+                page.visible = false
+            }, { page.visible = false })
+        }
+    }
+    if (editError && homeStore != null && state.home && mode == BrowsingMode.REGULAR) {
+        if (readFailed) BrowserDialog(onDismissRequest = { editError = false },
+            title = { Text("无法读取主页设置") }, text = { Text("原有设置已保留，请重新打开浏览器后再试。") },
+            confirmButton = { Action(onClick = { editError = false }) { Text("知道了") } })
+    }
+    if (document != null) {
+        OpenLocalDocument(mode == BrowsingMode.PRIVATE, actions::dismiss, document)
+    }
+    if (downloadsMotion != null) PageSlide(downloadsMotion, inDownloads) {
+        DownloadsPage(browser, state.selected, mode, state.address.takeIf { commands.enabled(SHARE) },
+            actions.downloadAddress, actions::takeDownloadAddress, actions::dismiss, rendering)
+    }
+    if (libraryMotion != null) LibraryNavigation(actions, state, browser, commands, homePins,
+        libraryMotion, inLibrary, canShowLibrary)
+    when (actions.panel) {
+        TABS -> if (overview != null) TabOverview(browser, state, actions, previews, playerWindow, window.tablet, overview)
+        PIN_HOME -> LaunchedEffect(state.selected, state.address) {
+            if (commands.enabled(PIN_HOME)) homePins?.add(state.title, state.address)
+            actions.dismiss()
+        }
+        VIDEOS, FIND, TEXT_SIZE -> {
+            val tool = checkNotNull(actions.panel)
+            if (!commands.enabled(tool)) LaunchedEffect(Unit) { actions.dismiss() }
+            else key(state.selected, state.address, tool) {
+                PageTools(tool, browser, { selected ->
+                    actions.dismiss()
+                    if (selected.externalOrigin == null) {
+                        triedVideo = true
+                        requestedVideo = selected
+                    }
+                }, actions::dismiss)
+            }
+        }
+        ADDRESS -> if (!online) AddressDialog(state, catalog, browser, InputSource.ADDRESS_BAR, actions, actions::dismiss)
+        SHARE -> {
+            val target = actions.shareTarget
+            if (target != null && commands.enabled(SHARE) && target.first == state.selected && target.second == state.address) {
+                ShareLink(actions.sharedLink ?: target.second, mode == BrowsingMode.PRIVATE, actions::dismiss,
+                    state.title.takeIf { actions.sharedLink == null })
+            } else LaunchedEffect(Unit) { actions.dismiss() }
+        }
+        SITE -> {
+            val initial = actions.site
+            if (initial != null && initial.key == commands.siteKey) SitePanel(initial, browser, actions::dismiss)
+            else LaunchedEffect(Unit) { actions.dismiss() }
+        }
+        SAVE_BOOKMARK -> {
+            val store = actions.bookmarks
+            val page = Bookmark.fromPage(state)
+            if (store != null && page != null && commands.enabled(BOOKMARKS)) {
+                key(page.url) { SavePage(store, page, actions::dismiss) }
+            } else LaunchedEffect(Unit) { actions.dismiss() }
+        }
+        else -> Unit
+    }
+    if (scannerVisible) {
+        Box(Modifier.fillMaxSize()
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
+            scanner.Scanner({ url ->
+                if (state.home && browser.policy.accepts(url) && navigate(url)) scanning = false
+            }, { scanning = false })
+        }
+    }
+}
+
+@Composable
+private fun LibraryNavigation(actions: BrowserActions, state: WindowState, browser: BrowserViewport,
+    commands: CommandContext, homePins: HomePins?, motion: PageMotion, requested: Boolean, allowed: Boolean) {
+    val panel = actions.panel
+    var previous by remember { mutableStateOf(BOOKMARKS) }
+    if (requested) SideEffect { previous = checkNotNull(panel) }
+    if (requested && !allowed) {
+        LaunchedEffect(panel) { actions.dismiss() }
+        return
+    }
+    if (commands.mode != BrowsingMode.REGULAR) return
+    PageSlide(motion, requested) {
+        val selected = if (requested) panel else previous
+        key(actions.library) {
+            LibraryPager(actions, selected == HISTORY, commands.enabled(BOOKMARKS) && commands.enabled(HISTORY)) { history, ui ->
+                if (history) browser.historyStore?.let { store ->
+                    HistoryPanel(actions, ui, store, { actions.openFromCollection(HISTORY, it.url) },
+                        actions::dismiss, homePins)
+                } else actions.bookmarks?.let { store ->
+                    val page = remember(state.address, state.title, state.selected, state.home, state.loading, state.failure) {
+                        Bookmark.fromPage(state)
+                    }
+                    BookmarkPanel(actions, ui, store, page,
+                        { actions.openFromCollection(BOOKMARKS, it.url) }, actions::dismiss, homePins) { list ->
+                        list.all { item -> browser.open(BrowsingMode.REGULAR); browser.navigate(item.url) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InterruptedPage(state: WindowState, actions: BrowserActions) {
+    val retry = state.failure == PageFailure.RELOADABLE
+    Surface(Modifier.fillMaxSize().clickable(enabled = false) {}) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(Modifier.widthIn(max = 400.dp).browserVerticalScroll(rememberScrollState()).padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(if (state.failedInitialAddress != null) "未能打开网页" else "网页已停止运行", style = MaterialTheme.typography.headlineSmall)
+                Text(if (state.failedInitialAddress != null) "可重新加载，或点地址栏修改网址。"
+                    else if (retry) "重新加载可再试一次，未保存的内容可能已丢失。"
+                    else "为避免重复提交，请返回后重新打开网页。",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (retry) BrowserButton(onClick = { actions.run(REFRESH) }, enabled = !state.loading) {
+                        Text(if (state.loading) "正在加载" else "重新加载")
+                    } else if (state.canBack) BrowserButton(onClick = { actions.run(BACK) }) { Text("返回") }
+                    TextButton(onClick = { actions.run(CLOSE_TAB) }) { Text("关闭标签页") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewportControls(
+    modifier: Modifier, source: silverpoetry.rainium.design.GlassSource?, content: @Composable BoxScope.() -> Unit,
+) {
+    CompositionLocalProvider(LocalGlassSource provides source) {
+        Box(modifier, contentAlignment = Alignment.Center, content = content)
+    }
+}
+
+@Composable
+private fun BrowserNotice(state: WindowState, display: Boolean, modifier: Modifier) {
+    val startup = state.startupIssue
+    val issue = state.sessionIssue
+    val message = when {
+        startup != null -> startup.label + "失败。请重新打开网页，书签和标签已保留。"
+        issue == SessionIssue.DAMAGED -> "上次的标签页无法恢复。原文件已保留。"
+        issue == SessionIssue.UNAVAILABLE -> "暂时无法读取标签页。为保护原记录，本次不会覆盖。"
+        issue == SessionIssue.SAVE_FAILED -> "标签页保存失败。请检查设备剩余空间。"
+        issue == SessionIssue.PAGE_REJECTED -> "这个标签页无法恢复，已回到主页。"
+        else -> return
+    }
+    var dismissed by remember(message) { mutableStateOf(false) }
+    if (dismissed || !display || (startup == null && state.selected?.mode != BrowsingMode.REGULAR)) return
+    if (startup == null) {
+        val duration = androidx.compose.ui.platform.LocalAccessibilityManager.current
+            ?.calculateRecommendedTimeoutMillis(6000L, containsText = true, containsControls = true) ?: 6000L
+        LaunchedEffect(message) {
+            kotlinx.coroutines.delay(duration)
+            dismissed = true
+        }
+    }
+    BrowserMessage(
+        modifier = modifier,
+        dismissAction = { MessageClose { dismissed = true } }
+    ) { Text(message) }
+}
+
+@Composable
+private fun FullscreenNotice(host: String, modifier: Modifier, exit: () -> Unit) {
+    var visible by remember(host) { mutableStateOf(true) }
+    LaunchedEffect(host) {
+        kotlinx.coroutines.delay(3600)
+        visible = false
+    }
+    if (visible) Surface(onClick = exit, modifier = modifier.safeDrawingPadding().padding(16.dp)
+        .widthIn(max = 480.dp), shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface) {
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (host.isNotBlank()) Text(host, Modifier.weight(1f, fill = false),
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text("返回退出全屏", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddressDialog(state: WindowState, catalog: SearchCatalog?, browser: BrowserViewport, source: InputSource,
+    actions: BrowserActions, dismiss: () -> Unit) {
+    var text by remember { mutableStateOf(TextFieldValue(state.address, TextRange(0, state.address.length))) }
+    var message by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val submit = {
+        val target = catalog?.let { SearchResolver.resolve(text.text, source, it) }
+        message = when (target) {
+            null -> "搜索设置不可用"
+            is Destination.Error -> "请检查输入的网址或关键词"
+            is Destination.Query -> if (browser.navigate(target.url)) {
+                dismiss()
+                ""
+            } else "请使用 HTTPS 搜索地址"
+            is Destination.Web -> if (browser.navigate(target.url)) {
+                dismiss()
+                ""
+            } else "无法打开，请检查网址和端口"
+        }
+    }
+    BrowserDialog(onDismissRequest = dismiss, title = { Text(if (source == InputSource.HOME) "主页搜索" else "地址栏") },
+        bodyScrolls = true, text = {
+            Column(Modifier.browserVerticalScroll(rememberScrollState())) {
+                BrowserField(text, { text = it; message = "" },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, autoCorrectEnabled = false),
+                    keyboardActions = KeyboardActions(onGo = { submit() }), label = "输入关键词或网址")
+                Text(message.ifEmpty {
+                    if (browser.policy == NavigationPolicy.OFFLINE) "仅可浏览内置页面" else "仅限本机测试地址"
+                }, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        },
+        dismissButton = { if (!state.home) Action(onClick = { actions.run(if (state.loading) STOP else REFRESH) }) { Text(if (state.loading) "停止" else "刷新")
+        } },
+        confirmButton = {
+            if (browser.policy == NavigationPolicy.OFFLINE) Action(onClick = dismiss) { Text("关闭") }
+            else Action(onClick = submit, enabled = text.text.isNotBlank()) { Text("前往") }
+        })
+}
+
+/** Prepare once after the first window frame, without subscribing the web viewport to menu taps. */
+@Composable
+private fun PreparedMenu(
+    commands: CommandContext, actions: BrowserActions, bar: Toolbar, choices: List<ExtensionShortcut>,
+    anchor: ToolbarPopupAnchor?, ready: Boolean, settings: (() -> Unit)?, edit: ((ToolbarSection) -> Unit)?,
+) {
+    var prepared by remember(actions) { mutableStateOf(false) }
+    LaunchedEffect(actions, ready, anchor) {
+        if (ready && anchor == null) {
+            withFrameNanos { }
+            withFrameNanos { }
+            prepared = true
+        }
+    }
+    // The transform needs an idle state before the press. Its grid is only composed while active.
+    if (anchor != null || prepared || actions.menuOpen) BrowserMenu(commands, actions, bar, choices, settings, edit, anchor)
+}
+
+
+/** Fade below the icon area so there is no hard boundary at the window inset. */
+@Composable
+private fun StatusContrast() {
+    val status = WindowInsets.statusBars
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val height = with(density) { status.getTop(this).toDp() }
+    if (height > 0.dp) Spacer(Modifier.fillMaxWidth().height(height + 24.dp)
+        .background(androidx.compose.ui.graphics.Brush.verticalGradient(
+            0f to androidx.compose.ui.graphics.Color.Black.copy(alpha = .66f),
+            (height / (height + 24.dp)) to androidx.compose.ui.graphics.Color.Black.copy(alpha = .60f),
+            1f to androidx.compose.ui.graphics.Color.Transparent,
+        )))
+}

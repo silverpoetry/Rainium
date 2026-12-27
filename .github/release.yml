@@ -1,0 +1,10 @@
+changelog:
+  exclude:
+    labels: [skip-changelog]
+  categories:
+    - title: 浏览体验
+      labels: [enhancement]
+    - title: 修复
+      labels: [bug]
+    - title: 其他改动
+      labels: ["*"]

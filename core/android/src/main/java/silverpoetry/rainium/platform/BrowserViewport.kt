@@ -1,0 +1,30 @@
+package silverpoetry.rainium.platform
+
+import android.graphics.Bitmap
+import android.view.SurfaceView
+import android.view.View
+import silverpoetry.rainium.browser.BrowserWindow
+import silverpoetry.rainium.browser.ExtensionPanel
+import silverpoetry.rainium.browser.ExtensionShortcut
+import silverpoetry.rainium.browser.ViewportEdges
+
+/** Activity-scoped presentation. Never store these objects in window snapshots or repositories. */
+interface BrowserViewport : BrowserWindow {
+    val view: View
+    var icons: SiteIcons?
+    /** Visible content excludes pixels. The backing extends by the floating dock height. */
+    fun setToolbarOverlap(pixels: Int, dock: Int)
+    fun previewSurface(): SurfaceView?
+    /** The caller owns a returned bitmap. False selects the SurfaceView fallback. */
+    fun requestTabPreview(width: Int, height: Int, result: (Bitmap?) -> Unit): Boolean = false
+    /** Visible page, cropped from the bottom in physical pixels. Zero uses the whole viewport. */
+    fun requestPageBand(width: Int, height: Int, bottomPixels: Int, result: (Bitmap?) -> Unit): Boolean = false
+    /** Only the visible document. Discard sampled pixels immediately, including in private mode. */
+    fun pageEdgeSurface(): SurfaceView?
+    /** At most one asynchronous response for the current document. */
+    fun readViewportEdges(notify: (ViewportEdges?) -> Unit)
+    /** Foreground paint, color and scroll-end notifications. Unsubscribe on cover or disposal. */
+    fun observeEdgeFrames(listener: () -> Unit): AutoCloseable?
+    fun extensionView(panel: ExtensionPanel): View?
+    fun extensionIcon(shortcut: ExtensionShortcut): Bitmap?
+}

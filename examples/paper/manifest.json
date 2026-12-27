@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "纸间 · 阅读排版",
+  "description": "给维基百科、MDN 和本地演示文章调整字号与行距。",
+  "version": "1.0.1",
+  "permissions": ["storage"],
+  "action": { "default_title": "纸间 · 阅读排版", "default_popup": "panel.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.wikipedia.org/wiki/*", "https://developer.mozilla.org/*", "http://127.0.0.1/lab/*"],
+      "js": ["reading.js"]
+    }
+  ]
+}

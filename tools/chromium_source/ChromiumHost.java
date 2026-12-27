@@ -1,0 +1,825 @@
+package silverpoetry.rainium.source;
+
+import android.graphics.Bitmap;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+
+import org.chromium.build.annotations.Nullable;
+import org.chromium.cc.mojom.RootScrollOffsetUpdateFrequency;
+import org.chromium.chrome.browser.common.ChromeIsolatedWorldIds;
+import org.chromium.chrome.browser.tab.TabObserver;
+import org.chromium.components.find_in_page.FindInPageBridge;
+import org.chromium.components.find_in_page.FindNotificationDetails;
+import org.chromium.components.javascript_dialogs.JavascriptModalDialog;
+import silverpoetry.rainium.browser.BrowserPrompt;
+import silverpoetry.rainium.browser.WebChoice;
+import silverpoetry.rainium.browser.ClosedGroup;
+import org.chromium.content_public.browser.HostZoomMap;
+import org.chromium.content_public.browser.WebContentsObserver;
+import androidx.activity.ComponentActivity;
+import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTask;
+import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeatureKey;
+import org.chromium.chrome.browser.ui.extensions.ExtensionUi;
+import org.chromium.chrome.browser.recent_tabs.RecentlyClosedBridge;
+import org.chromium.chrome.browser.recent_tabs.RecentlyClosedBulkEvent;
+import org.chromium.chrome.browser.recent_tabs.RecentlyClosedGroup;
+import org.chromium.chrome.browser.recent_tabs.RecentlyClosedTab;
+import org.chromium.chrome.browser.recent_tabs.SessionRecentlyClosedEntry;
+import org.chromium.chrome.browser.tab.Tab;
+import org.chromium.chrome.browser.tab.TabSelectionType;
+import org.chromium.chrome.browser.tabmodel.TabClosureParams;
+import org.chromium.chrome.browser.tabmodel.TabModel;
+import org.chromium.chrome.browser.tabmodel.TabModelObserver;
+import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+import org.chromium.chrome.browser.tabmodel.TabModelSelectorTabObserver;
+import org.chromium.components.embedder_support.util.UrlConstants;
+import org.chromium.components.embedder_support.util.UrlUtilities;
+import org.chromium.components.security_state.SecurityStateModel;
+import org.chromium.content_public.browser.GestureListenerManager;
+import org.chromium.content_public.browser.GestureStateListener;
+import org.chromium.content_public.browser.LoadUrlParams;
+import org.chromium.content_public.browser.NavigationHandle;
+import org.chromium.content_public.browser.WebContents;
+import org.chromium.url.GURL;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+import silverpoetry.rainium.chromium.ScrollTracking;
+import silverpoetry.rainium.chromium.SourceTab;
+import silverpoetry.rainium.chromium.SourceTabs;
+import silverpoetry.rainium.chromium.SourceViewport;
+import silverpoetry.rainium.SourceWindow;
+
+/** Activity-local port. All calls and Chromium model notifications run on the UI thread. */
+public final class ChromiumHost implements SourceTabs {
+    private final ComponentActivity mActivity;
+    private final WindowPort mPort;
+    private final TabModelSelector mSelector;
+    private final View mRoot;
+    private final SourceWindow mWindow;
+    private final @Nullable NativeSession mSession;
+    private final SourceSettings mSettings;
+    private @Nullable RecentlyClosedBridge mRecent;
+    private final SourceDownloads mDownloads = new SourceDownloads();
+    private final Runnable mDispatch = this::dispatch;
+    private final org.chromium.base.Callback<Boolean> mFullscreen = value -> schedule();
+    private @Nullable SourceViewport mViewport;
+    private @Nullable TabModelSelectorTabObserver mObserver;
+    private @Nullable GestureListenerManager mGestures;
+    private boolean mActive = true;
+    private boolean mPosted;
+    private ScrollTracking mTracking = ScrollTracking.OFF;
+    private int mExternal = Tab.INVALID_TAB_ID;
+    private @Nullable String mSharedText;
+
+    void deliver(Tab tab, @Nullable String text) {
+        mExternal = tab.getId();
+        mSharedText = text;
+        mWindow.dismissOverlays();
+        schedule();
+    }
+
+    @Override public boolean leaveExternal() {
+        Tab tab = current();
+        if (tab == null || tab.getId() != mExternal || tab.canGoBack() ||
+                tab.isOffTheRecord() || tab.getLaunchType() != org.chromium.chrome.browser.tab.TabLaunchType.FROM_EXTERNAL_APP)
+            return false;
+        mExternal = Tab.INVALID_TAB_ID;
+        return mActivity.moveTaskToBack(true);
+    }
+    private boolean mRestoreSurface = true;
+    private final Runnable mSyncSurface = this::syncSurface;
+    private boolean mScrolling;
+    private @Nullable Tab mFinding;
+    private @Nullable FindInPageBridge mFind;
+    private @Nullable WebContents mFindPage;
+    private final TabObserver mFindResults = new TabObserver() {
+        @Override public void onFindResultAvailable(FindNotificationDetails result) {
+            if (mViewport != null && mFinding == current()) {
+                mViewport.found(result.activeMatchOrdinal, result.numberOfMatches, result.finalUpdate);
+            }
+        }
+        @Override public void onDestroyed(Tab tab) { finishFind(); }
+    };
+    private final WebContentsObserver mMedia = new WebContentsObserver(null) {
+        @Override public void mediaStartedPlaying(int id, boolean audio, boolean video) {
+            if (video && mViewport != null) mViewport.mediaChanged();
+        }
+        @Override public void mediaStoppedPlaying(int id) {
+            if (mViewport != null) mViewport.mediaChanged();
+        }
+    };
+
+    private final @Nullable ChromeAndroidTask mTask;
+    private @Nullable SourceExtensions mExtensions;
+
+    public ChromiumHost(WindowPort port, @Nullable ChromeAndroidTask task) {
+        this(port, task, null);
+    }
+
+    ChromiumHost(WindowPort port, @Nullable ChromeAndroidTask task, @Nullable SourceWindow launcher) {
+        mPort = port;
+        mTask = task;
+        mActivity = port.activity();
+        mRoot = mActivity.getWindow().getDecorView();
+        mSelector = port.tabs();
+        mSession = port.managesSessions() ? new NativeSession(mActivity, mSelector, this::schedule) : null;
+        mSettings = new SourceSettings(mActivity, this::current);
+        mWindow = launcher != null ? launcher
+                : new SourceWindow(mActivity, this, port.viewport(), port.launch(),
+                        silverpoetry.rainium.resources.Icons.notices);
+    }
+
+    public void visible(boolean visible) {
+        mWindow.setVisible(visible);
+    }
+
+    public void stopped() {
+        if (mSession != null) mSession.save();
+        mWindow.stopped();
+    }
+
+    public void destroy() {
+        if (mSession != null) mSession.close();
+        mWindow.close();
+    }
+
+    @Override public int restoreCount() { return mSession == null ? 0 : mSession.count(); }
+    @Override public void restoreWindow() {
+        if (mSession != null && mActive) mSession.restore();
+    }
+    @Override public void clearWindow() {
+        if (mSession != null) mSession.clear();
+    }
+    private void sessionChanged() {
+        if (mSession != null && mViewport != null) mSession.changed();
+        schedule();
+    }
+
+    private final TabModelObserver mModels = new TabModelObserver() {
+        @Override public void didSelectTab(Tab tab, int type, int lastId) { sessionChanged(); }
+        @Override public void didMoveTab(Tab tab, int newIndex, int oldIndex) { sessionChanged(); }
+        @Override public void tabRemoved(Tab tab) { sessionChanged(); }
+    };
+
+    @Override
+    public void attach(SourceViewport viewport) {
+        mViewport = viewport;
+        mDownloads.attach(viewport.getDownloads());
+        mObserver = new TabModelSelectorTabObserver(mSelector) {
+            @Override protected void onTabRegistered(Tab tab) { sessionChanged(); }
+            @Override protected void onTabUnregistered(Tab tab) { sessionChanged(); }
+            @Override public void onShown(Tab tab, int type) { schedule(); }
+            @Override public void onContentChanged(Tab tab) { schedule(); }
+            @Override public void onUrlUpdated(Tab tab) { schedule(); }
+            @Override public void onLoadStarted(Tab tab, boolean different) {
+                viewport.pageLoading(tab.getId());
+                schedule();
+            }
+            @Override
+            public void onLoadStopped(Tab tab, boolean different) {
+                // Reload and same-title navigation do not necessarily emit onTitleUpdated.
+                onTitleUpdated(tab);
+                if (tab == current()) {
+                    viewport.mediaChanged();
+                    viewport.pageFrame();
+                }
+            }
+            @Override public void didFirstVisuallyNonEmptyPaint(Tab tab) {
+                viewport.pagePainted(tab.getId());
+                schedule();
+                if (tab == current()) viewport.pageFrame();
+                var launch = mPort.launch();
+                int key = tab.getId();
+                if (tab != current() || !launch.waitingFor(key)) return;
+                visual(ok -> {
+                    if (ok && tab == current()) launch.documentReady(key);
+                });
+            }
+            @Override public void onDidChangeThemeColor(Tab tab, int color) {
+                if (tab == current()) viewport.pageFrame();
+            }
+            @Override public void onBackgroundColorChanged(Tab tab, int color) {
+                if (tab == current()) viewport.pageFrame();
+            }
+            @Override public void onPageLoadFailed(Tab tab, int errorCode) {
+                mPort.launch().documentReady(tab.getId());
+            }
+            @Override public void onCrash(Tab tab) {
+                viewport.pageCrashed(tab.getId());
+                mPort.launch().documentReady(tab.getId());
+                schedule();
+            }
+
+            @Override
+            public void onTitleUpdated(Tab tab) {
+                if (!tab.isOffTheRecord()) {
+                    viewport.titleChanged(tab.getId(), tab.getUrl().getSpec(), tab.getTitle());
+                }
+                sessionChanged();
+            }
+
+            @Override
+            public void onFaviconUpdated(Tab tab, @Nullable Bitmap image, @Nullable GURL iconUrl) {
+                if (!tab.isOffTheRecord() && image != null) {
+                    viewport.iconChanged(tab.getUrl().getSpec(), image);
+                }
+            }
+
+            @Override
+            public void onDidFinishNavigationInPrimaryMainFrame(Tab tab, NavigationHandle handle) {
+                if (!handle.hasCommitted()) return;
+                if (!handle.isSameDocument()) {
+                    viewport.committed(tab.getId(), tab.isOffTheRecord() || handle.isErrorPage(),
+                            handle.getUrl().getSpec(), mSelector.getCurrentTab() == tab,
+                            handle.isErrorPage() ? handle.errorCode() : 0, handle.isPost());
+                }
+                sessionChanged();
+            }
+        };
+        mSelector.addObserverToAllModels(mModels);
+        mPort.fullscreenObserver(mFullscreen, true);
+        schedule();
+    }
+
+    @Override
+    public void detach() {
+        setActive(false);
+        mPort.fullscreenObserver(mFullscreen, false);
+        mSelector.removeObserverFromAllModels(mModels);
+        if (mObserver != null) mObserver.destroy();
+        mObserver = null;
+        mDownloads.detach();
+        if (mRecent != null) mRecent.destroy();
+        mRecent = null;
+        if (mExtensions != null) mExtensions.disconnect();
+        mExtensions = null;
+        mViewport = null;
+    }
+
+    @Override
+    public void setActive(boolean active) {
+        mActive = active;
+        if (active) {
+            mRestoreSurface = true;
+            schedule();
+        } else {
+            bindGestures(null);
+            mMedia.observe(null);
+            mRoot.removeCallbacks(mDispatch);
+            mRoot.removeCallbacks(mSyncSurface);
+            mPosted = false;
+        }
+    }
+
+    void publishInitialTab() {
+        mRoot.removeCallbacks(mDispatch);
+        dispatch();
+    }
+
+    private void schedule() {
+        if (!mPosted && mActive && mViewport != null) mPosted = mRoot.post(mDispatch);
+    }
+
+    private static boolean live(@Nullable Tab tab) {
+        return tab != null && !tab.isClosing() && !tab.isDestroyed();
+    }
+
+    private @Nullable Tab current() {
+        Tab tab = mSelector.getCurrentTab();
+        return live(tab) ? tab : null;
+    }
+
+    private boolean homeTab(Tab tab) {
+        var page = tab.getNativePage();
+        return mPort.homeUrl().equals(tab.getUrl().getSpec()) || UrlUtilities.isNtpUrl(tab.getUrl())
+                || (page != null && UrlUtilities.isNtpUrl(page.getUrl()));
+    }
+
+    private void collect(TabModel model, List<SourceTab> rows) {
+        for (int i = 0; i < model.getCount(); i++) {
+            Tab tab = model.getTabAt(i);
+            if (tab == null || !live(tab)) continue;
+            rows.add(new SourceTab(tab.getId(), tab.isOffTheRecord(),
+                    tab.getTitle(), tab.getUrl().getSpec(), homeTab(tab), tab.getIsPinned()));
+        }
+    }
+
+    private void dispatch() {
+        mPosted = false;
+        if (!mActive || mViewport == null || mActivity.isFinishing() || mActivity.isDestroyed()) return;
+        Tab tab = current();
+        if (tab == null) {
+            bindGestures(null);
+            mMedia.observe(null);
+            finishFind();
+            return;
+        }
+        List<SourceTab> rows = new ArrayList<>();
+        collect(mSelector.getModel(false), rows);
+        collect(mSelector.getModel(true), rows);
+        WebContents page = tab.getWebContents();
+        if (page != null && page.isDestroyed()) page = null;
+        boolean web = page != null && !homeTab(tab);
+        mPort.present(web ? tab : null);
+        bindGestures(web && mTracking != ScrollTracking.OFF ? page : null);
+        mMedia.observe(web ? page : null);
+        if (mFinding != null && (tab != mFinding || page != mFindPage)) finishFind();
+        if (mTask != null && mExtensions == null && !tab.isOffTheRecord()) {
+            var profile = tab.getProfile();
+            if (ExtensionUi.isEnabled(profile)) {
+                var window = mPort.window();
+                mExtensions = (SourceExtensions) mTask.addFeature(
+                        new ChromeAndroidTaskFeatureKey(SourceExtensions.class, profile, window),
+                        () -> new SourceExtensions(mActivity, mTask, profile, window, this::schedule));
+            }
+        }
+        if (mExtensions != null) {
+            mExtensions.focus(mViewport, tab.isOffTheRecord() ? null : currentPage());
+        }
+        mViewport.update(rows, tab.getId(), tab.canGoBack(), tab.canGoForward(), tab.isLoading(),
+                web ? page.getNavigationController().getUseDesktopUserAgent() : null,
+                web ? SecurityStateModel.getSecurityLevelForWebContents(page) : 0,
+                web && (page.isFullscreenForCurrentTab() || mPort.fullscreen()));
+        if (tab.getId() != mExternal) {
+            mExternal = Tab.INVALID_TAB_ID;
+            mSharedText = null;
+        } else if (mSharedText != null && !tab.isOffTheRecord() && homeTab(tab)) {
+            String text = mSharedText;
+            mSharedText = null;
+            mWindow.editSharedText(text);
+        }
+        if (!web) mRestoreSurface = true;
+        if (web && mRestoreSurface) {
+            mRestoreSurface = false;
+            mRoot.removeCallbacks(mSyncSurface);
+            mRoot.postOnAnimation(mSyncSurface);
+        }
+    }
+
+    // A resumed activity can already have an attached SurfaceView. There is then
+    // no new window-visibility event when Compose reveals the child viewport.
+    private void syncSurface() {
+        WebContents page = currentPage();
+        if (page != null && mActive) {
+            mPort.presentFrame(page);
+            if (mViewport != null) mViewport.pageFrame();
+        }
+    }
+
+    @Override
+    public void open(boolean privateMode) {
+        mPort.newTab(privateMode);
+    }
+
+    @Override
+    public void select(int key) {
+        Tab tab = mSelector.getTabById(key);
+        if (tab == null || !live(tab)) return;
+        TabModel model = mSelector.getModel(tab.isOffTheRecord());
+        int index = model.indexOf(tab);
+        if (index < 0) return;
+        mSelector.selectModel(tab.isOffTheRecord());
+        model.setIndex(index, TabSelectionType.FROM_USER);
+        schedule();
+    }
+
+    @Override
+    public boolean remove(int key) {
+        Tab tab = mSelector.getTabById(key);
+        if (tab == null || !live(tab)) return false;
+        TabModel model = mSelector.getModel(tab.isOffTheRecord());
+        if (model.getCount() == 1) {
+            if (tab.isOffTheRecord() && mSelector.getModel(false).getCount() > 0) {
+                mSelector.selectModel(false);
+            } else {
+                open(false);
+            }
+        }
+        model.getTabRemover().closeTabs(
+                TabClosureParams.closeTab(tab).allowUndo(false).build(), true);
+        schedule();
+        return true;
+    }
+
+    @Override
+    public boolean move(int key, int index) {
+        Tab tab = mSelector.getTabById(key);
+        if (tab == null || !live(tab)) return false;
+        TabModel model = mSelector.getModel(tab.isOffTheRecord());
+        if (index < 0 || index >= model.getCount()) return false;
+        model.moveTab(key, index > model.indexOf(tab) ? index + 1 : index);
+        return true;
+    }
+
+    @Override
+    public boolean matches(int key, String url) {
+        Tab tab = mSelector.getTabById(key);
+        return tab != null && live(tab) && !tab.isOffTheRecord() && tab.getUrl().getSpec().equals(url);
+    }
+
+    @Override
+    public boolean goBack() {
+        Tab tab = current();
+        if (tab == null) return false;
+        if (mPort.exitExclusiveAccess()) return true;
+        if (!tab.canGoBack()) {
+            // A script-created child with no remaining history returns to its
+            // live opener. Never cross profiles, or evict a pinned tab.
+            if (tab.getLaunchType() != org.chromium.chrome.browser.tab.TabLaunchType.FROM_LINK
+                    || tab.getIsPinned() || tab.getParentId() == Tab.INVALID_TAB_ID) return false;
+            Tab parent = mSelector.getTabById(tab.getParentId());
+            if (parent == null || parent == tab || !live(parent)
+                    || parent.isOffTheRecord() != tab.isOffTheRecord()) return false;
+            if (!remove(tab.getId())) return false;
+            select(parent.getId());
+            return true;
+        }
+        tab.goBack();
+        return true;
+    }
+
+    @Override
+    public void goForward() {
+        Tab tab = current();
+        if (tab != null && tab.canGoForward()) tab.goForward();
+    }
+
+    @Override
+    public void reloadOrStop() {
+        Tab tab = current();
+        if (tab == null) return;
+        if (tab.isLoading()) tab.stopLoading();
+        else tab.reload();
+    }
+
+    @Override
+    public void home() {
+        Tab tab = current();
+        if (tab != null && !homeTab(tab)) tab.loadUrl(new LoadUrlParams(mPort.homeUrl()));
+    }
+
+    @Override
+    public boolean load(String url) {
+        Tab tab = current();
+        if (tab == null) return false;
+        tab.loadUrl(new LoadUrlParams(url));
+        return true;
+    }
+
+    @Override
+    public boolean desktop(int key, String address, boolean enabled) {
+        Tab tab = current();
+        if (tab == null || tab.getId() != key || !tab.getUrl().getSpec().equals(address)) return false;
+        WebContents page = tab.getWebContents();
+        if (page == null || page.isDestroyed()) return false;
+        page.getNavigationController().setUseDesktopUserAgent(enabled, true, false);
+        schedule();
+        return true;
+    }
+
+    private @Nullable WebContents currentPage() {
+        Tab tab = current();
+        if (!mActive || tab == null || homeTab(tab) || tab.getNativePage() != null) return null;
+        WebContents page = tab.getWebContents();
+        return page != null && !page.isDestroyed() ? page : null;
+    }
+
+    @Override public void pixels(int width, int height, int depth, Consumer<@Nullable Bitmap> done) {
+        Tab tab = current();
+        WebContents page = currentPage();
+        boolean cover = depth == -1 && width == 29 && height == 2;
+        if (tab == null || page == null || (depth < 0 && !cover) || (cover && mScrolling)) {
+            done.accept(null);
+            return;
+        }
+        var frame = page.getMainFrame();
+        org.chromium.chrome.browser.tab_ui.TabContentManager.readViewportBand(
+                tab, depth, width, height, bitmap -> {
+                    if (current() == tab && page == currentPage() && page.getMainFrame() == frame
+                            && (!cover || !mScrolling)) {
+                        done.accept(bitmap);
+                    } else {
+                        if (bitmap != null) bitmap.recycle();
+                        done.accept(null);
+                    }
+                });
+    }
+
+    @Override public void insetViewport(int bottom, int dock) {
+        mPort.insetViewport(bottom, dock);
+    }
+
+    @Override public void edges(Consumer<int @Nullable []> done) {
+        Tab tab = current();
+        WebContents page = currentPage();
+        if (tab == null || page == null || !mActive || !page.getMainFrame().isRenderFrameLive()) {
+            done.accept(null);
+            return;
+        }
+        var frame = page.getMainFrame();
+        org.chromium.chrome.browser.tab_ui.TabContentManager.readViewportEdges(tab, values ->
+                done.accept(mActive && current() == tab && currentPage() == page
+                        && page.getMainFrame() == frame ? values : null));
+    }
+
+    @Override public void visual(Consumer<Boolean> done) {
+        WebContents page = currentPage();
+        if (page == null || !page.getMainFrame().isRenderFrameLive()) {
+            done.accept(false);
+            return;
+        }
+        var frame = page.getMainFrame();
+        frame.insertVisualStateCallback(ok -> done.accept(
+                ok && currentPage() == page && page.getMainFrame() == frame));
+    }
+
+    @Override public void evaluatePage(String address, String script, Consumer<@Nullable String> done) {
+        WebContents page = currentPage();
+        if (page == null || !page.getMainFrame().isRenderFrameLive()
+                || !address.equals(page.getLastCommittedUrl().getSpec())
+                || !(address.startsWith("http://") || address.startsWith("https://"))) {
+            done.accept(null);
+            return;
+        }
+        var frame = page.getMainFrame();
+        frame.executeJavaScriptInIsolatedWorld(script,
+                ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_CHROME_INTERNAL,
+                result -> done.accept(page == currentPage() && page.getMainFrame() == frame ? result : null));
+    }
+
+    @Override public boolean pin(int key, boolean pinned) {
+        Tab tab = mSelector.getTabById(key);
+        if (tab == null || !live(tab)) return false;
+        TabModel model = mSelector.getModel(tab.isOffTheRecord());
+        if (pinned) model.pinTab(key, true);
+        else model.unpinTab(key);
+        sessionChanged();
+        return true;
+    }
+
+    @Override public boolean find(String text, boolean forward) {
+        WebContents page = currentPage();
+        Tab tab = current();
+        if (page == null || tab == null) return false;
+        if (page != mFindPage || mFinding != tab || mFind == null) {
+            finishFind();
+            mFinding = tab;
+            mFindPage = page;
+            mFind = new FindInPageBridge(page);
+            tab.addObserver(mFindResults);
+        }
+        mFind.startFinding(text, forward, false);
+        return true;
+    }
+
+    @Override public void finishFind() {
+        if (mFinding != null && !mFinding.isDestroyed()) mFinding.removeObserver(mFindResults);
+        mFinding = null;
+        if (mFind != null) {
+            if (mFindPage != null && !mFindPage.isDestroyed()) mFind.stopFinding(true);
+            mFind.destroy();
+        }
+        mFind = null;
+        mFindPage = null;
+    }
+
+    @Override public int zoom() {
+        WebContents page = currentPage();
+        return page == null ? 0 : (int) Math.round(100 * Math.pow(1.2, HostZoomMap.getZoomLevel(page)));
+    }
+
+    @Override public boolean zoomTo(int percent) {
+        WebContents page = currentPage();
+        if (page == null) return false;
+        HostZoomMap.setZoomLevel(page, Math.log(percent / 100.0) / Math.log(1.2));
+        return true;
+    }
+
+    @Override public boolean printDocument() {
+        return currentPage() != null && mPort.printPage();
+    }
+
+    @Override public boolean download(int key, String url) {
+        Tab tab = current();
+        if (tab == null || tab.getId() != key || tab.isOffTheRecord() || tab.getWebContents() == null) return false;
+        org.chromium.chrome.browser.download.DownloadController.downloadUrl(url, tab);
+        return true;
+    }
+
+    @Override public boolean transfer(String id, silverpoetry.rainium.browser.DownloadCommand command) {
+        return mDownloads.control(id, command);
+    }
+
+    @Override public List<silverpoetry.rainium.chromium.SourceAction> actions() {
+        return mExtensions == null ? List.of() : mExtensions.actions();
+    }
+
+    @Override public @Nullable Bitmap actionIcon(String id) {
+        return mExtensions == null ? null : mExtensions.icon(id);
+    }
+
+    @Override public boolean invoke(String id) {
+        return mExtensions != null && currentPage() != null && mExtensions.invoke(id, currentPage());
+    }
+
+    @Override public @Nullable View popup() {
+        return mExtensions == null ? null : mExtensions.popup();
+    }
+
+    @Override public void closePopup() {
+        if (mExtensions != null) mExtensions.hideActivePopup();
+    }
+
+    public JavascriptModalDialog.@Nullable Presentation scriptDialog(String title, String message,
+            @Nullable String input, String positive, String negative, boolean canSuppress,
+            JavascriptModalDialog.Response response) {
+        SourceViewport viewport = mViewport;
+        Tab owner = current();
+        if (viewport == null || !mActive || owner == null) return null;
+        final class Dialog implements JavascriptModalDialog.Presentation {
+            final BrowserPrompt mPrompt = new BrowserPrompt(title, List.of(message), positive, negative,
+                    canSuppress ? "不再允许此页面显示对话框" : null, false, this::answer).withInput(input);
+            void answer(@Nullable Boolean accepted, boolean suppress) {
+                String value = input();
+                viewport.withdraw(mPrompt);
+                response.answer(owner == current() ? accepted : null, value, canSuppress && suppress);
+            }
+            @Override public String input() {
+                String value = mPrompt.getInput();
+                return value == null ? "" : value;
+            }
+            @Override public void withdraw() {
+                viewport.withdraw(mPrompt);
+                mPrompt.invalidate();
+            }
+        }
+        var dialog = new Dialog();
+        return viewport.prompt(owner.getId(), dialog.mPrompt) ? dialog : null;
+    }
+
+    public @Nullable Runnable presentPageActions(WebContents page, String title, List<WebChoice.Row> rows,
+            Consumer<@Nullable Integer> reply) {
+        SourceViewport viewport = mViewport;
+        Tab owner = current();
+        if (viewport == null || !mActive || owner == null || currentPage() != page) return null;
+        final class Menu {
+            final WebChoice mRequest = new WebChoice(rows, false, this::finish).asActions(title);
+            void finish(int @Nullable [] picked) {
+                viewport.dismissMenu(mRequest);
+                reply.accept(owner == current() && currentPage() == page && picked != null ? picked[0] : null);
+            }
+        }
+        var menu = new Menu();
+        return viewport.menu(owner.getId(), menu.mRequest) ? menu.mRequest::cancel : null;
+    }
+
+    private @Nullable RecentlyClosedBridge recentBridge() {
+        Tab tab = current();
+        if (tab == null || tab.isOffTheRecord() || !mActive) return null;
+        if (mRecent == null) mRecent = new RecentlyClosedBridge(tab.getProfile(), mSelector);
+        return mRecent;
+    }
+
+    @Override public List<ClosedGroup> recent() {
+        var bridge = recentBridge();
+        if (bridge == null) return List.of();
+        var rows = bridge.getRecentlyClosedEntries(12);
+        if (rows == null) return List.of();
+        List<ClosedGroup> result = new ArrayList<>();
+        for (var entry : rows) {
+            if (!(entry instanceof SessionRecentlyClosedEntry session)) continue;
+            if (entry instanceof RecentlyClosedTab tab) {
+                if (!UrlUtilities.isNtpUrl(tab.getUrl())) {
+                    result.add(new ClosedGroup(session.getSessionId(), tab.getTitle(), 1));
+                }
+            } else if (entry instanceof RecentlyClosedGroup group) {
+                result.add(new ClosedGroup(session.getSessionId(), group.getTitle(), group.getTabs().size()));
+            } else if (entry instanceof RecentlyClosedBulkEvent bulk && !bulk.getTabs().isEmpty()) {
+                result.add(new ClosedGroup(session.getSessionId(), bulk.getTabs().get(0).getTitle(),
+                        bulk.getTabs().size()));
+            }
+        }
+        return result;
+    }
+
+    @Override public boolean reopen(long key) {
+        var bridge = recentBridge();
+        if (bridge == null) return false;
+        var rows = bridge.getRecentlyClosedEntries(12);
+        if (rows == null) return false;
+        for (var entry : rows) {
+            if (entry instanceof SessionRecentlyClosedEntry session && session.getSessionId() == key) {
+                return bridge.openRecentlyClosedEntry(mSelector.getModel(false), entry);
+            }
+        }
+        return false;
+    }
+
+    @Override public void forget() {
+        var bridge = recentBridge();
+        if (bridge != null) bridge.clearRecentlyClosedEntries();
+    }
+
+    @Override public void suspendMedia() {
+        for (boolean privateMode : new boolean[] {false, true}) {
+            TabModel model = mSelector.getModel(privateMode);
+            for (int i = 0; i < model.getCount(); i++) {
+                Tab tab = model.getTabAt(i);
+                if (tab == null || !live(tab)) continue;
+                WebContents page = tab.getWebContents();
+                if (page != null && !page.isDestroyed()) page.suspendAllMediaPlayers();
+            }
+        }
+    }
+
+    @Override public void defaultDesktop(boolean enabled) {
+        mSettings.defaultDesktop(enabled);
+    }
+
+    @Override public void darkPages(boolean automatic) {
+        mSettings.darkPages(automatic);
+    }
+
+    @Override public SourceSettings profile() { return mSettings; }
+
+
+    @Override
+    public boolean extensions() {
+        Tab tab = current();
+        return tab != null && !tab.isOffTheRecord() && load(UrlConstants.CHROME_EXTENSIONS_URL);
+    }
+
+    @Override
+    public @Nullable SurfaceView surface() {
+        return findSurface(mPort.viewport());
+    }
+
+    private static @Nullable SurfaceView findSurface(@Nullable View view) {
+        if (view == null || !view.isShown()) return null;
+        if (view instanceof SurfaceView surface) return surface;
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                SurfaceView surface = findSurface(group.getChildAt(i));
+                if (surface != null) return surface;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public void trackScroll(ScrollTracking tracking) {
+        if (mTracking == tracking) return;
+        mTracking = tracking;
+        // The same page may now require a different notification frequency.
+        // Rebind just the gesture observer, without rebuilding both tab models.
+        bindGestures(null);
+        if (tracking != ScrollTracking.OFF && mActive && mViewport != null) {
+            bindGestures(currentPage());
+        }
+    }
+
+    private void bindGestures(@Nullable WebContents page) {
+        GestureListenerManager next = page == null ? null : GestureListenerManager.fromWebContents(page);
+        if (mGestures == next) return;
+        if (mGestures != null) mGestures.removeListener(mListener);
+        mScrolling = next != null && (next.isScrollInProgress() || next.hasActiveFlingScroll());
+        mGestures = next;
+        if (next == null) return;
+        if (mTracking == ScrollTracking.OFFSETS) {
+            next.addListener(mListener, RootScrollOffsetUpdateFrequency.ALL_UPDATES);
+        } else {
+            next.addListener(mListener);
+        }
+    }
+
+    private final GestureStateListener mListener = new GestureStateListener() {
+        @Override public void onSingleTap(boolean consumed) {
+            // Fixed footers and page tints can change without any scroll event.
+            if (mViewport != null) mViewport.pageFrame();
+        }
+        @Override public void onPinchEnded() {
+            if (mViewport != null) mViewport.pageFrame();
+        }
+        @Override public void onScrollStarted(int y, int extent, boolean up) { mScrolling = true; }
+        @Override public void onFlingStartGesture(int y, int extent, boolean up) { mScrolling = true; }
+        @Override public void onScrollEnded(int y, int extent) {
+            mScrolling = false;
+            if (mViewport != null) mViewport.pageFrame();
+        }
+        @Override public void onFlingEndGesture(int y, int extent) {
+            mScrolling = false;
+            if (mViewport != null) mViewport.pageFrame();
+        }
+        @Override public void onDestroyed() { mGestures = null; }
+        @Override
+        public void onScrollOffsetOrExtentChanged(int y, int extent) {
+            if (mTracking == ScrollTracking.OFFSETS && mViewport != null) {
+                mViewport.scrolled(y, mScrolling);
+            }
+        }
+    };
+}

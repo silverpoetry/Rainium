@@ -1,0 +1,406 @@
+package silverpoetry.rainium.window
+
+import silverpoetry.rainium.design.ActionStyle
+import silverpoetry.rainium.design.BrowserButton
+import silverpoetry.rainium.design.MiuixPreferenceGroup
+import silverpoetry.rainium.design.BrowserSearchField
+import silverpoetry.rainium.design.BrowserDialog
+import android.app.role.RoleManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import androidx.compose.animation.*
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.DpSize
+import silverpoetry.rainium.browser.WindowLayout
+import silverpoetry.rainium.design.LocalMiuix
+import silverpoetry.rainium.design.MiuixLink
+import silverpoetry.rainium.design.PreferenceScaffold
+import silverpoetry.rainium.design.PreferenceBarButton
+import silverpoetry.rainium.design.preferenceGutter
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.material.icons.Icons as MaterialIcons
+import androidx.compose.material.icons.outlined.Info
+import silverpoetry.rainium.browser.BrowserCommand
+import silverpoetry.rainium.browser.Toolbar
+import silverpoetry.rainium.browser.ToolbarKind
+import silverpoetry.rainium.design.R as Icons
+import silverpoetry.rainium.search.SearchCatalog
+import silverpoetry.rainium.search.SearchScope
+
+/** Stays in the browser activity so returning from a category never recreates the webpage. */
+@Composable
+internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, bars: Map<ToolbarKind, Toolbar>,
+    window: WindowLayout, frame: DpSize, hasBars: Boolean, writing: Boolean, error: String?, save: (Toolbar) -> Unit,
+    edit: (Toolbar, ToolbarSection) -> Unit, close: () -> Unit,
+    active: Boolean = true) {
+    var selected by rememberSaveable { mutableStateOf<SettingPage?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var dataPage by rememberSaveable { mutableStateOf<DataPage?>(null) }
+    val focus = LocalFocusManager.current
+    val screens = remember(query, hasBars, window.tablet) {
+        SettingPage.entries.filter { (hasBars || it != SettingPage.BARS) && it.matches(query, window.tablet) }
+    }
+    val matchingInfo = query.isNotBlank() && "关于与诊断 版本 崩溃 闪退 Rainium".contains(query.trim(), ignoreCase = true)
+    fun about() {
+        focus.clearFocus()
+        actions.run(BrowserCommand.DIAGNOSTICS)
+    }
+    val menuScroll = rememberScrollState()
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(active) {
+        if (active) requester.requestFocus() else focus.clearFocus()
+    }
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val direction = LocalLayoutDirection.current
+    val density = LocalDensity.current
+    val width = with(density) {
+        frame.width - (insets.getLeft(this, direction) + insets.getRight(this, direction)).toDp()
+    }
+    val height = with(density) {
+        frame.height - (insets.getTop(this) + insets.getBottom(this)).toDp()
+    }
+    // Touch layout is independent of the width available to the category list.
+    val split = width >= 640.dp * density.fontScale.coerceIn(1f, 1.32f) && height >= 400.dp
+    val destination = selected ?: if (split) screens.firstOrNull() else null
+    fun back() {
+        when {
+            writing -> Unit
+            destination == SettingPage.DATA && dataPage != null -> dataPage = null
+            !split && selected != null -> selected = null
+            query.isNotEmpty() -> { query = ""; focus.clearFocus() }
+            else -> close()
+        }
+    }
+    // Hardware, gesture completion and the toolbar all use the same one-level pop.
+    BackHandler(enabled = active) { back() }
+    val index: @Composable () -> Unit = {
+        SettingsIndex(query, screens, matchingInfo, split, destination.takeIf { split }, menuScroll,
+            window, actions.options[Option.TAB_LIST], active, actions.options[Option.DOCK_BLUR],
+            onQuery = { query = it.take(64); selected = null; dataPage = null },
+            back = ::back, about = ::about,
+            open = { page -> focus.clearFocus(); dataPage = null; selected = page })
+    }
+    val detail: @Composable (SettingPage) -> Unit = { page ->
+        if (page == SettingPage.LICENSES) {
+            LicensePage(actions, if (split) null else ::back, close)
+        } else SettingsCategory(page, dataPage, { dataPage = it }, if (split) null else ::back,
+            actions, catalog, window, bars[window.kind], writing, error, save, edit)
+    }
+    val body: @Composable () -> Unit = {
+        SettingsLayout(active, requester, ::back, insets, split, width, destination, index, detail)
+    }
+    val owner = LocalNavigationEventDispatcherOwner.current
+    if (LocalMiuix.current && owner != null) {
+        // NavDisplay installs a predictive handler for every non-root stack.
+        // Keep its normal route transitions, but never feed it gesture progress.
+        val scope = rememberNavigationEventDispatcherOwner(false, owner)
+        CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides scope, content = body)
+    } else body()
+}
+
+@Composable
+private fun SettingsLayout(
+    active: Boolean, requester: FocusRequester, back: () -> Unit, insets: WindowInsets,
+    split: Boolean, width: androidx.compose.ui.unit.Dp, destination: SettingPage?,
+    index: @Composable () -> Unit, detail: @Composable (SettingPage) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxSize().then(if (active) Modifier.semantics { paneTitle = "浏览器设置" }
+        else Modifier.clearAndSetSemantics {}), color = colors.surfaceContainerLow) {
+        val content = Modifier.fillMaxSize().windowInsetsPadding(insets).imePadding()
+            .focusProperties { canFocus = active }.focusRequester(requester).onPreviewKeyEvent {
+                if (!active || it.key != Key.Escape) false else {
+                    if (it.type == KeyEventType.KeyUp) back()
+                    true
+                }
+            }.focusable(enabled = active)
+        if (split) {
+            // Search and category selection should never replace the left-hand pane.
+            Row(content) {
+                Box(Modifier.width((width * .4f).coerceIn(272.dp, 358.dp)).fillMaxHeight()) { index() }
+                VerticalDivider(Modifier.fillMaxHeight(), color = colors.outlineVariant.copy(alpha = .45f))
+                AnimatedContent(destination, modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds(),
+                    transitionSpec = {
+                        (fadeIn(BrowserMotion.step()) togetherWith fadeOut(BrowserMotion.step())).using(null)
+                    }, label = "Settings category"
+                ) { current ->
+                    if (current != null) {
+                        val leaving = current != destination
+                        Box(Modifier.fillMaxSize().blockMovingTouches(leaving)
+                            .then(if (leaving) Modifier.clearAndSetSemantics {} else Modifier)) { detail(current) }
+                    }
+                }
+            }
+        } else {
+            SettingsStack(destination, content, back, index, detail)
+        }
+    }
+}
+
+@Composable
+private fun SettingsIndex(
+    query: String, screens: List<SettingPage>, matchingInfo: Boolean,
+    split: Boolean, current: SettingPage?, menuScroll: ScrollState,
+    window: WindowLayout, listTabs: Boolean, active: Boolean, glass: Boolean,
+    onQuery: (String) -> Unit, back: () -> Unit, about: () -> Unit, open: (SettingPage) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val focus = LocalFocusManager.current
+    SettingsPageFrame("设置", "返回浏览器", back, expand = !split,
+        scrollState = menuScroll, glassEnabled = glass,
+        actions = { PreferenceBarButton(about) { Icon(MaterialIcons.Outlined.Info, "关于与诊断") } }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = preferenceGutter)
+            .padding(top = if (LocalMiuix.current && !split) 12.dp else 0.dp)
+            .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // The index stays composed behind toolbar editing on a wide window.
+            // A covered field must not take keyboard focus during the transition.
+            SettingsSearch(query, onQuery, active) {
+                if (screens.isEmpty() && matchingInfo) about()
+                else if (screens.size == 1 && !matchingInfo) open(screens.first())
+                focus.clearFocus()
+            }
+            if (matchingInfo && LocalMiuix.current) MiuixPreferenceGroup(null) {
+                MiuixLink("关于与诊断", "版本、运行状态与退出记录", action = about)
+            } else if (matchingInfo) Surface(onClick = about, shape = RoundedCornerShape(20.dp),
+                color = colors.surfaceContainerLowest, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(MaterialIcons.Outlined.Info, null)
+                    Text("关于与诊断", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            if (screens.isEmpty() && !matchingInfo) Text("没有匹配的设置", Modifier.padding(16.dp), color = colors.onSurfaceVariant)
+            val (browser, playback) = screens.partition {
+                it == SettingPage.WEB || it == SettingPage.BARS || it == SettingPage.DATA || it == SettingPage.LICENSES
+            }
+            for ((name, pages) in listOf("浏览器" to browser, "播放" to playback)) {
+                if (pages.isNotEmpty()) SettingsGroup(name) {
+                    pages.forEach { page ->
+                        val summary = if (page == SettingPage.BARS && query.isBlank()) {
+                            listOf(if (LocalMiuix.current) "MIUIX" else "Material",
+                                when { window.tablet -> "平板顶栏"; window.floating -> "悬浮底栏"; else -> "手机底栏" },
+                                if (listTabs) "列表" else "卡片").joinToString(" · ")
+                        } else page.summary
+                        SettingLink(page.title, summary, page.icon, selected = page == current, arrow = !split) {
+                            open(page)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One editable search box. No separate display state to swap in on the first tap. */
+@Composable
+private fun SettingsSearch(query: String, onQuery: (String) -> Unit, active: Boolean, search: () -> Unit) {
+    BrowserSearchField(query, onQuery, "搜索设置", enabled = active, onSearch = search)
+}
+
+@Composable
+private fun SettingsCategory(
+    current: SettingPage, dataPage: DataPage?, onDataPage: (DataPage?) -> Unit,
+    back: (() -> Unit)?, actions: BrowserActions, catalog: SearchCatalog?,
+    window: WindowLayout, bar: Toolbar?, writing: Boolean, error: String?,
+    save: (Toolbar) -> Unit, edit: (Toolbar, ToolbarSection) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    if (current == SettingPage.DATA) {
+        ProfileSettings(actions, dataPage, back, onDataPage,
+            Modifier.fillMaxSize())
+    } else SettingsPageFrame(current.title, "返回设置", back,
+        scrollState = rememberScrollState(), glassEnabled = actions.options[Option.DOCK_BLUR]) {
+        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
+            .padding(horizontal = preferenceGutter)
+            .padding(top = if (LocalMiuix.current && back != null) 16.dp else 0.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (current == SettingPage.BARS) {
+                if (error != null) Text(error, color = colors.error, modifier = Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                })
+                InterfacePreferences(window, actions.options, bar, writing, save, edit)
+            } else {
+                if (current == SettingPage.WEB) {
+                    SettingsGroup("常用") {
+                        val engine = catalog?.selected(SearchScope.GLOBAL)?.name
+                        SettingLink("搜索引擎", engine?.let { "默认使用$it" } ?: "搜索引擎和搜索联想",
+                            Icons.drawable.ic_search) { actions.run(BrowserCommand.SEARCH_SETTINGS) }
+                        PasswordSettings(actions)
+                        actions.requestDefault?.let { request ->
+                            SettingLink("默认浏览器", defaultStatus(), R.drawable.ic_page, action = request)
+                        }
+                    }
+                }
+                if (current == SettingPage.VIDEO) {
+                    SettingsGroup("网页视频") {
+                        SettingsSwitches(current, actions.options, keys = videoEntryOptions)
+                    }
+                    SettingsGroup("播放行为") {
+                        SettingsSwitches(current, actions.options, keys = playbackOptions)
+                    }
+                } else {
+                    val group = when (current) {
+                        SettingPage.WEB -> "网页显示"
+                        SettingPage.MEDIA -> "通知与锁屏"
+                        SettingPage.GESTURES -> "手势操作"
+                        else -> current.title
+                    }
+                    SettingsGroup(group) { SettingsSwitches(current, actions.options) }
+                }
+                if (current == SettingPage.MEDIA) Text("无痕标签不会在系统媒体卡片中显示。",
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun defaultStatus(): String {
+    if (Build.VERSION.SDK_INT < 29) return "前往系统设置"
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    fun browserRoleHeld() = context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_BROWSER) == true
+    var held by remember { mutableStateOf(false) }
+    var resumed by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycle, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumed = true
+            if (event == Lifecycle.Event.ON_PAUSE) resumed = false
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(resumed, context) {
+        if (resumed) held = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { browserRoleHeld() }
+    }
+    return if (held) "已设为默认浏览器" else "在系统中设置"
+}
+
+@Composable
+internal fun SettingsPageFrame(
+    title: String, backLabel: String, back: (() -> Unit)?, modifier: Modifier = Modifier,
+    scrollState: ScrollState? = null, glassEnabled: Boolean = false,
+    expand: Boolean = back != null, actions: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    PreferenceScaffold(
+        title = title, modifier = modifier, expand = expand,
+        scrollState = scrollState, glassEnabled = glassEnabled,
+        navigation = if (back == null) null else ({
+            PreferenceBarButton(onClick = back) { Icon(painterResource(Icons.drawable.ic_back), backLabel) }
+        }),
+        actions = actions,
+        materialBar = { PageHeader(title, backLabel, back, actions) },
+        content = content,
+    )
+}
+
+@Composable
+internal fun PageHeader(title: String, backLabel: String, back: (() -> Unit)?,
+    trailing: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (back != null) IconButton(onClick = back) { Icon(painterResource(Icons.drawable.ic_back), backLabel) }
+        Text(title, Modifier.weight(1f).padding(start = if (back == null) 14.dp else 4.dp).semantics { heading() },
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
+        trailing?.invoke()
+    }
+}
+
+@Composable
+internal fun SettingLink(title: String, subtitle: String, icon: Int, enabled: Boolean = true,
+    selected: Boolean = false, arrow: Boolean = true, action: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    if (LocalMiuix.current) {
+        MiuixLink(title, subtitle.ifBlank { null }, enabled, arrow, selected, action)
+        return
+    }
+    val textColor = if (selected) colors.onSecondaryContainer else colors.onSurface
+    // The group already clips and paints its surface. Each link needs a single hit target.
+    val secondary = colors.onSurfaceVariant.copy(alpha = if (enabled) 1f else .38f)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 2.dp)
+        .then(if (selected) Modifier.background(colors.secondaryContainer, RoundedCornerShape(17.dp)) else Modifier)
+        .then(if (arrow) Modifier else Modifier.semantics { this.selected = selected })
+        .clickable(enabled = enabled, role = Role.Button, onClick = action)
+        .heightIn(min = if (subtitle.isBlank()) 52.dp else 66.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(painterResource(icon), null, Modifier.padding(horizontal = 3.dp).size(23.dp),
+            tint = if (selected) colors.primary else secondary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = if (arrow) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
+                color = if (enabled) textColor else textColor.copy(alpha = .38f))
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = secondary)
+        }
+        if (arrow) Icon(painterResource(Icons.drawable.ic_arrow), null, Modifier.size(18.dp), tint = secondary)
+    }
+}
+
+@Composable
+private fun PasswordSettings(actions: BrowserActions) {
+    var open by remember { mutableStateOf(false) }
+    SettingLink("密码与自动填充", "系统密码管理器、账号保存与回填", R.drawable.ic_password) { open = true }
+    if (!open) return
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var provider by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                provider = android.provider.Settings.Secure.getString(context.contentResolver, "autofill_service")
+                    ?.let { android.content.ComponentName.unflattenFromString(it)?.packageName }
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val pm = context.packageManager
+    val launcher = provider?.let { pm.getLaunchIntentForPackage(it) }
+    val label = provider?.let { name ->
+        try { pm.getApplicationLabel(pm.getApplicationInfo(name, 0)).toString() }
+        catch (_: android.content.pm.PackageManager.NameNotFoundException) { name }
+    }
+    fun launch(intent: android.content.Intent) {
+        try { context.startActivity(intent) }
+        catch (_: android.content.ActivityNotFoundException) { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
+        catch (_: SecurityException) { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
+    }
+    BrowserDialog(onDismissRequest = { open = false }, title = { Text("密码与自动填充") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("系统自动填充 · " + (label ?: "未选择服务"))
+                Text(if (provider != null) "普通网页的密码匹配、身份验证、保存和回填由当前系统服务处理。"
+                    else "选择系统密码管理器后，浏览器将通过 Android 自动填充服务保存和填写账号。")
+                if (launcher != null) BrowserButton(style = ActionStyle.Outlined, onClick = { launch(launcher) }) { Text("打开系统密码管理器") }
+            }
+        },
+        dismissButton = { Action({
+            launch(android.content.Intent(if (Build.VERSION.SDK_INT >= 34) "android.settings.CREDENTIAL_PROVIDER"
+                else android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                android.net.Uri.fromParts("package", context.packageName, null)))
+        }) { Text("系统设置") } },
+        confirmButton = { Action({ open = false }) { Text("关闭") } })
+}

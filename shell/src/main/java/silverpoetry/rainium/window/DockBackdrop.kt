@@ -1,0 +1,216 @@
+package silverpoetry.rainium.window
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.round
+import androidx.core.graphics.createBitmap
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import silverpoetry.rainium.browser.WindowState
+import silverpoetry.rainium.design.GlassSource
+import silverpoetry.rainium.design.glassSource
+import silverpoetry.rainium.design.rememberGlassSource
+import silverpoetry.rainium.design.supportsGlass
+import silverpoetry.rainium.platform.BrowserViewport
+import kotlin.math.roundToInt
+
+/** A graphics layer owned by exactly one tab and document. Never copy a
+ * composite window, which would feed the controls back into their own blur. */
+internal class DockBackdrop(
+    private val layer: GlassSource,
+    private val available: State<Boolean> = mutableStateOf(true),
+    private val full: State<Boolean> = available,
+    val updates: Channel<Unit> = Channel(Channel.CONFLATED),
+) {
+    val source: GlassSource? get() = layer.takeIf { available.value }
+    val popupSource: GlassSource? get() = layer.takeIf { full.value }
+}
+
+private class Band(
+    val pixels: Bitmap, val origin: IntOffset, val extent: IntSize, val full: Boolean,
+) {
+    val image = pixels.asImageBitmap()
+    fun matches(other: Band): Boolean = origin == other.origin && extent == other.extent &&
+        full == other.full && pixels.sameAs(other.pixels)
+}
+
+@Composable
+internal fun rememberDockBackdrop(
+    enabled: Boolean, browser: BrowserViewport, state: WindowState, homeVisible: Boolean, viewport: IntSize,
+    bottomInset: Int, siteInset: Int, overlayOnly: Boolean, expanded: Boolean, backdropUpdates: Channel<Unit>,
+): DockBackdrop? {
+    if (!enabled || viewport.width <= 0 || viewport.height <= 0 || !supportsGlass()) return null
+    if (homeVisible) {
+        val source = rememberGlassSource()
+        return remember(source) { DockBackdrop(source) }
+    }
+    if (state.failure != null || state.networkFailure != null || state.awaitingFirstFrame || state.extensionManager ||
+        state.certificateWarning != null || state.address.isEmpty()) return null
+
+    // The tablet header owns space above Chromium. Only an overlapping
+    // popup needs the page. Keep its backdrop through the exit animation.
+    val retained = remember(browser, state.selected, state.address, overlayOnly) { mutableStateOf(false) }
+    LaunchedEffect(retained, expanded) {
+        if (!expanded && retained.value) delay(420)
+        retained.value = expanded
+    }
+    val coverWindow = expanded || retained.value
+    if (overlayOnly && !coverWindow) return null
+
+    val density = LocalDensity.current.density
+    return key(browser, state.selected, state.address, state.documentEpoch, state.appearanceRevision,
+        viewport, density, bottomInset, siteInset, overlayOnly) {
+        var band by remember { mutableStateOf<Band?>(null) }
+        var root by remember { mutableStateOf(IntOffset.Zero) }
+        val backing = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
+        val source = rememberGlassSource {
+            // The surface can start below a tablet popup. Fill missing samples
+            // in the backdrop only, so the actual controls cannot show through.
+            drawRect(backing)
+            band?.let { frame ->
+                val origin = frame.origin - root
+                val image = frame.image
+                drawImage(image, dstOffset = origin, dstSize = frame.extent)
+                // Never blend the sampled page into a different solid colour at
+                // the system insets. Extend only the blur input, never page pixels.
+                val edge = IntSize(image.width, 1)
+                if (frame.full && origin.y > 0) drawImage(image, srcSize = edge,
+                    dstOffset = IntOffset(origin.x, 0), dstSize = IntSize(frame.extent.width, origin.y))
+                val bottom = origin.y + frame.extent.height
+                val remaining = size.height.roundToInt() - bottom
+                if (remaining > 0) drawImage(image, srcOffset = IntOffset(0, image.height - 1),
+                    srcSize = edge, dstOffset = IntOffset(origin.x, bottom),
+                    dstSize = IntSize(frame.extent.width, remaining))
+            }
+        }
+        Spacer(Modifier.fillMaxSize().onGloballyPositioned { root = it.positionInWindow().round() }.glassSource(source))
+        val ready = remember { derivedStateOf { band != null } }
+        val complete = remember { derivedStateOf { band?.full == true } }
+        val backdrop = remember(source, backdropUpdates) { DockBackdrop(source, ready, complete, backdropUpdates) }
+
+        DisposableEffect(backdrop) {
+            onDispose { band = null }
+        }
+        LaunchedEffect(backdrop, coverWindow, state.showProgress) {
+            if (state.showProgress) return@LaunchedEffect
+            suspend fun refresh(): Boolean {
+                withFrameNanos { }
+                val frame = pageBand(browser, density, bottomInset, siteInset, coverWindow) ?: return false
+                // Settled scroll and load callbacks can describe the same frame.
+                // Recycle only unpresented copies. RenderThread owns any published pixels.
+                if (band?.matches(frame) == true) frame.pixels.recycle() else {
+                    frame.pixels.prepareToDraw()
+                    band = frame
+                }
+                return true
+            }
+            // The window owns this conflated channel for the current document.
+            // Ignore stale events queued while a popup or the page was hidden.
+            backdrop.updates.tryReceive()
+            for (attempt in 0..3) {
+                if (refresh()) break
+                if (attempt < 3) delay(48) else band = null
+            }
+            // At most one copy and one trailing request. No timer while idle.
+            for (event in backdrop.updates) {
+                delay(22)
+                backdrop.updates.tryReceive()
+                if (!refresh()) {
+                    delay(64)
+                    if (!refresh()) band = null
+                }
+            }
+        }
+        backdrop
+    }
+}
+
+internal data class PageBandCrop(val top: Int, val depth: Int, val columns: Int, val rows: Int, val full: Boolean) {
+    val bottomPixels get() = if (full) 0 else depth
+}
+
+/** The native viewport already excludes siteInset. Use it once to locate the
+ * visible edge in pane coordinates, never a second time in the native crop. */
+internal fun pageBandCrop(width: Int, height: Int, density: Float, bottomInset: Int, siteInset: Int,
+    full: Boolean): PageBandCrop? {
+    val end = height - siteInset
+    if (width < 2 || end < 2) return null
+    // Include the dock, notices and blur kernel. Only popups need the full page.
+    val depth = if (full) end else minOf(end, bottomInset + (154 * density).roundToInt())
+    val scale = if (full) density * 1.5f else density
+    val columns = (width / scale).roundToInt().coerceIn(1, 696)
+    val rows = (depth / scale).roundToInt().coerceIn(1, if (full) 832 else 192)
+    return PageBandCrop(end - depth, depth, columns, rows, full)
+}
+
+/** Blink can be a child surface absent from both Compose and Java PixelCopy. */
+private suspend fun pageBand(browser: BrowserViewport, density: Float, bottomInset: Int, siteInset: Int,
+    full: Boolean): Band? {
+    val pane = browser.view
+    if (!pane.isShown) return null
+    val width = pane.width
+    val height = pane.height
+    val crop = pageBandCrop(width, height, density, bottomInset, siteInset, full) ?: return null
+    val (top, depth, columns, rows) = crop
+    val position = IntArray(2)
+    pane.getLocationInWindow(position)
+    val origin = IntOffset(position[0], position[1] + top)
+    val extent = IntSize(width, depth)
+    val frame = suspendCancellableCoroutine<Bitmap?> { continuation ->
+        fun finish(image: Bitmap?) {
+            continuation.resume(image) { _, undelivered, _ -> undelivered?.recycle() }
+        }
+        if (browser.requestPageBand(columns, rows, crop.bottomPixels, ::finish)) {
+            return@suspendCancellableCoroutine
+        }
+        // Legacy ports may expose the actual page directly as a SurfaceView.
+        // Never substitute the composite window which contains the controls.
+        val surface = browser.pageEdgeSurface()
+        if (surface == null || !surface.isShown || !surface.holder.surface.isValid) {
+            finish(null)
+            return@suspendCancellableCoroutine
+        }
+        surface.getLocationInWindow(position)
+        val rect = Rect(0, 0, width, depth)
+        rect.offset(origin.x - position[0], origin.y - position[1])
+        if (rect.left < 0 || rect.top < 0 || rect.right > surface.width || rect.bottom > surface.height) {
+            finish(null)
+            return@suspendCancellableCoroutine
+        }
+        val sample = createBitmap(columns, rows)
+        try {
+            PixelCopy.request(surface, rect, sample, { status ->
+                if (status == PixelCopy.SUCCESS && continuation.isActive && browser.pageEdgeSurface() === surface &&
+                    surface.isShown && surface.holder.surface.isValid) finish(sample) else {
+                    sample.recycle()
+                    finish(null)
+                }
+            }, Handler(Looper.getMainLooper()))
+        } catch (_: IllegalArgumentException) {
+            sample.recycle()
+            finish(null)
+        }
+    } ?: return null
+    pane.getLocationInWindow(position)
+    if (!pane.isShown || pane.width != width || pane.height != height ||
+        origin.x != position[0] || origin.y != position[1] + top) {
+        frame.recycle()
+        return null
+    }
+    return Band(frame, origin, extent, full)
+}

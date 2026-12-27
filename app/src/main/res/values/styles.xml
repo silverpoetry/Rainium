@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Rainium" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <color name="launch_background">#FAFBFD</color>
+    <color name="launcher_background">#FFFFFF</color>
+</resources>

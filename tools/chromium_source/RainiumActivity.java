@@ -1,0 +1,474 @@
+package silverpoetry.rainium.source;
+
+import android.widget.FrameLayout;
+import androidx.activity.ComponentActivity;
+
+import org.chromium.base.Callback;
+import org.chromium.build.annotations.Nullable;
+import org.chromium.chrome.browser.tab.Tab;
+import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+import org.chromium.content_public.browser.WebContents;
+import org.chromium.ui.base.ActivityWindowAndroid;
+
+import silverpoetry.rainium.SourceLaunch;
+import silverpoetry.rainium.SourceWindow;
+import silverpoetry.rainium.chromium.SourceLaunchTabs;
+import org.chromium.chrome.browser.init.EmptyBrowserParts;
+import org.chromium.chrome.browser.init.AsyncInitTaskRunner;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.os.Bundle;
+import org.chromium.chrome.browser.init.ActivityLifecycleDispatcherImpl;
+import org.chromium.chrome.browser.lifecycle.ActivityLifecycleDispatcherProvider;
+import org.chromium.chrome.browser.lifecycle.ActivityLifecycleDispatcher;
+import org.chromium.components.javascript_dialogs.JavascriptModalDialog;
+import android.view.View;
+import android.view.ViewGroup;
+import org.chromium.base.supplier.OneshotSupplierImpl;
+import org.chromium.chrome.browser.app.download.DownloadMessageUiDelegate;
+import org.chromium.chrome.browser.download.DownloadManagerService;
+import org.chromium.chrome.browser.download.items.OfflineContentAggregatorNotificationBridgeUiFactory;
+import org.chromium.chrome.browser.app.tabmodel.AsyncTabParamsManagerSingleton;
+import org.chromium.chrome.browser.app.tabmodel.HeadlessBrowserControlsStateProvider;
+import org.chromium.chrome.browser.app.tabwindow.TabWindowManagerSingleton;
+import org.chromium.chrome.browser.flags.ActivityType;
+import org.chromium.chrome.browser.init.ChromeBrowserInitializer;
+import org.chromium.chrome.browser.printing.TabPrinter;
+import org.chromium.chrome.browser.profiles.Profile;
+import org.chromium.chrome.browser.profiles.ProfileManager;
+import org.chromium.chrome.browser.profiles.ProfileProvider;
+import org.chromium.chrome.browser.tab.TabLaunchType;
+import org.chromium.chrome.browser.tab_ui.TabContentManager;
+import org.chromium.chrome.browser.tabmodel.ChromeTabCreator;
+import org.chromium.chrome.browser.tabmodel.NextTabPolicy;
+import org.chromium.chrome.browser.tabmodel.SupportedProfileType;
+import org.chromium.chrome.browser.tabmodel.TabModelSelectorImpl;
+import org.chromium.chrome.browser.tabmodel.TabModelType;
+import org.chromium.chrome.browser.ui.browser_window.BrowserWindowType;
+import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTask;
+import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeatureKey;
+import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskTrackerFactory;
+import org.chromium.chrome.browser.ui.extensions.browser_window_helper.ExtensionBrowserWindowHelperBridge;
+import org.chromium.chrome.browser.ui.extensions.browser_window_helper.ExtensionBrowserWindowHelperBridgeFactory;
+import org.chromium.chrome.browser.ui.extensions.windowing.ExtensionWindowControllerBridge;
+import org.chromium.chrome.browser.ui.extensions.windowing.ExtensionWindowControllerBridgeFactory;
+import org.chromium.components.browser_ui.modaldialog.AppModalPresenter;
+import org.chromium.components.thinwebview.ThinWebView;
+import org.chromium.components.thinwebview.ThinWebViewAttachParams;
+import org.chromium.components.thinwebview.ThinWebViewConstraints;
+import org.chromium.components.thinwebview.ThinWebViewFactory;
+import org.chromium.content_public.browser.LoadUrlParams;
+import org.chromium.printing.PrintManagerDelegateImpl;
+import org.chromium.printing.PrintingControllerImpl;
+import org.chromium.ui.base.IntentRequestTracker;
+import org.chromium.ui.modaldialog.ModalDialogManager;
+import org.chromium.ui.modaldialog.ModalDialogManagerHolder;
+import org.chromium.url.GURL;
+
+/** Rainium owns the window. Chromium supplies the profile, tabs and a content-only compositor. */
+public final class RainiumActivity extends ComponentActivity implements WindowPort,
+        JavascriptModalDialog.Presenter, ActivityLifecycleDispatcherProvider, ModalDialogManagerHolder {
+    private final ActivityLifecycleDispatcherImpl mLifecycle = new ActivityLifecycleDispatcherImpl(this);
+    @Override public ActivityLifecycleDispatcher getLifecycleDispatcher() { return mLifecycle; }
+
+    private final SourceLaunch mLaunch = new SourceLaunch();
+    private PageTouchPane mPane;
+    private IntentRequestTracker mRequests;
+    private ModalDialogManager mDialogs;
+    private ActivityWindowAndroid mWindow;
+    private TabModelSelectorImpl mSelector;
+    private TabContentManager mContent;
+    private ChromeTabCreator mRegular;
+    private ChromeTabCreator mPrivate;
+    private ChromiumHost mHost;
+    private SourceWindow mHome;
+    private SourceLaunchTabs mLaunchTabs;
+    private boolean mLaidOut;
+    private boolean mReceivedFocus;
+    private final Runnable mNativeStart = this::startBrowser;
+    private boolean mLibraryReady;
+    private boolean mStartupRequested;
+    private boolean mStarted;
+    private boolean mResumed;
+    private boolean mTop;
+    private final java.util.ArrayDeque<Intent> mIncoming = new java.util.ArrayDeque<>();
+    private @Nullable ThinWebView mView;
+    private int mViewportBottom;
+    private int mDockHeight;
+    private int mContentWidth;
+    private int mContentHeight;
+    private @Nullable WebContents mAttached;
+    private @Nullable WebContents mFullscreen;
+    private @Nullable Callback<Boolean> mListener;
+
+    @Override protected void onCreate(@Nullable Bundle saved) {
+        super.onCreate(saved);
+        // The launcher already draws the real home. An extra splash exit
+        // overlay would consume the first tap while native startup is active.
+        if (!Intent.ACTION_MAIN.equals(getIntent().getAction())) mLaunch.prepare(this, null);
+        mLifecycle.dispatchPreInflationStartup();
+        mPane = new PageTouchPane(this);
+        mPane.addOnLayoutChangeListener((v, l, t, r, b, pl, pt, pr, pb) -> sizeContent());
+        var initializer = ChromeBrowserInitializer.getInstance();
+        if (Intent.ACTION_MAIN.equals(getIntent().getAction())) {
+            // The very first layout is the existing editable home, with its own
+            // stores. No handler or blocking library load in front of this frame.
+            mLaunchTabs = new SourceLaunchTabs();
+            mLaunch.afterLayout(() -> {
+                mLaidOut = true;
+                // Give focus and the first input frame priority. A visible
+                // but unfocused split window must still finish initialization.
+                if (mReceivedFocus) startBrowser();
+                else getWindow().getDecorView().postDelayed(mNativeStart, 350);
+            });
+            if (initializer.isFullBrowserInitialized()) {
+                mLibraryReady = true;
+            } else {
+                // Use the same loader and process barrier as AsyncInitializationActivity.
+                // Do not wait for LibraryLoader on the UI thread after the first draw.
+                initializer.handlePreNativeStartupAndLoadLibraries(new EmptyBrowserParts());
+                new AsyncInitTaskRunner() {
+                    @Override protected void onSuccess() {
+                        mLibraryReady = true;
+                        if (mReceivedFocus) startBrowser();
+                        else if (mLaidOut) getWindow().getDecorView().postOnAnimation(mNativeStart);
+                    }
+                    @Override protected void onFailure(Exception failure) {
+                        if (!isDestroyed()) finish();
+                    }
+                }.startBackgroundTasks(true, false);
+            }
+            mHome = new SourceWindow(this, mLaunchTabs, mPane, mLaunch,
+                    silverpoetry.rainium.resources.Icons.notices);
+        } else {
+            // External links go straight to their destination without showing home.
+            if (!initializer.isFullBrowserInitialized()) initializer.handleSynchronousStartupWithGpuWarmUp();
+            attachBrowser(saved == null ? getIntent() : null);
+        }
+    }
+
+    private void startBrowser() {
+        if (!mLaidOut || !mLibraryReady || mStartupRequested || isFinishing() || isDestroyed()) return;
+        mStartupRequested = true;
+        getWindow().getDecorView().removeCallbacks(mNativeStart);
+        var initializer = ChromeBrowserInitializer.getInstance();
+        if (initializer.isFullBrowserInitialized()) {
+            attachBrowser(null);
+            return;
+        }
+        var parts = new EmptyBrowserParts() {
+            @Override public boolean shouldStartGpuProcess() { return true; }
+            @Override public void onStartupFailure(@Nullable Exception failure) {
+                if (!isDestroyed()) finish();
+            }
+        };
+        initializer.handlePostNativeStartup(true, parts);
+        initializer.runNowOrAfterFullBrowserStarted(() -> attachBrowser(null));
+    }
+
+    private void attachBrowser(@Nullable Intent intent) {
+        if (isFinishing() || isDestroyed() || mHost != null) return;
+        mLifecycle.dispatchOnInflationComplete();
+        mLifecycle.dispatchPostInflationStartup();
+        mLifecycle.onCreateWithNative();
+        mRequests = IntentRequestTracker.createFromActivity(this);
+        mDialogs = new ModalDialogManager(
+                new AppModalPresenter(this), ModalDialogManager.ModalDialogType.APP);
+        mWindow = new ActivityWindowAndroid(this, true, mRequests, null, true) {
+            @Override public ModalDialogManager getModalDialogManager() { return mDialogs; }
+        };
+        Profile original = ProfileManager.getLastUsedRegularProfile();
+        var profiles = new OneshotSupplierImpl<ProfileProvider>();
+        profiles.set(new ProfileProvider() {
+            @Override public Profile getOriginalProfile() { return original; }
+            @Override public @Nullable Profile getOffTheRecordProfile(boolean create) {
+                return original.getPrimaryOtrProfile(create);
+            }
+        });
+        var delegates = new PageDelegates(this);
+        var async = AsyncTabParamsManagerSingleton.getInstance();
+        mRegular = new ChromeTabCreator(this, mWindow, () -> delegates, profiles, false,
+                async, () -> mSelector, () -> null);
+        mPrivate = new ChromeTabCreator(this, mWindow, () -> delegates, profiles, true,
+                async, () -> mSelector, () -> null);
+        mSelector = new TabModelSelectorImpl(this, mDialogs, profiles, this::creator,
+                () -> NextTabPolicy.LOCATIONAL, async, true, ActivityType.TABBED,
+                null, TabModelType.STANDARD, false, SupportedProfileType.MIXED);
+        mContent = new TabContentManager(this, new HeadlessBrowserControlsStateProvider(),
+                false, mSelector::getTabById, TabWindowManagerSingleton.getInstance());
+        mContent.initWithNative();
+        mSelector.onNativeLibraryReady(mContent);
+        mSelector.markTabStateInitialized();
+        var task = ChromeAndroidTaskTrackerFactory.getInstance().obtainTask(
+                BrowserWindowType.NORMAL, new ChromeAndroidTask.ActivityScopedObjects(
+                        mWindow, mSelector, BrowserWindowType.NORMAL, SupportedProfileType.MIXED, null),
+                null);
+        // Register with Chromium's window controller list before any extension action.
+        // Match ChromeActivity.addWindowingFeatures. The task owns both features.
+        task.addFeature(new ChromeAndroidTaskFeatureKey(
+                ExtensionBrowserWindowHelperBridge.class, original, mWindow),
+                ExtensionBrowserWindowHelperBridgeFactory::create);
+        task.addFeature(new ChromeAndroidTaskFeatureKey(
+                ExtensionWindowControllerBridge.class, original, mWindow),
+                ExtensionWindowControllerBridgeFactory::create);
+        OfflineContentAggregatorNotificationBridgeUiFactory.instance();
+        DownloadManagerService.getDownloadManagerService().onActivityLaunched(new DownloadMessageUiDelegate());
+        mHost = new ChromiumHost(this, task, mHome);
+        if (mLaunchTabs != null) mLaunchTabs.bind(mHost);
+        Tab initial = intent == null ? null : receive(intent);
+        if (initial == null) newTab(false);
+        else if (Intent.ACTION_VIEW.equals(intent.getAction())) mLaunch.expectDocument(initial.getId());
+        mLifecycle.dispatchNativeInitializationFinished();
+        if (mStarted) mLifecycle.dispatchOnStartWithNative();
+        if (mResumed) mLifecycle.dispatchOnResumeWithNative();
+        if (mTop) mLifecycle.dispatchOnTopResumedActivityChangedWithNative(true);
+        mHost.publishInitialTab();
+        if (mLaunchTabs != null) mLaunchTabs.ready();
+        while (!mIncoming.isEmpty()) {
+            Intent pending = mIncoming.removeFirst();
+            if (receive(pending) != null) setIntent(pending);
+        }
+    }
+
+    ChromeTabCreator creator(boolean incognito) { return incognito ? mPrivate : mRegular; }
+
+    private @Nullable Tab receive(Intent intent) {
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;
+        if (Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
+            String text;
+            try {
+                var value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                if (value == null || value.length() > 8192) return null;
+                text = silverpoetry.rainium.SourceWindow.Companion.sharedText(value.toString());
+            } catch (android.os.BadParcelableException | ClassCastException e) {
+                return null;
+            }
+            if (text == null) return null;
+            Tab tab = mRegular.createNewTab(new LoadUrlParams(homeUrl()), TabLaunchType.FROM_EXTERNAL_APP, null);
+            if (tab != null) mHost.deliver(tab, text);
+            return tab;
+        }
+        if (!Intent.ACTION_VIEW.equals(intent.getAction())) return null;
+        String link = intent.getDataString();
+        if (link == null) return null;
+        GURL url = new GURL(link);
+        if (!url.isValid() || url.getHost().isEmpty()
+                || !("http".equals(url.getScheme()) || "https".equals(url.getScheme()))) return null;
+        Tab tab = mRegular.createNewTab(new LoadUrlParams(url.getSpec()),
+                TabLaunchType.FROM_EXTERNAL_APP, null);
+        if (tab != null) mHost.deliver(tab, null);
+        return tab;
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (mHost == null) mIncoming.addLast(intent);
+        else if (receive(intent) != null) setIntent(intent);
+    }
+    @Override public void newTab(boolean privateMode) {
+        creator(privateMode).createNewTab(new LoadUrlParams(homeUrl()),
+                TabLaunchType.FROM_CHROME_UI, null);
+    }
+    @Override public boolean managesSessions() { return true; }
+    @Override public String homeUrl() { return "about:blank"; }
+    @Override public ModalDialogManager getModalDialogManager() { return mDialogs; }
+    @Override public ComponentActivity activity() { return this; }
+    @Override public ActivityWindowAndroid window() { return mWindow; }
+    @Override public TabModelSelector tabs() { return mSelector; }
+    @Override public FrameLayout viewport() { return mPane; }
+    int dockHeight() { return mDockHeight; }
+
+    @Override public void insetViewport(int bottom, int dock) {
+        mViewportBottom = Math.max(0, bottom);
+        int height = Math.min(mViewportBottom, Math.max(0, dock));
+        boolean changed = mDockHeight != height;
+        mDockHeight = height;
+        if (changed) mContentHeight = 0;
+        sizeContent();
+        if (changed && mAttached != null && !mAttached.isDestroyed()) {
+            mAttached.notifyBrowserControlsHeightChanged();
+        }
+    }
+
+    // Only the document viewport has insets. Keep the compositor SurfaceView
+    // at its parent size through toolbar, keyboard and safe-area transitions.
+    private void sizeContent() {
+        int width = mPane.getWidth();
+        int height = mPane.getHeight() - mViewportBottom;
+        if (mView == null || width <= 0 || height <= 0
+                || (mContentWidth == width && mContentHeight == height)) return;
+        mView.resizeWebContents(width, height);
+        mContentWidth = width;
+        mContentHeight = height;
+    }
+    @Override public SourceLaunch launch() { return mLaunch; }
+    public @Nullable ChromiumHost rainiumHost() { return mHost; }
+
+    @Override public void present(@Nullable Tab tab) {
+        WebContents page = tab == null ? null : tab.getWebContents();
+        View content = tab == null ? null : tab.getContentView();
+        if (mFullscreen != null && page != mFullscreen) exitExclusiveAccess();
+        if (page == null || page.isDestroyed() || content == null) {
+            releaseView();
+            return;
+        }
+        if (page == mAttached && content.getParent() != null) return;
+        if (mView == null) {
+            var constraints = new ThinWebViewConstraints();
+            constraints.ignoreSizeChanges = true;
+            mView = ThinWebViewFactory.create(this, constraints, mWindow);
+            mPane.addView(mView.getView(), ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        mPane.cancelStream();
+        mView.attachWebContents(page, content, new ThinWebViewAttachParams.Builder().build());
+        mAttached = page;
+        mContentWidth = mContentHeight = 0;
+        sizeContent();
+    }
+
+    private void releaseView() {
+        mAttached = null;
+        if (mView == null) return;
+        mPane.cancelStream();
+        mPane.removeView(mView.getView());
+        mView.destroy();
+        mView = null;
+    }
+
+    @Override public void presentFrame(WebContents page) {
+        if (page == mAttached && mPane.isShown()) mWindow.onVisibilityChanged(true);
+    }
+
+    @Override public JavascriptModalDialog.@Nullable Presentation presentScriptDialog(
+            String title, String message, @Nullable String input, String positive,
+            String negative, boolean canSuppress, JavascriptModalDialog.Response response) {
+        return mHost == null ? null : mHost.scriptDialog(
+                title, message, input, positive, negative, canSuppress, response);
+    }
+
+    void closePage(Tab tab) {
+        if (!tab.isDestroyed() && !tab.isClosing()) mHost.remove(tab.getId());
+    }
+
+    void fullscreen(Tab tab, boolean active) {
+        WebContents page = tab.getWebContents();
+        if (page == null || (active ? page != mAttached : page != mFullscreen)) return;
+        mFullscreen = active ? page : null;
+        if (mListener != null) mListener.onResult(active);
+    }
+    @Override public void fullscreenObserver(Callback<Boolean> listener, boolean add) {
+        mListener = add ? listener : null;
+    }
+    @Override public boolean fullscreen() { return mFullscreen != null; }
+    @Override public boolean exitExclusiveAccess() {
+        WebContents page = mFullscreen;
+        if (page == null) return false;
+        mFullscreen = null;
+        if (!page.isDestroyed()) page.exitFullscreen();
+        if (mListener != null) mListener.onResult(false);
+        return true;
+    }
+    @Override public boolean printPage() {
+        var controller = PrintingControllerImpl.getInstance(mWindow);
+        Tab current = mSelector.getCurrentTab();
+        if (current == null || controller == null || controller.isBusy()) return false;
+        controller.startPrint(new TabPrinter(current), new PrintManagerDelegateImpl(this));
+        return true;
+    }
+
+    @Override public void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        if (mHost == null) {
+            super.onActivityResult(requestCode, resultCode, data);
+            return;
+        }
+        mLifecycle.dispatchOnActivityResultWithNative(requestCode, resultCode, data);
+        if (!mRequests.onActivityResult(requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        if (mWindow == null || !mWindow.handlePermissionResult(code, permissions, results)) {
+            super.onRequestPermissionsResult(code, permissions, results);
+        }
+    }
+
+    @Override public void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        mLifecycle.dispatchOnSaveInstanceState(outState);
+    }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        mLifecycle.dispatchOnWindowFocusChanged(focused);
+        if (focused && !mReceivedFocus && mLaunchTabs != null) {
+            mReceivedFocus = true;
+            getWindow().getDecorView().postOnAnimation(mNativeStart);
+        }
+    }
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        mLifecycle.dispatchOnConfigurationChanged(config);
+    }
+    @Override public void onTopResumedActivityChanged(boolean top) {
+        super.onTopResumedActivityChanged(top);
+        mLifecycle.dispatchOnTopResumedActivityChanged(top);
+        mTop = top;
+        if (mHost != null) mLifecycle.dispatchOnTopResumedActivityChangedWithNative(top);
+    }
+    @Override public void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        mLifecycle.dispatchOnUserLeaveHint();
+    }
+    @Override protected void onStart() {
+        super.onStart();
+        mStarted = true;
+        if (mHost != null) mLifecycle.dispatchOnStartWithNative();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        mResumed = true;
+        if (mHost != null) {
+            mLifecycle.dispatchOnResumeWithNative();
+            mHost.visible(true);
+        } else if (mHome != null) mHome.setVisible(true);
+    }
+    @Override protected void onPause() {
+        mResumed = false;
+        if (mHost != null) {
+            mHost.visible(false);
+            mLifecycle.dispatchOnPauseWithNative();
+        } else if (mHome != null) mHome.setVisible(false);
+        super.onPause();
+    }
+    @Override protected void onStop() {
+        mStarted = false;
+        if (mHost != null) {
+            if (!isChangingConfigurations() && !isInPictureInPictureMode()) mHost.stopped();
+            mLifecycle.dispatchOnStopWithNative();
+        }
+        super.onStop();
+    }
+    @Override protected void onDestroy() {
+        getWindow().getDecorView().removeCallbacks(mNativeStart);
+        mLaunch.close();
+        mIncoming.clear();
+        if (mHost == null) {
+            if (mHome != null) mHome.close();
+            mLifecycle.dispatchOnDestroy();
+            super.onDestroy();
+            return;
+        }
+        mHost.destroy();
+        releaseView();
+        var tracker = ChromeAndroidTaskTrackerFactory.getInstance();
+        tracker.onActivityDestroyStarted(mWindow);
+        mSelector.destroy();
+        mContent.destroy();
+        mDialogs.destroy();
+        tracker.onActivityWindowAndroidDestroy(mWindow);
+        mWindow.destroy();
+        mLifecycle.dispatchOnDestroy();
+        super.onDestroy();
+    }
+}

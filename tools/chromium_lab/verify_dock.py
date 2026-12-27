@@ -1,0 +1,127 @@
+"""Verify the floating toolbar against real Blink geometry on a temporary display."""
+import argparse
+import json
+from pathlib import Path
+import time
+
+from tablet import ORIGIN, REVIEW, Tablet
+from verify_window import owner
+
+
+def assert_gesture(heights, scroll, expected):
+    if len(heights) != 4 or any(row != expected for row in heights):
+        raise AssertionError(f"Browser viewport changed during movement: {heights}, expected {expected}")
+    if not (scroll[0] < scroll[1] > scroll[2] < scroll[3]):
+        raise AssertionError(f"Didn't exercise both directions: {scroll}")
+
+
+def verify(device, run, floating=False, underlay=False):
+    if device.package != REVIEW:
+        raise ValueError("Requires the disposable review package")
+    digest = device.verify()
+    log = device.folder / f"{run}.jsonl"
+    if not underlay:
+        device.input("keyevent", "KEYCODE_WAKEUP")
+    time.sleep(.3)
+    result = {"sha256": digest}
+
+    cases = [("fixed", 880), ("flow", 880)]
+    if floating:
+        cases.extend([("floating", 880), ("nested", 880), ("large", 820)])
+    if underlay:
+        # The compositor covers the whole display. DOM layout always stops at
+        # the toolbar, irrespective of how much of the URL capsule is visible.
+        cases = [(name, 820) for name, _ in cases]
+    for case, expected in cases:
+        login = case in ("floating", "nested")
+        footer = "none" if case == "flow" else case
+        top = "flow" if case == "flow" else "fixed"
+        prefix = f"dock-{run}-{case}"
+        offset = len(log.read_text("utf-8").splitlines())
+        device.start(f"{ORIGIN}/lab/edges?top={top}&bottom={footer}&fit=cover&measure=1")
+        time.sleep(1.7)
+        activity = owner(device)
+
+        def rows():
+            events = log.read_text("utf-8").splitlines()[offset:]
+            return [item["geometry"] for line in events if "geometry" in (item := json.loads(line))]
+
+        def capture(tag):
+            if owner(device) != activity:
+                raise RuntimeError("Activity was replaced")
+            from PIL import Image
+            with Image.open(device.shot(prefix + "-" + tag)) as frame:
+                if frame.size != (408, 880):
+                    raise RuntimeError("Expected the 408 x 880 mdpi test display")
+            return rows()[-1]
+
+        samples = [capture("before")]
+        if login:
+            for cycle in range(2 if case == "nested" else 1):
+                for tag, bounds in (("hidden", None), ("shown", [758, 806])):
+                    device.input("tap", 325, 29)
+                    time.sleep(1.05)
+                    toggle = capture(f"{tag}-{cycle}")
+                    if toggle["event"] != "脚栏稳定" or toggle["inner"] != expected or toggle["bottom"] != bounds:
+                        raise AssertionError("Unexpected dynamic footer geometry: " + str(toggle))
+        for n, (start, end) in enumerate(((648, 272), (291, 629), (673, 294))):
+            device.input("swipe", 210, start, 210, end, 690)
+            time.sleep(.58)
+            samples.append(capture(str(n)))
+        heights = [item["inner"] for item in samples]
+        scroll = [item["y"] for item in samples]
+        assert_gesture(heights, scroll, expected)
+        taps = []
+        if case != "flow":
+            bounds = [758, 806] if login else [760, 820] if case == "fixed" else [580, 820]
+            if any(item["bottom"] != bounds for item in samples):
+                raise AssertionError(f"{case}: unexpected footer bounds {[item['bottom'] for item in samples]}")
+            if not login:
+                taps.append((325, 29, "顶部"))
+            taps.append((319, sum(bounds) // 2, "底部"))
+        if case == "flow" or login:
+            for _ in range(3):
+                device.input("swipe", 227, 700, 227, 99, 120)
+            time.sleep(1.05)
+            end = capture("end")
+            if login and (end["bottom"] != [758, 806] or end["inner"] != expected):
+                raise AssertionError(f"{case}: login moved at document end: {end}")
+            first, last = end["last"]
+            # With an unmodified site a floating button on the right can
+            # share a row with the last action. Test its centre independently.
+            limit = 758 if login and not underlay else 820
+            if not (0 < first < last <= limit):
+                raise AssertionError("Last action obstructed")
+            taps.append((200, int((first + last) / 2), "文末"))
+        for x, y, label in taps:
+            device.input("tap", x, y)
+            time.sleep(.45)
+            if not any(row["event"] == label for row in rows()):
+                raise AssertionError("Missing hit: " + label)
+        capture("hits")
+        result[case] = dict(heights=heights, scroll=scroll, hits=[t[2] for t in taps])
+    if underlay:
+        offset = len(log.read_text("utf-8").splitlines())
+        device.start(f"{ORIGIN}/lab/edges?measure=1&raw=1")
+        time.sleep(1.7)
+        activity = owner(device)
+        for _ in range(3):
+            device.input("swipe", 200, 580, 160, 414, 350)
+            time.sleep(.28)
+        time.sleep(.5)
+        events = [entry["event"] for entry in rows() if entry["event"].startswith("raw-")]
+        if events != ["raw-ok"] * 3 or owner(device) != activity:
+            raise AssertionError(f"Raw touch stream interrupted or invalid: {events}")
+        result["raw"] = len(events)
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--folder", type=Path, required=True)
+    parser.add_argument("--run", type=int, required=True)
+    parser.add_argument("--floating", action="store_true", help="Also test dynamic login, nested overflow and a large panel.")
+    parser.add_argument("--underlay", action="store_true", help="Native inset layout and raw touch stream")
+    args = parser.parse_args()
+    print(json.dumps(verify(Tablet(args.serial, REVIEW, args.folder), args.run, args.floating, args.underlay), ensure_ascii=False))

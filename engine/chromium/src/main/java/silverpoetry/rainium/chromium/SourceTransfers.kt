@@ -1,0 +1,75 @@
+package silverpoetry.rainium.chromium
+
+import silverpoetry.rainium.browser.*
+import java.util.function.Consumer
+
+/** Chromium owns the transfer. Never persist its URLs, native handles or private completions. */
+class SourceTransfers(private val source: SourceTabs) : WebTransfers {
+    private class Entry(val task: WebTransfer, val links: DownloadLinks?)
+    private val entries = mutableMapOf<String, Entry>()
+    private val completed = linkedMapOf<String, Pair<TransferReference.Saved, DownloadLinks?>>()
+    private val observers = mutableSetOf<() -> Unit>()
+    private val openedAt = System.currentTimeMillis()
+    var progress: (WebTransfer?) -> Unit = {}
+    var published: (Long) -> Unit = {}
+
+    fun update(id: String, name: String, received: Long, total: Long, created: Long, privateMode: Boolean,
+               phase: DownloadPhase?, resume: Boolean, links: DownloadLinks?, mediaId: Long,
+               finishedAt: Long, initial: Boolean) {
+        val mode = if (privateMode) BrowsingMode.PRIVATE else BrowsingMode.REGULAR
+        val old = entries.remove(id)
+        if (phase != null) {
+            val task = WebTransfer(id, name, received.coerceAtLeast(0), total.coerceAtLeast(0), created, mode,
+                phase, resume, if (phase == DownloadPhase.INTERRUPTED) DownloadIssue.INTERRUPTED else null)
+            entries[id] = Entry(task, links)
+        } else if (mediaId > 0 && !privateMode) {
+            val reference = TransferReference.Saved(mediaId, received.coerceAtLeast(0))
+            val first = completed.put(id, reference to links) == null
+            if (completed.size > 256) completed.remove(completed.keys.first())
+            if (!initial && first && (old != null || finishedAt >= openedAt)) published(mediaId)
+        }
+        if (old != null || phase != null) notifyObservers()
+    }
+
+    fun removed(id: String) {
+        completed.remove(id)
+        if (entries.remove(id) != null) notifyObservers()
+    }
+
+    fun close() {
+        entries.clear()
+        completed.clear()
+        observers.clear()
+        progress = {}
+        published = {}
+    }
+
+    private fun notifyObservers() {
+        progress(entries.values.map { it.task }.filter {
+            it.mode == BrowsingMode.REGULAR && it.phase == DownloadPhase.RUNNING
+        }.maxByOrNull { it.created })
+        observers.toList().forEach { it() }
+    }
+
+    override fun watch(mode: BrowsingMode, change: Consumer<List<WebTransfer>>): AutoCloseable {
+        val report = { change.accept(entries.values.map { it.task }.filter { it.mode == mode }.sortedByDescending { it.created }) }
+        observers.add(report)
+        report()
+        return AutoCloseable { observers.remove(report) }
+    }
+
+    override fun control(mode: BrowsingMode, id: String, command: DownloadCommand): Boolean {
+        val item = entries[id]?.task ?: return false
+        return item.mode == mode && item.permits(command) && source.transfer(id, command)
+    }
+
+    override fun resolve(mode: BrowsingMode, reference: TransferReference, complete: Consumer<DownloadLinks?>): AutoCloseable {
+        complete.accept(when (reference) {
+            is TransferReference.Live -> entries[reference.guid]?.takeIf { it.task.mode == mode }?.links
+            is TransferReference.Saved -> completed.values.firstOrNull {
+                mode == BrowsingMode.REGULAR && it.first.mediaId == reference.mediaId && it.first.bytes == reference.bytes
+            }?.second
+        })
+        return AutoCloseable {}
+    }
+}

@@ -1,0 +1,49 @@
+package silverpoetry.rainium.window
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class AddressAndBackdropTest {
+    @Test fun changingSuggestionHeightOrReversingTheKeyboardKeepsTheSameFieldAnchor() {
+        val top = 560
+        val field = 60
+        for (edge in listOf(980, 720, 620, 610, 520, 285, 520, 610, 620, 980)) {
+            val expected = minOf(top, edge - field)
+            for (panel in listOf(field, 185, 364)) {
+                val above = addressPanelY(top, true, field, panel, edge)
+                assertEquals(expected, above + panel - field)
+                assertEquals(expected, addressPanelY(top, false, field, panel, edge))
+                assertEquals(edge, addressPanelY(null, false, field, panel, edge) + panel)
+            }
+        }
+    }
+
+    @Test fun shortPanesCanClipResultsWhileTheFieldRemainsVisible() {
+        assertEquals(-180, addressPanelY(null, false, 60, 300, 120))
+        assertEquals(-180, addressPanelY(200, true, 60, 300, 120))
+        assertEquals(0, addressPanelY(0, false, 52, 300, 120))
+    }
+
+    @Test fun nativeCropExcludesTheReservedViewportOnceOnFractionalDensities() {
+        val dock = checkNotNull(pageBandCrop(1080, 2340, 2.75f, bottomInset = 40, siteInset = 205, full = false))
+        assertEquals(PageBandCrop(1671, 464, 393, 169, false), dock)
+        assertEquals(464, dock.bottomPixels)
+        val menu = checkNotNull(pageBandCrop(1080, 2340, 2.75f, bottomInset = 40, siteInset = 205, full = true))
+        assertEquals(PageBandCrop(0, 2135, 262, 518, true), menu)
+        assertEquals(0, menu.bottomPixels)
+    }
+
+    @Test fun onlyPopupsMayUseTheLargerCaptureBudget() {
+        for (full in listOf(true, false)) {
+            assertNull(pageBandCrop(1080, 200, 3f, 60, 200, full))
+            for (height in listOf(202, 350, 2400, 8192)) {
+                val crop = checkNotNull(pageBandCrop(8192, height, 2f, 120, 200, full))
+                assertTrue(crop.top >= 0)
+                assertEquals(height - 200, crop.top + crop.depth)
+                assertEquals(696, crop.columns)
+                assertTrue(crop.rows in 1..(if (full) 832 else 192))
+                if (!full) assertTrue(crop.bottomPixels in 1..428)
+            }
+        }
+    }
+}

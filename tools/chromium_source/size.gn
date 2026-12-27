@@ -1,0 +1,9 @@
+# Append once to the existing arm64 device arguments. Keep Android unwind
+# metadata, the extension runtime, codecs and all normal runtime checks.
+dcheck_always_on = false
+enable_expensive_dchecks = false
+enable_java_asserts = false
+optimize_for_size = true
+
+# A non-official Chromium build otherwise packages a sample page at chrome://credits.
+generate_about_credits = true

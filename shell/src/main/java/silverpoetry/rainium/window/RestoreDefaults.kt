@@ -1,0 +1,108 @@
+package silverpoetry.rainium.window
+
+import silverpoetry.rainium.design.PageFeedback
+import silverpoetry.rainium.design.scrollSemantics
+import androidx.compose.foundation.lazy.rememberLazyListState
+import silverpoetry.rainium.design.BrowserButton
+import silverpoetry.rainium.design.CheckboxSetting
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+import silverpoetry.rainium.browser.*
+import silverpoetry.rainium.design.BrowserDialog
+
+private val ResetGroup.description get() = when (this) {
+    ResetGroup.APPEARANCE -> "界面与标签页" to "恢复 Material、分屏布局和卡片视图，保留按钮顺序"
+    ResetGroup.WEB -> "网页显示与振动" to "恢复手机版网页、自动深色和振动偏好"
+    ResetGroup.VIDEO -> "播放器与媒体" to "恢复播放、手势、后台播放和媒体卡片选项"
+    ResetGroup.PHONE -> "手机工具栏与菜单" to "恢复按钮和布局，取消该布局中固定的扩展"
+    ResetGroup.TABLET -> "平板工具栏与菜单" to "恢复平板按钮和布局，不影响手机布局"
+    ResetGroup.HOME -> "主页组件" to "还原组件顺序、位置和显示状态，保留网站和文件夹"
+    ResetGroup.WALLPAPER -> "主页外观" to "移除浏览器内的自定壁纸副本，恢复时钟和样式。保留相册原图"
+    ResetGroup.SEARCH -> "搜索选项" to "恢复 Google 和默认顺序，关闭在线联想，保留自定义引擎"
+    ResetGroup.DOWNLOAD -> "下载位置" to "恢复 Download 目录，清除已记住的文件夹路径，保留下载文件"
+}
+
+@Composable
+internal fun RestoreDefaults(actions: BrowserActions, modifier: Modifier) {
+    val reset = actions.transfer as? SettingsReset ?: return
+    val scope = rememberCoroutineScope()
+    var selected by remember { mutableStateOf(emptySet<ResetGroup>()) }
+    var confirm by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val feedback = remember { PageFeedback() }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val colors = MaterialTheme.colorScheme
+    feedback.Host(modifier) { layer ->
+        Column(layer.fillMaxSize().padding(bottom = 10.dp)) {
+            val itemScroll = rememberLazyListState()
+            LazyColumn(state = itemScroll,
+                modifier = Modifier.scrollSemantics(itemScroll).weight(1f), contentPadding = PaddingValues(bottom = 18.dp)) {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("选择要恢复的设置", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        val all = selected.size == ResetGroup.entries.size
+                        TextButton({ selected = if (all) emptySet() else ResetGroup.entries.toSet() }, enabled = !busy) {
+                            Text(if (all) "取消全选" else "全选")
+                        }
+                    }
+                    Text("书签、历史、登录状态、扩展和下载文件都会保留。网站权限和应用跳转需单独管理。",
+                        Modifier.padding(start = 8.dp, end = 8.dp, bottom = 16.dp), color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                item {
+                    SettingsGroup("本机设置") {
+                        for (group in ResetGroup.entries) {
+                            val (title, detail) = group.description
+                            CheckboxSetting(title, detail, group in selected, enabled = !busy) {
+                                selected = if (it) selected + group else selected - group
+                                failure = null
+                            }
+                        }
+                    }
+                }
+            }
+            failure?.let { Text(it, Modifier.padding(8.dp), color = colors.onSurfaceVariant) }
+            BrowserButton({ confirm = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy && selected.isNotEmpty()) {
+                Text(if (busy) "正在恢复" else if (selected.isEmpty()) "恢复所选设置" else "恢复所选设置（" + selected.size + "）")
+            }
+        }
+    }
+    if (confirm) BrowserDialog(onDismissRequest = { confirm = false },
+        title = { Text("恢复选中的设置？") },
+        text = { Text(selected.joinToString("、") { it.description.first } + "将恢复默认值。" +
+            if (ResetGroup.WALLPAPER in selected) "当前壁纸副本会被移除。" else "") },
+        dismissButton = { Action({ confirm = false }) { Text("取消") } },
+        confirmButton = { Action({
+            confirm = false
+            val requested = selected
+            busy = true
+            scope.launch {
+                // A confirmed change must be published even if the user goes back during IO.
+                withContext(NonCancellable) {
+                    val failed = withContext(Dispatchers.IO) {
+                        requested.filterTo(linkedSetOf()) { group ->
+                            try {
+                                reset.reset(group)
+                                false
+                            } catch (_: java.io.IOException) { true }
+                              catch (_: IllegalStateException) { true }
+                              catch (_: SecurityException) { true }
+                        }
+                    }
+                    val touched = requested.mapNotNullTo(linkedSetOf()) { it.updates }
+                    if (touched.isNotEmpty()) actions.refreshSettings(touched)
+                    selected = failed
+                    if (failed.isEmpty()) feedback.show("已恢复所选设置")
+                    failure = if (failed.isEmpty()) null else
+                        "以下设置未能确认，请检查后再试。" + failed.joinToString("、") { it.description.first }
+                    busy = false
+                }
+            }
+        }, destructive = true) { Text("确认恢复") } })
+}

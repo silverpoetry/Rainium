@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Rainium</string>
+    <string name="foundation_detail">This preview lets you manage search engines without loading web pages. Your settings apply only to this preview.</string>
+    <string name="search_settings">Search settings</string>
+</resources>

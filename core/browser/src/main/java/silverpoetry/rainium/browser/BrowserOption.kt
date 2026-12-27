@@ -1,0 +1,48 @@
+package silverpoetry.rainium.browser
+
+/** Complete, portable browser defaults. No identity, sessions, search text or per-site consent. */
+enum class BrowserOption(val key: String, val initial: Boolean = true) {
+    MIUIX("appearance_miuix", false),
+    DOCK_BLUR("dock_blur"),
+    COMPACT_TOP("top_bar_in_compact_windows", false),
+    WIDE_BOTTOM("bottom_bar_in_wide_windows", false),
+    TAB_LIST("tab_overview_list", false),
+    DESKTOP("new_tab_desktop", false),
+    // Preserve the serialized key for existing profile backups. Chromium
+    // provides no matching per-window control in this build.
+    WEB_VIBRATION("web_vibration", false),
+    AUTO_DARK("auto_dark_web"),
+    VIDEO_ASSIST("video_assist"),
+    VIDEO_EXPAND("video_tools_expanded"),
+    AUTO_PLAYER("video_player_automatic", false),
+    AUTO_PIP("video_pip_automatic", false),
+    BACKGROUND("background_audio"),
+    DETAILS("media_details"),
+    ARTWORK("media_artwork"),
+    SCREEN_ON("keep_screen_on"),
+    AUTO_WIDE("landscape_video", false),
+    VOLUME("swipe_volume"),
+    BRIGHTNESS("swipe_brightness"),
+    SCRUB("swipe_seek"),
+    BOOST("hold_speed");
+
+    /** Adding an option requires choosing what the user can reset it with. */
+    val resetGroup: ResetGroup get() = when (this) {
+        MIUIX, DOCK_BLUR, COMPACT_TOP, WIDE_BOTTOM, TAB_LIST -> ResetGroup.APPEARANCE
+        DESKTOP, WEB_VIBRATION, AUTO_DARK -> ResetGroup.WEB
+        VIDEO_ASSIST, VIDEO_EXPAND, AUTO_PLAYER, AUTO_PIP, BACKGROUND, DETAILS, ARTWORK,
+        SCREEN_ON, AUTO_WIDE, VOLUME, BRIGHTNESS, SCRUB, BOOST -> ResetGroup.VIDEO
+    }
+
+    companion object {
+        /** One immutable read for the window, backup and rollback. A missing option gets
+         * its default. An incompatible stored value must never enable a capability. */
+        fun snapshot(values: Map<String, *>, includeDefaults: Boolean = true): Map<BrowserOption, Boolean> =
+            buildMap {
+                for (option in BrowserOption.entries) {
+                    if (option.key in values) put(option, values[option.key] as? Boolean ?: false)
+                    else if (includeDefaults) put(option, option.initial)
+                }
+            }
+    }
+}

@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta id="viewport" name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+    const prefs = new URLSearchParams(location.search);
+    if (prefs.get('fit') === 'cover') document.getElementById('viewport').content += ', viewport-fit=cover';
+  </script>
+  <title>Rainium · 视口与工具栏对照</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --top: #a63e36;
+      --bottom: #145a53;
+      --safe-t: env(safe-area-inset-top, 0px);
+      --safe-b: env(safe-area-inset-bottom, 0px);
+      font: 16px/1.6 system-ui, sans-serif;
+      color: #242d36;
+      background: #f5f4ef;
+    }
+    * { box-sizing: border-box }
+    body, h1, h2, p { margin: 0 }
+    main { max-width: 46rem; margin: auto; padding: 1.4rem max(1.15rem, env(safe-area-inset-left)) 0 }
+    header, footer {
+      color: white; z-index: 1; left: 0; right: 0;
+      display: flex; align-items: center; justify-content: space-between;
+      padding-inline: max(1rem,env(safe-area-inset-left)) max(1rem,env(safe-area-inset-right));
+      font-weight: 600;
+    }
+    header { background: var(--top); top: 0; padding-top: var(--safe-t); height: calc(60px + var(--safe-t)) }
+    footer { background: var(--bottom); bottom: 0; padding-bottom: var(--safe-b); height: calc(60px + var(--safe-b)) }
+    .fixed header, .with-footer footer { position: fixed }
+    .fixed main { padding-top: calc(60px + var(--safe-t) + 1.4rem) }
+    .gradient header {
+      position: sticky;
+      background: linear-gradient(90deg, #25354b, #25455b);
+    }
+    .gradient header.pinned::before {
+      content: ""; position: absolute; inset: 0; z-index: -1;
+      background: #245c51;
+    }
+    .sticky header { position: sticky }
+    .sticky::before {
+      content: "继续上滑，让红条吸顶"; display: grid; place-items: center; height: 24vh;
+      background: #dfdcd2; color: #38414a;
+    }
+    body:not(.with-footer) footer { display: none }
+    .with-footer { padding-bottom: calc(60px + var(--safe-b)) }
+    :root.floating:not(.nested)::after { content: ""; display: block; height: 1px }
+    .floating .with-footer { padding-bottom: 0 }
+    .floating footer { left: auto; right: 16px; bottom: 14px; width: 144px; height: 48px; border-radius: 24px; justify-content: center }
+    .floating footer span { display: none }
+    .large footer { height: 240px }
+    button, select, input {
+      color: inherit; background: white; font: inherit; border: 1px solid #aeb5b6;
+      min-height: 44px; padding: 6px 12px; border-radius: 12px; min-width: 0;
+    }
+    header button, footer button { background: transparent; padding-inline: 8px; border-color: transparent }
+    h1 { font-size: clamp(24px, 5vw, 36px); letter-spacing: -.03em }
+    h2 { font-size: 19px }
+    p { margin: .5em 0; color: #505961 }
+    form { margin-block: 1.2rem; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit,minmax(min(100%,9.25rem),1fr)) }
+    label { display: grid; font-size: .9rem; gap: 4px }
+    form button { align-self: end; background: #203c48; color: white; border: none }
+    details { margin: 1.4rem 0 }
+    summary { cursor: pointer; min-height: 44px }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px }
+    .strip { padding: 1.5rem; min-height: 75vh; font-size: 20px; font-weight: 600; background: #efb15c }
+    .sea { background: #70bdb5 }
+    .sky { background: #96b5e3 }
+    article { padding-block: 2rem; display: grid; gap: 1rem }
+    #last { background: #203c48; color: white; min-height: 52px; border: none }
+    #report { min-height: 1.6em; color: #145a53; font-weight: 600 }
+    .metric { position: absolute; top: 0; width: 0; visibility: hidden; pointer-events: none }
+    /* A viewport-sized app wrapper with visible overflow. Only its inner
+       document grows. Both root and body pseudo-elements end too early. */
+    :root.nested, .nested body, .nested #app { height: 100% }
+    .nested body { margin-top: 83px }
+    .nested main, .nested article { padding: 0 }
+    .nested main > :not(.strip):not(article), .nested article > :not(#last) { display: none }
+    .nested .strip { min-height: 352px }
+    .nested #last { height: 52px }
+  </style>
+</head>
+<body>
+  <script>
+    const mode = ['fixed', 'sticky', 'gradient'].includes(prefs.get('top')) ? prefs.get('top') : 'flow';
+    document.body.classList.add(mode);
+    const footer = prefs.get('bottom');
+    const nested = footer === 'nested';
+    const floating = footer === 'floating' || nested;
+    if (floating || footer === 'fixed' || footer === 'large') document.body.classList.add('with-footer');
+    if (floating) document.documentElement.classList.add('floating');
+    if (nested || footer === 'large') document.documentElement.classList.add(footer);
+  </script>
+  <header><span id="heading">普通页头</span><button type="button" id="topTap">顶部命中 · 0</button></header>
+  <main>
+    <h1>视口与工具栏对照</h1>
+    <p>用同一条红色页头对比滚走、固定和吸顶。观察滚动时上下边缘是否露白，停在半途、折返，再点到最后一行。</p>
+    <form method="get">
+      <label>页头<select name="top">
+        <option value="flow">随内容滚动</option><option value="fixed">固定在顶部</option><option value="sticky">滚动后吸顶</option>
+        <option value="gradient">渐变和吸顶遮罩</option>
+      </select></label>
+      <label>页脚<select name="bottom">
+        <option value="none">无</option><option value="fixed">固定在底部</option>
+      </select></label>
+      <label>viewport-fit<select name="fit"><option>auto</option><option>cover</option></select></label>
+      <button type="submit">应用并重载</button>
+    </form>
+    <button type="button" id="dynamic">切换固定页脚</button>
+    <details id="readout"><summary>查看本次记录</summary>
+      <p>尺寸以 CSS 像素计。仅保留最近 40 次变化，关闭或刷新页面即清空。测量会读取布局，请另做帧率测试。</p>
+      <pre id="log"></pre>
+    </details>
+    <section class="strip">01　让这段橙色经过顶栏</section>
+    <section class="strip sea">02　慢拖，停住，再反向滑动</section>
+    <section class="strip sky">03　双指缩放，再恢复原比例</section>
+    <article>
+      <h2>页面末尾</h2>
+      <label>唤起键盘并检查光标<input autocomplete="off" placeholder="输入测试文字"></label>
+      <output id="report" aria-live="polite"></output>
+      <button type="button" id="last">点击文末按钮</button>
+    </article>
+  </main>
+  <footer><span>固定操作区</span><button type="button" id="bottomTap">底部命中 · 0</button></footer>
+  <div class="metric" id="small" style="height:100svh"></div>
+  <div class="metric" id="large" style="height:100lvh"></div>
+  <div class="metric" id="dynamicHeight" style="height:100dvh"></div>
+  <div class="metric" id="safe" style="padding-top:var(--safe-t);padding-bottom:var(--safe-b)"></div>
+  <script>
+    const el = id => document.getElementById(id);
+    const topBar = document.querySelector('header'), bottomBar = document.querySelector('footer');
+    if (nested) {
+      const app = document.createElement('div'), feed = document.createElement('div');
+      app.id = 'app';
+      app.append(feed);
+      document.body.prepend(app);
+      feed.append(topBar, document.querySelector('main'), bottomBar, ...document.querySelectorAll('.metric'));
+    }
+    const footerParent = bottomBar.parentElement;
+    const form = document.forms[0].elements;
+    form.top.value = mode;
+    form.bottom.value = document.body.classList.contains('with-footer') ? 'fixed' : 'none';
+    form.fit.value = prefs.get('fit') === 'cover' ? 'cover' : 'auto';
+    el('heading').textContent = {flow:'普通页头', fixed:'固定页头', sticky:'吸顶页头', gradient:'渐变页头'}[mode];
+    if (mode === 'gradient') {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;top:0;width:1px;height:1px;pointer-events:none';
+      document.body.append(probe);
+      new IntersectionObserver(([entry]) => {
+        topBar.classList.toggle('pinned', !entry.isIntersecting);
+      }).observe(probe);
+    }
+    const records = [];
+    function measure(reason) {
+      const vv = window.visualViewport, safe = getComputedStyle(el('safe'));
+      const rect = element => {
+        const r = element.getBoundingClientRect();
+        return r.height ? [Math.round(r.top), Math.round(r.bottom)] : null;
+      };
+      const entry = {
+        event: reason, y: Math.round(scrollY), inner: innerHeight, layout: document.documentElement.clientHeight,
+        visual: vv && { offset: vv.offsetTop, height: vv.height, scale: vv.scale },
+        svh: el('small').offsetHeight, lvh: el('large').offsetHeight, dvh: el('dynamicHeight').offsetHeight,
+        safe: [safe.paddingTop, safe.paddingBottom], top: rect(topBar), bottom: rect(bottomBar), last: rect(el('last'))
+      };
+      if (records.length === 40) records.shift();
+      records.push(entry);
+    }
+    const log = el('log');
+    el('readout').ontoggle = event => {
+      if (event.target.open) {
+        measure('查看');
+        log.textContent = records.map(e => JSON.stringify(e)).join('\n');
+      } else log.textContent = '';
+    };
+    el('dynamic').onclick = () => {
+      const show = document.body.classList.toggle('with-footer');
+      if (nested) {
+        if (show) footerParent.append(bottomBar);
+        else bottomBar.remove();
+      }
+      form.bottom.value = show ? 'fixed' : 'none';
+      measure('脚栏切换');
+    };
+    if (floating) {
+      el('bottomTap').textContent = '登录';
+      el('topTap').addEventListener('click', () => {
+        el('dynamic').click();
+        setTimeout(() => measure('脚栏稳定'), 650);
+      });
+    }
+    for (const [id,label] of [['topTap','顶部'],['bottomTap','底部'],['last','文末']]) {
+      let count = 0;
+      el(id).onclick = () => {
+        const result = label + '命中 · ' + (++count);
+        el(id).textContent = result;
+        el('report').textContent = result;
+        measure(label);
+      };
+    }
+    // Explicit, local functional test only. Keep raw input out of scroll benchmarks.
+    if (prefs.get('raw') === '1' && isSecureContext) {
+      document.documentElement.style.touchAction = 'none';
+      let raw = 0, moves = 0, samples = 0, mismatched = false;
+      function observe(event) {
+        if (event.pointerType !== 'touch') return;
+        if (event.type === 'pointerrawupdate') ++raw;
+        else ++moves;
+        for (const sample of event.getCoalescedEvents()) {
+          ++samples;
+          if (sample.type !== event.type || sample.pointerId !== event.pointerId ||
+              sample.pointerType !== event.pointerType) mismatched = true;
+        }
+      }
+      window.addEventListener('pointerrawupdate', observe, {passive: true});
+      window.addEventListener('pointermove', observe, {passive: true});
+      window.addEventListener('pointerup', () => {
+        measure(raw && moves && samples && !mismatched ? 'raw-ok' : 'raw-failed');
+      }, {passive: true});
+    }
+    // Read geometry at rest. No scroll-frame polling, storage, requests or input values.
+    let timer;
+    function settled(event) {
+      clearTimeout(timer);
+      timer = setTimeout(() => measure(event.type), 180);
+    }
+    for (const target of [window,window.visualViewport]) {
+      if (!target) continue;
+      for (const type of ['scroll','resize']) target.addEventListener(type, settled, {passive:true});
+    }
+    window.addEventListener('pageshow', () => measure('显示'));
+  </script>
+</body>
+</html>

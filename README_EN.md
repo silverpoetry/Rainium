@@ -1,0 +1,41 @@
+# Rainium
+
+![Rainium Android Browser](docs/assets/cover.png)
+
+[简体中文](README.md) · [Releases](https://github.com/silverpoetry/Rainium/releases) · [Build guide (中文)](docs/build.md) · [Security](SECURITY.md)
+
+Rainium is an Android browser for phones and tablets. It pairs Chromium extensions and a video player with floating controls designed for one-handed browsing. The home page shows a clock, search and your shortcuts, without a news feed. The interface is primarily in Simplified Chinese.
+
+**[Download the ARM64 preview](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.1/Rainium-v0.1.0-preview.1-arm64-v8a.apk)** · [Release notes and checksums](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.1)
+
+## On a phone
+
+| Home | Page actions | Private tab |
+| :---: | :---: | :---: |
+| ![Phone home](docs/assets/phone-home.png) | ![Customizable menu](docs/assets/phone-menu.png) | ![Private home](docs/assets/phone-private.png) |
+
+Swipe across the floating address bar to switch tabs. Choose which actions appear in the menu, and collapse the toolbar while reading.
+
+## On a tablet
+
+![Tablet layout with tabs and address bar at the top](docs/assets/tablet-home.png)
+
+Use a top tab strip on wide windows and a compact layout in split screen. The layout choices are stored separately.
+
+| Manifest V3 extension | Video player |
+| :---: | :---: |
+| ![Text size extension](docs/assets/tablet-paper-large.png) | ![Video controls](docs/assets/tablet-player.png) |
+
+Load an unpacked extension from the extension manager in a regular tab. The [Paper example](examples/paper) adjusts text size and line spacing. Extension compatibility varies. For supported web videos, use the floating controls to switch to the player. Protected media and some live streams may require the website's own player.
+
+Screenshots show the actual app in phone and tablet layouts. The article and silent video run on a local demo site.
+
+## Install and build
+
+The preview requires **Android 10+ on ARM64**. It ships with Chromium. The public package is `silverpoetry.rainium.browser`. Development builds have separate profiles. Keep your previous installation until you have verified your data. [Verify the signing certificate](docs/release-signing.md) before installing updates.
+
+Gradle builds the UI preview and unit tests. Building the browser requires a pinned Chromium checkout on Linux and GN. Follow the [build guide](docs/build.md) and run `python3 -B tools/chromium_source/build_browser.py --variant public -j 8` from the Rainium checkout after setup.
+
+## License
+
+Rainium's original work is source-available under [MITNC-1.0 (No Claude)](LICENSE), which excludes specific parties. Chromium and other dependencies retain their respective licenses. See [third-party notices](THIRD_PARTY_NOTICES.md).

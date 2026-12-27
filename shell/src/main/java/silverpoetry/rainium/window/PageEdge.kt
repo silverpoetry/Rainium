@@ -1,0 +1,77 @@
+package silverpoetry.rainium.window
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.SendChannel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import silverpoetry.rainium.browser.ViewportEdges
+import silverpoetry.rainium.browser.WindowState
+import silverpoetry.rainium.platform.BrowserViewport
+import kotlin.coroutines.resume
+
+internal data class PageEdge(val top: Color?, val bottom: Color?, val fixedBottom: Boolean = false) {
+    val darkIcons get() = top?.let { it.luminance() >= .179f }
+}
+
+/** A tab can publish a provisional address while its previous page is still
+ * on screen. Bridge that interval with a color only, never pixels or layout. */
+@Composable
+internal fun pageEdge(browser: BrowserViewport, state: WindowState, allowed: Boolean,
+    observing: Boolean, viewport: androidx.compose.ui.unit.IntSize,
+    backdropUpdates: SendChannel<Unit>): PageEdge? {
+    if (!allowed || state.home || state.failure != null || state.networkFailure?.replacePage == true ||
+        state.extensionManager) return null
+
+    var previous by remember(browser, state.selected) { mutableStateOf<Color?>(null) }
+    var colors by remember(browser, state.selected, state.documentEpoch) {
+        mutableStateOf(PageEdge(null, null))
+    }
+    var exhausted by remember(browser, state.selected, state.documentEpoch) { mutableStateOf(false) }
+    val ready = observing && !state.awaitingFirstFrame && !state.showProgress && state.address.isNotEmpty()
+    LaunchedEffect(browser, backdropUpdates, viewport, state.selected, state.documentEpoch,
+        state.address, state.appearanceRevision, state.loading, ready) {
+        if (!ready) return@LaunchedEffect
+        val frames = Channel<Unit>(Channel.CONFLATED)
+        val observer = browser.observeEdgeFrames { frames.trySend(Unit) }
+        try {
+            // The layout probe never forces a lifecycle update. Only a qualified
+            // cover may need a bounded pair of rows, never a full screen copy.
+            suspend fun refresh() {
+                repeat(4) { attempt ->
+                    if (attempt > 0) delay(24L shl (attempt - 1))
+                    val result = withTimeoutOrNull(450) {
+                        suspendCancellableCoroutine<ViewportEdges?> { reply ->
+                            browser.readViewportEdges { value ->
+                                if (reply.isActive) reply.resume(value)
+                            }
+                        }
+                    } ?: return@repeat
+                    colors = PageEdge(Color(result.top), Color(result.bottom), result.fixedBottom)
+                    previous = colors.top
+                    return
+                }
+                // A non-HTML document may never supply page edges. Release
+                // the transient backdrop after the bounded paint retries.
+                if (!state.loading) exhausted = true
+            }
+            refresh()
+            for (event in frames) {
+                // A gesture end and a paint often describe the same frame.
+                delay(48)
+                frames.tryReceive()
+                backdropUpdates.trySend(Unit)
+                refresh()
+            }
+        } finally {
+            observer?.close()
+            frames.close()
+        }
+    }
+    val top = colors.top ?: state.firstFrameTopArgb?.let { Color(it) } ?: previous
+    if (top == null && (exhausted || state.address.isEmpty() && !state.loading && !state.awaitingFirstFrame)) return null
+    return colors.copy(top = top)
+}

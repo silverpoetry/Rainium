@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service android:name="silverpoetry.rainium.documents.DocumentService"
+            android:exported="false" android:isolatedProcess="true" android:process=":document"/>
+    </application>
+</manifest>

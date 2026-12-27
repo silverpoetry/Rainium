@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Rainium</string>
+    <string name="foundation_detail">此界面预览版不含网页内核。你可以管理搜索引擎，改动仅保存在预览版中。</string>
+    <string name="search_settings">搜索设置</string>
+</resources>

@@ -1,0 +1,175 @@
+package silverpoetry.rainium.local
+
+import org.json.JSONArray
+import org.json.JSONObject
+import silverpoetry.rainium.browser.*
+
+/** The live files and imported layouts must pass exactly the same schema and migration rules. */
+internal object LayoutCodec {
+    fun home(json: JSONObject): HomeLayout {
+        val version = json.getInt("version")
+        require(version in 1..5)
+        val positions = if (version < 3) emptyMap() else {
+            val byDevice = json.getJSONObject("anchors")
+            byDevice.keys().asSequence().associate { device ->
+                val points = byDevice.getJSONObject(device)
+                ToolbarKind.valueOf(device) to points.keys().asSequence().associate {
+                    HomeBlock.valueOf(it) to points.getInt(it)
+                }
+            }
+        }
+        val style = if (version == 1) HomeStyle() else with(json.getJSONObject("style")) {
+            HomeStyle(getString("picture").ifEmpty { null }, getString("credit"),
+                getInt("x"), getInt("y"), getInt("shade"), ClockFace.valueOf(getString("face")),
+                getInt("clockSize"), getInt("spacing"))
+        }
+        fun blocks(key: String): List<HomeBlock> {
+            val array = json.getJSONArray(key)
+            require(array.length() <= HomeBlock.entries.size)
+            return List(array.length()) { HomeBlock.valueOf(array.getString(it)) }
+        }
+        val sites = json.getJSONArray("sites")
+        require(sites.length() <= HomeLayout.MAX_SITES)
+        return HomeLayout(blocks("order"), blocks("hidden").toSet(), List(sites.length()) {
+            val site = sites.getJSONObject(it)
+            val icon = if (version < 5) ShortcutIcon.Automatic else when (site.getString("icon")) {
+                "auto" -> ShortcutIcon.Automatic
+                "text" -> ShortcutIcon.Letter(ShortcutTone.valueOf(site.getString("tone")))
+                "picture" -> ShortcutIcon.Picture(site.getString("image"))
+                else -> throw IllegalArgumentException("Unrecognized shortcut icon")
+            }
+            HomeSite(site.getString("name"), site.getString("url"), if (version >= 4) site.getString("folder") else "", icon)
+        }, style, positions)
+    }
+
+    fun home(layout: HomeLayout): JSONObject {
+        val style = layout.style
+        val anchors = JSONObject()
+        layout.anchors.forEach { (kind, points) ->
+            val entries = JSONObject()
+            points.forEach { (block, y) -> entries.put(block.name, y) }
+            anchors.put(kind.name, entries)
+        }
+        val version = if (layout.sites.all { it.icon == ShortcutIcon.Automatic }) 4 else 5
+        val sites = layout.sites.map { site ->
+            JSONObject().put("name", site.name).put("url", site.url).put("folder", site.folder).apply {
+                if (version >= 5) when (val icon = site.icon) {
+                    ShortcutIcon.Automatic -> put("icon", "auto")
+                    is ShortcutIcon.Letter -> put("icon", "text").put("tone", icon.tone.name)
+                    is ShortcutIcon.Picture -> put("icon", "picture").put("image", icon.key)
+                }
+            }
+        }
+        return JSONObject().put("version", version).put("anchors", anchors)
+            .put("style", JSONObject().put("picture", style.picture.orEmpty()).put("credit", style.credit)
+                .put("x", style.horizontal).put("y", style.vertical).put("shade", style.shade)
+                .put("face", style.face.name).put("clockSize", style.clockSize).put("spacing", style.spacing))
+            .put("order", JSONArray(layout.order.map { it.name }))
+            .put("hidden", JSONArray(layout.hidden.map { it.name }))
+            .put("sites", JSONArray(sites))
+    }
+
+    fun toolbar(json: JSONObject, kind: ToolbarKind): Toolbar {
+        require(json.getInt("version") == 1)
+        val entries = json.getJSONArray("buttons")
+        require(entries.length() <= kind.limit)
+        val holds = mutableMapOf<BrowserCommand, BrowserCommand>()
+        val pageButtons = mutableSetOf<BrowserCommand>()
+        val buttons = List(entries.length()) {
+            val row = entries.getJSONObject(it)
+            val button = requireNotNull(BrowserCommand.fromKey(row.getString("tap")))
+            if (kind == ToolbarKind.TABLET && row.optBoolean("page", false)) pageButtons.add(button)
+            if (row.has("hold")) holds[button] = requireNotNull(BrowserCommand.fromKey(row.getString("hold")))
+            button
+        }
+        val pins = if (json.has("menu")) {
+            val array = json.getJSONArray("menu")
+            require(array.length() <= MenuPins.LIMIT)
+            val tools = List(array.length()) { requireNotNull(BrowserCommand.fromKey(array.getString(it))) }
+            if (json.has("menuPositions")) MenuPins(tools) else MenuPins.migrate(tools)
+        } else MenuPins()
+        val extensions = json.optJSONArray("extensions")?.let { values ->
+            require(values.length() <= kind.extensionLimit)
+            List(values.length()) { values.getString(it) }
+        }.orEmpty()
+        val gaps = json.optJSONArray("gaps")?.let { a -> List(a.length()) { a.getInt(it) }.toSet() }.orEmpty()
+        val shortcuts = json.optJSONArray("menuExtensions")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
+        val positions = json.optJSONArray("menuPositions")?.let { a ->
+            require(a.length() <= 12)
+            List(a.length()) { a.getInt(it) }
+        }.orEmpty()
+        val overflow = json.optJSONArray("overflow")?.let { a ->
+            require(a.length() <= kind.limit)
+            List(a.length()) { a.getInt(it) }.toSet()
+        }.orEmpty()
+        val base = Toolbar(kind, buttons, holds, json.optBoolean("autoHide", kind == ToolbarKind.PHONE),
+            pins, extensions, gaps, shortcuts, positions, overflow,
+            dock = if (kind == ToolbarKind.PHONE && json.has("dock")) dock(json.getJSONObject("dock")) else DockLayout(),
+            pageButtons = pageButtons).compactTablet()
+        return if (!json.has("order27")) {
+            val order = if (pins.items == MenuPins.legacy) MenuPins()
+                else MenuPins((pins.items + MenuPins.defaults).distinct())
+            val previous = Toolbar.defaults(kind)
+            if (base.buttons == previous.buttons && base.holds == previous.holds) {
+                val initial = Toolbar.initial(kind)
+                base.copy(buttons = initial.buttons, holds = initial.holds, pins = order, overflow = emptySet(), pageButtons = emptySet())
+            } else base.copy(pins = order)
+        } else base
+    }
+
+    private fun dock(json: JSONObject): DockLayout {
+        val holds = mutableMapOf<BrowserCommand, BrowserCommand>()
+        fun group(key: String, zone: DockZone): List<DockSlot> {
+            val rows = json.getJSONArray(key)
+            require(rows.length() <= DockLayout.LIMIT + 1)
+            return List(rows.length()) { index ->
+                val row = rows.getJSONObject(index)
+                val pin = row.optBoolean("pin", false)
+                val gap = row.optBoolean("gap", false)
+                require(listOf(pin, gap, row.has("tap")).count { it } == 1)
+                val tap = if (pin || gap) null else requireNotNull(BrowserCommand.fromKey(row.getString("tap")))
+                if (row.has("hold")) holds[requireNotNull(tap)] = requireNotNull(BrowserCommand.fromKey(row.getString("hold")))
+                DockSlot(zone, tap, pin)
+            }
+        }
+        val slots = group("navigation", DockZone.NAVIGATION) + group("page", DockZone.PAGE) +
+            group("tools", DockZone.TOOLS)
+        val preferred = if (json.has("preferred")) requireNotNull(BrowserCommand.fromKey(json.getString("preferred"))) else null
+        val overflow = json.optJSONArray("overflow")?.let { a ->
+            require(a.length() <= DockLayout.LIMIT + 1)
+            List(a.length()) { a.getInt(it) }.toSet()
+        }.orEmpty()
+        return DockLayout(slots, holds, preferred, overflow)
+    }
+
+    private fun dock(layout: DockLayout): JSONObject {
+        fun rows(zone: DockZone) = JSONArray(layout.slots.filter { it.zone == zone }.map { slot ->
+            val button = slot.command
+            when {
+                slot.extension -> JSONObject().put("pin", true)
+                button == null -> JSONObject().put("gap", true)
+                else -> JSONObject().put("tap", button.key).put("hold", layout.holds[button]?.key)
+            }
+        })
+        return JSONObject().put("navigation", rows(DockZone.NAVIGATION)).put("page", rows(DockZone.PAGE))
+            .put("tools", rows(DockZone.TOOLS)).put("preferred", layout.preferred?.key)
+            .put("overflow", JSONArray(layout.overflow.sorted()))
+    }
+
+    fun toolbar(saved: Toolbar): JSONObject {
+        val toolbar = saved.compactTablet()
+        val rows = toolbar.buttons.map { button ->
+            JSONObject().put("tap", button.key).put("hold", toolbar.holds[button]?.key)
+                .apply { if (button in toolbar.pageButtons) put("page", true) }
+        }
+        return JSONObject().put("version", 1).put("buttons", JSONArray(rows))
+            .put("order27", true).put("gaps", JSONArray(toolbar.gaps))
+            .apply { if (toolbar.kind == ToolbarKind.PHONE) put("dock", dock(toolbar.dock)) }
+            .put("menuExtensions", JSONArray(toolbar.menuExtensions))
+            .put("menuPositions", JSONArray(toolbar.menuPositions))
+            .put("overflow", JSONArray(toolbar.overflow.sorted()))
+            .put("extensions", JSONArray(toolbar.extensions))
+            .put("menu", JSONArray(toolbar.pins.items.map { it.key }))
+            .put("autoHide", toolbar.autoHide)
+    }
+}

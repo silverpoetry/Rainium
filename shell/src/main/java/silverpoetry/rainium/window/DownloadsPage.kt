@@ -1,0 +1,592 @@
+package silverpoetry.rainium.window
+
+import silverpoetry.rainium.design.PageFeedback
+import silverpoetry.rainium.address.WebAddress
+import silverpoetry.rainium.design.browserVerticalScroll
+import silverpoetry.rainium.design.scrollSemantics
+import androidx.compose.foundation.lazy.rememberLazyListState
+import silverpoetry.rainium.design.ActionStyle
+import silverpoetry.rainium.design.BrowserButton
+import silverpoetry.rainium.design.BrowserProgress
+import silverpoetry.rainium.design.DialogChoice
+import silverpoetry.rainium.design.DialogLink
+import silverpoetry.rainium.design.LocalMiuix
+import silverpoetry.rainium.design.PreferenceScaffold
+import silverpoetry.rainium.design.BrowserField
+import silverpoetry.rainium.design.BrowserSearchField
+import silverpoetry.rainium.design.preferenceGutter
+
+import silverpoetry.rainium.design.BrowserDialog
+import silverpoetry.rainium.design.DialogGroup
+import silverpoetry.rainium.design.MiuixLink
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.text.style.TextOverflow
+import silverpoetry.rainium.design.CommandMenuButton
+import silverpoetry.rainium.design.CommandItem
+import silverpoetry.rainium.design.CommandDivider
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import silverpoetry.rainium.browser.BrowserWindow
+import silverpoetry.rainium.browser.DownloadSource
+import silverpoetry.rainium.browser.TabInfo
+import silverpoetry.rainium.browser.BrowsingMode
+import silverpoetry.rainium.browser.DownloadCommand
+import silverpoetry.rainium.browser.NavigationPolicy
+import silverpoetry.rainium.browser.WebTransfers
+import silverpoetry.rainium.downloads.*
+import silverpoetry.rainium.documents.DocumentSource
+import silverpoetry.rainium.platform.LocalNetworkHost
+import silverpoetry.rainium.platform.ExtensionFileHost
+import silverpoetry.rainium.platform.ExtensionStore
+import silverpoetry.rainium.platform.SavedExtension
+import silverpoetry.rainium.platform.withPackages
+import silverpoetry.rainium.browser.TransferReference
+
+internal enum class FileAction { DETAILS, COPY_LINK, SHARE_LINK, EDIT_LINK, LINK, UNLINK, INSTALL, OPEN, OPEN_WITH, SHARE, EXPORT, HIDE, DELETE, CANCEL, PAUSE, RESUME, RETRY }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: BrowsingMode, address: String?,
+    proposed: String?, consumed: () -> Unit, dismiss: () -> Unit, rendering: RenderLifecycle) {
+    val context = LocalContext.current
+    val manager = remember(context) { AndroidDownloads(context) }
+    val store = if (mode == BrowsingMode.REGULAR) context.applicationContext as? ExtensionStore else null
+    val scope = rememberCoroutineScope()
+    val directories = remember(context) { silverpoetry.rainium.platform.DownloadFolders(context) }
+    var location by remember { mutableStateOf(silverpoetry.rainium.browser.DownloadFolder.ROOT) }
+    var locationsVisible by remember { mutableStateOf(false) }
+    var toolsVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(directories) {
+        location = withContext(Dispatchers.IO) { silverpoetry.rainium.platform.DownloadFolders.current(context) }
+    }
+    var jobs by remember { mutableStateOf<List<Transfer>?>(null) }
+    var native by remember(browser, mode) { mutableStateOf(emptyList<Transfer>()) }
+    var controller by remember(browser) { mutableStateOf<WebTransfers?>(null) }
+    var revision by remember { mutableIntStateOf(0) }
+    var writing by remember { mutableStateOf(false) }
+    var url by remember(owner) { mutableStateOf<String?>(null) }
+    LaunchedEffect(proposed, mode) {
+        if (proposed != null) {
+            if (mode == BrowsingMode.REGULAR) url = proposed
+            consumed()
+        }
+    }
+    var retry by remember(owner) { mutableStateOf<Transfer?>(null) }
+    var manual by remember(browser, owner) { mutableStateOf<DownloadSource?>(null) }
+    DisposableEffect(browser, owner) { onDispose { manual?.close() } }
+    val feedback = remember { PageFeedback() }
+    var options by remember(owner, mode) { mutableStateOf<Pair<Transfer, FileAction>?>(null) }
+    var confirmation by remember { mutableStateOf<Pair<Transfer, FileAction>?>(null) }
+    var exportItem by remember { mutableStateOf<Transfer?>(null) }
+    var preview by remember(mode) { mutableStateOf<DocumentSource?>(null) }
+    var chooseFile by remember(mode) { mutableStateOf(false) }
+    var filter by remember { mutableStateOf<String?>(null) }
+    var selected by remember(mode) { mutableStateOf(emptySet<TransferKey>()) }
+    var reconnect by remember(owner, mode) { mutableStateOf<Transfer?>(null) }
+    var pending by remember(mode) { mutableStateOf<TransferSelection?>(null) }
+    var removing by remember { mutableStateOf(false) }
+    val jobRates = remember(manager, mode) { silverpoetry.rainium.browser.TransferRates<TransferKey>() }
+
+    val picker = if (chooseFile) rememberDocumentRoute() else null
+    val previewMotion = rememberPageMotion(preview != null)
+    val colors = MaterialTheme.colorScheme
+    val paper = colors.surface
+    val listRendering = rendering
+        .behind(picker?.selection?.value != null, picker?.motion, paper)
+        .behind(preview != null, previewMotion, paper)
+    // Only the list's subscriptions and refresh loop are window-scoped.
+    // Transfers, user actions and the retained list outlive these observers.
+    val observingList = listRendering.active
+    var observing by remember(manager, mode, observingList) { mutableStateOf(false) }
+    DisposableEffect(browser, mode, observingList) {
+        if (!observingList) return@DisposableEffect onDispose { }
+        controller = browser.transfers()?.let { if (store == null) it else it.withPackages(context) }
+        val subscription = controller?.watch(mode) { tasks ->
+            val rows = tasks.map { it.row() }
+            if (rows.size < native.size) revision++
+            native = rows
+        }
+        if (subscription == null && browser.policy.online) feedback.show("无法读取网页下载进度")
+        onDispose { subscription?.close() }
+    }
+
+    LaunchedEffect(manager, mode, observingList) {
+        if (!observingList) return@LaunchedEffect
+        if (mode == BrowsingMode.PRIVATE) {
+            jobs = emptyList()
+            return@LaunchedEffect
+        }
+        try {
+            callbackFlow {
+                val subscription = manager.observePublished { trySend(Unit) }
+                trySend(Unit)
+                awaitClose { subscription.close() }
+            }.flowOn(Dispatchers.IO).conflate().collect {
+                if (observing) revision++ else observing = true
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: RuntimeException) {
+            feedback.show("无法监测新文件，请手动刷新")
+            observing = true
+        }
+    }
+
+    // The publication observer sends an initial event on every reattach.
+    // Wait for that event instead of querying twice on return to the window.
+    LaunchedEffect(manager, mode, revision, observing) {
+        if (!observing) return@LaunchedEffect
+        do {
+            try {
+                val system = withContext(Dispatchers.IO) { manager.list() }
+                val now = android.os.SystemClock.elapsedRealtime()
+                jobRates.retain(system.filter { it.state == TransferState.RUNNING }.mapTo(hashSetOf()) { it.key })
+                jobs = system.map { job ->
+                    if (job.state == TransferState.RUNNING) job.copy(rate = jobRates.observe(job.key, job.done, now))
+                    else job
+                }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: RuntimeException) {
+                feedback.show("无法读取系统下载任务")
+                if (jobs == null) jobs = emptyList()
+                break
+            }
+            if (jobs.orEmpty().none { it.active }) break
+            delay(1100)
+        } while (true)
+    }
+
+    fun perform(failure: String, work: suspend () -> Unit) {
+        scope.launch {
+            try {
+                feedback.clear()
+                work()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: java.io.IOException) {
+                feedback.show(failure)
+            } catch (_: RuntimeException) {
+                feedback.show(failure)
+            }
+        }
+    }
+
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val item = exportItem
+        exportItem = null
+        val destination: Uri? = result.data?.data
+        if (item != null && result.resultCode == Activity.RESULT_OK && destination != null) {
+            perform("无法保存副本，请检查可用空间和目录权限") {
+                withContext(Dispatchers.IO) { manager.export(item, destination) }
+                feedback.show("已保存副本")
+            }
+        }
+    }
+
+    fun action(item: Transfer, type: FileAction, confirmed: Boolean = false) {
+        if (type == FileAction.LINK) {
+            if (mode == BrowsingMode.REGULAR && item.key is TransferKey.Previous) reconnect = item
+            return
+        }
+        if (type == FileAction.DETAILS || type == FileAction.COPY_LINK ||
+            type == FileAction.SHARE_LINK || type == FileAction.EDIT_LINK) {
+            options = item to type
+            return
+        }
+        if (!confirmed && (type == FileAction.DELETE || type == FileAction.CANCEL ||
+            type == FileAction.HIDE && item.key is TransferKey.Browser)) {
+            confirmation = item to type
+            return
+        }
+        val key = item.key
+        if (key is TransferKey.Browser) {
+            val command = when (type) {
+                FileAction.PAUSE -> DownloadCommand.PAUSE
+                FileAction.RESUME -> DownloadCommand.RESUME
+                FileAction.CANCEL -> DownloadCommand.CANCEL
+                FileAction.HIDE -> DownloadCommand.FORGET
+                else -> return
+            }
+            if (controller?.control(mode, key.guid, command) != true) feedback.show("任务状态已改变，请刷新")
+            return
+        }
+        val failure = when (type) {
+            FileAction.INSTALL -> "文件已移走或无法打开扩展管理"
+            FileAction.OPEN, FileAction.OPEN_WITH -> "文件已移走或没有可用的打开方式"
+            FileAction.SHARE -> "无法分享这个文件"
+            FileAction.RETRY -> "下载链接已失效，请回到原网页"
+            FileAction.EXPORT -> "无法打开保存位置"
+            FileAction.DELETE -> "文件已变化或无法删除，请刷新"
+            else -> "无法更新下载任务"
+        }
+        perform(failure) {
+            when (type) {
+                FileAction.UNLINK -> {
+                    withContext(Dispatchers.IO) { manager.unlink(item) }
+                    revision++
+                    feedback.show("已取消关联，原文件仍在下载目录")
+                }
+                FileAction.RETRY -> {
+                    val source = withContext(Dispatchers.IO) { manager.retryAddress(item) }
+                    retry = item
+                    url = source
+                }
+                FileAction.INSTALL -> {
+                    check(mode == BrowsingMode.REGULAR && item.name.endsWith(".crx", true))
+                    val uri = withContext(Dispatchers.IO) { checkNotNull(manager.openIntent(key).data) }
+                    val id = (key as? TransferKey.Published)?.let {
+                        store?.packages?.expectedId(TransferReference.Saved(it.id, item.length.coerceAtLeast(0)))
+                    }
+                    val host = context as? ExtensionFileHost
+                    check(host?.prepareExtension(SavedExtension(uri, item.name, id)) == true)
+                    dismiss()
+                }
+                FileAction.OPEN, FileAction.OPEN_WITH -> {
+                    val intent = withContext(Dispatchers.IO) { manager.openIntent(key) }
+                    context.openDownloadedFile(item.name, intent, type == FileAction.OPEN_WITH,
+                        privateMode = mode == BrowsingMode.PRIVATE) { preview = it }
+                }
+                FileAction.SHARE -> {
+                    val intent = withContext(Dispatchers.IO) { manager.shareIntent(key) }
+                    context.startActivity(Intent.createChooser(intent, "分享文件"))
+                }
+                FileAction.EXPORT -> {
+                    val intent = withContext(Dispatchers.IO) { manager.exportIntent(item) }
+                    exportItem = item
+                    export.launch(intent)
+                }
+                FileAction.DELETE, FileAction.CANCEL, FileAction.HIDE -> {
+                    withContext(Dispatchers.IO) {
+                        when (type) {
+                            FileAction.DELETE -> manager.delete(item)
+                            FileAction.CANCEL -> manager.cancel(item)
+                            else -> manager.hide(item)
+                        }
+                    }
+                    if (key is TransferKey.Published) store?.packages?.removed(key.id)
+                    revision++
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    val privateMode = mode == BrowsingMode.PRIVATE
+    val canAdd = browser.policy.online && !privateMode
+    val requested = filter?.trim().orEmpty()
+    val rows = remember(jobs, native, requested, privateMode) {
+        val all = when {
+            privateMode || jobs.isNullOrEmpty() -> native
+            native.isEmpty() -> jobs.orEmpty()
+            else -> native + jobs.orEmpty()
+        }
+        if (requested.isBlank()) all else all.filter { it.name.contains(requested, ignoreCase = true) }
+    }
+    val chosen = remember(rows, selected) {
+        if (selected.isEmpty()) emptyList() else rows.filter { it.key in selected }
+    }
+    val selecting = chosen.isNotEmpty()
+    LaunchedEffect(chosen.size, selected.size) {
+        if (chosen.size < selected.size) selected = chosen.mapTo(linkedSetOf()) { it.key }
+    }
+    fun toggle(key: TransferKey) {
+        if (!removing) selected = if (key in selected) selected - key else selected + key
+    }
+    fun back() {
+        when {
+            removing -> Unit
+            selecting -> selected = emptySet()
+            filter != null -> filter = null
+            else -> dismiss()
+        }
+    }
+    BackHandler { back() }
+    pending?.let { batch ->
+        RemoveDownloads(batch, cancel = { pending = null }) { delete ->
+            pending = null
+            removing = true
+            perform("部分记录已改变，请刷新后重试") {
+                val failed = linkedSetOf<TransferKey>()
+                try {
+                    // Confirmed keys and operations are immutable. Never consume a newly completed row.
+                    val external = batch.items.filterNot { it.key is TransferKey.Browser }
+                    if (external.isNotEmpty()) failed += withContext(Dispatchers.IO) {
+                        manager.removeSelected(external, delete)
+                    }
+                    for (record in external) {
+                        val key = record.key as? TransferKey.Published ?: continue
+                        if (key !in failed) store?.packages?.removed(key.id)
+                    }
+                    for (record in batch.items) {
+                        val key = record.key as? TransferKey.Browser ?: continue
+                        val command = if (record.active) DownloadCommand.CANCEL else DownloadCommand.FORGET
+                        if (controller?.control(mode, key.guid, command) != true) failed += key
+                    }
+                    selected = failed
+                    val count = batch.items.size - failed.size
+                    feedback.show(when {
+                        failed.isNotEmpty() -> "已处理 " + count + " 项，" + failed.size + " 项已变化或未能移除"
+                        delete -> "已删除 " + batch.complete + " 个文件"
+                        else -> "已移除 " + count + " 项下载记录"
+                    })
+                } finally {
+                    revision++
+                    removing = false
+                }
+            }
+        }
+    }
+    val miuix = LocalMiuix.current
+    val title = if (selecting) "已选 " + chosen.size else "下载"
+    val navigation: @Composable () -> Unit = {
+        IconButton(::back) {
+            if (selecting) Icon(Icons.Outlined.Close, "退出选择")
+            else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回")
+        }
+    }
+    val commands: @Composable RowScope.() -> Unit = {
+        if (selecting) {
+            val all = chosen.size == rows.size
+            TextButton(onClick = {
+                selected = if (all) emptySet() else rows.mapTo(linkedSetOf()) { it.key }
+            }, enabled = !removing) { Text(if (all) "全不选" else "全选") }
+            IconButton({ pending = TransferSelection(chosen) }, enabled = !removing) {
+                Icon(Icons.Outlined.DeleteOutline, "移除所选下载")
+            }
+        } else {
+            IconButton({ chooseFile = true }) { Icon(Icons.Outlined.FolderOpen, "打开本地文件") }
+            if (!miuix) IconButton({ filter = if (filter == null) "" else null }) { Icon(Icons.Outlined.Search, "搜索下载") }
+            if (canAdd) IconButton({ url = "" }) { Icon(Icons.Outlined.Add, "新建下载") }
+            if (!privateMode) Box {
+                CommandMenuButton(toolsVisible, { toolsVisible = it }, "下载选项", icon = {
+                    Icon(Icons.Outlined.MoreVert, null)
+                }) {
+                    CommandItem("下载位置", Icons.Outlined.FolderOpen) {
+                        toolsVisible = false
+                        locationsVisible = true
+                    }
+                    val host = context as? silverpoetry.rainium.platform.DownloadPermissionHost
+                    if (host != null) CommandItem("下载通知", Icons.Outlined.Notifications) {
+                        toolsVisible = false
+                        host.manageDownloadPermission()
+                    }
+                    CommandDivider()
+                    CommandItem("刷新任务", Icons.Outlined.Refresh) { toolsVisible = false; revision++ }
+                }
+            }
+        }
+    }
+    feedback.Host(Modifier.fillMaxSize()) { layer ->
+        Surface(layer.fillMaxSize().renderContent(listRendering), color = collectionPaper()) {
+            PreferenceScaffold(title, Modifier.safeDrawingPadding(), expand = !selecting && (miuix || filter == null),
+                navigation = navigation, actions = { Row(verticalAlignment = Alignment.CenterVertically, content = commands) },
+                materialBar = {
+                    TopAppBar(title = { Text(title, maxLines = 1) }, windowInsets = WindowInsets(0),
+                        navigationIcon = navigation, actions = commands)
+                }) {
+                Column(Modifier.widthIn(max = 744.dp).fillMaxWidth().weight(1f)) {
+                    if (miuix || filter != null) BrowserSearchField(filter.orEmpty(),
+                        { filter = if (miuix && it.isEmpty()) null else it }, "按文件名搜索",
+                        modifier = Modifier.padding(horizontal = preferenceGutter).padding(top = if (miuix) 12.dp else 6.dp,
+                            bottom = 6.dp),
+                        enabled = !selecting, onClose = if (miuix) null else ({ filter = null }))
+                    if (!privateMode && !selecting && filter == null) DownloadNotificationStatus()
+                    if (privateMode) Text("仅显示无痕下载任务。已保存的文件可在系统下载目录查看。", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    if (jobs == null || removing) BrowserProgress(Modifier.fillMaxWidth())
+                    if (rows.isEmpty() && jobs != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Outlined.FileDownload, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(if (requested.isNotEmpty()) "没有匹配的文件" else "暂无下载任务", Modifier.padding(16.dp),
+                                style = MaterialTheme.typography.titleMedium)
+                            if (canAdd && requested.isEmpty()) BrowserButton(style = ActionStyle.Tonal, onClick = { url = "" }) { Text("添加下载链接") }
+                        }
+                    }
+                    val groups = remember(rows) { rows.groupBy { it.state == TransferState.COMPLETE } }
+                    val transfers = rememberLazyListState()
+                    LazyColumn(Modifier.scrollSemantics(transfers), state = transfers,
+                        contentPadding = PaddingValues(bottom = 24.dp)) {
+                        for (completed in listOf(false, true)) {
+                            val group = groups[completed] ?: continue
+                            item("section-$completed", contentType = "section") {
+                                Text(if (completed) "已保存的文件" else "下载任务",
+                                    Modifier.padding(start = if (miuix) 28.dp else 20.dp, top = 14.dp, bottom = 6.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (miuix) colors.onSurfaceVariant else colors.primary)
+                            }
+                            items(group, key = { it.key.toString() }, contentType = { "transfer" }) { item ->
+                                DownloadRow(item, selecting, item.key in selected, !privateMode,
+                                    toggle = { toggle(item.key) }, action = { action(item, it) })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (locationsVisible && !privateMode)
+        DownloadLocations(directories, location, onChange = { location = it }, close = { locationsVisible = false })
+    if (picker != null) OpenLocalDocument(privateMode, { chooseFile = false }, picker)
+    if (!privateMode) reconnect?.let { item ->
+        key(owner, item.key) {
+            ReconnectDownload(item, manager, close = { reconnect = null }) {
+                reconnect = null
+                revision++
+                val open = if (item.name.endsWith(".crx", true)) FileAction.INSTALL else FileAction.OPEN
+                action(item.copy(connected = true), open)
+            }
+        }
+    }
+    if (previewMotion != null) PageSlide(previewMotion, preview != null) {
+        val file = remember { preview } ?: return@PageSlide
+        DocumentViewer(file, privateMode) { preview = null }
+    }
+
+    options?.let { (snapshot, action) ->
+        key(snapshot.key) {
+            val current = rows.firstOrNull { it.key == snapshot.key } ?: snapshot
+            DownloadDetails(current, action, mode, manager, controller, close = { options = null },
+                report = { feedback.show(it) }, edit = { retry = null; url = it },
+                visit = { link ->
+                    fun open(allowed: Boolean) {
+                        if (!scope.isActive || !allowed) return
+                        if (browser.navigate(link)) dismiss() else feedback.show("无法打开来源网页")
+                    }
+                    val access = context as? LocalNetworkHost
+                    val origin = NavigationPolicy.WEB.resolve(link)
+                    if (origin != null && origin.localNetwork && access != null)
+                        access.requestLocalAccess(origin.authority, ::open)
+                    else open(origin != null)
+                })
+        }
+    }
+
+    confirmation?.let { (item, type) ->
+        FileConfirmation(type, fileLabel(item.name), { confirmation = null }) {
+            confirmation = null
+            action(item, type, true)
+        }
+    }
+    url?.let { input ->
+        // The system downloader is opt-in. The native controller can appear asynchronously.
+        var useBrowser by remember(owner) { mutableStateOf(true) }
+        val browserAvailable = owner?.mode == BrowsingMode.REGULAR && controller != null
+        val endpoint = remember(input) { NavigationPolicy.WEB.resolve(input.trim()) }
+        fun clearEntry() { url = null; retry = null }
+        // A folder picker temporarily owns the surface. The draft stays with this page.
+        if (!locationsVisible) BrowserDialog({ if (!writing) clearEntry() },
+            title = { Text(if (retry == null) "新建下载" else "重新下载") },
+            bodyScrolls = true, text = {
+                DownloadEditor(input, endpoint, address, location.label, !writing, browserAvailable,
+                    useBrowser, change = { url = it.take(8192) }, chooseFolder = { locationsVisible = true },
+                    chooseBrowser = { useBrowser = it })
+            }, confirmButton = {
+                Action({
+                    val destination = endpoint ?: return@Action
+                    writing = true
+                    fun enqueue(allowed: Boolean) {
+                        if (!scope.isActive) return
+                        if (!allowed) {
+                            writing = false
+                            return
+                        }
+                        val native = useBrowser
+                        perform(if (native) "无法新建浏览器下载，请重新打开下载页" else "无法新建下载，请检查系统下载服务") {
+                            try {
+                                if (native) {
+                                    val source = manual ?: browser.manualDownloads(checkNotNull(owner))?.also { manual = it }
+                                    check(source?.enqueue(destination.value) == true)
+                                } else {
+                                    val old = retry
+                                    withContext(Dispatchers.IO) { manager.add(destination.value, location) }
+                                    if (old != null) {
+                                        try { withContext(Dispatchers.IO) { manager.hide(old) } }
+                                        catch (cancelled: CancellationException) { throw cancelled }
+                                        catch (_: IllegalStateException) { feedback.show("新任务已添加，旧记录未移除") }
+                                    }
+                                }
+                                clearEntry()
+                                revision++
+                            } finally { writing = false }
+                        }
+                    }
+                    val access = context as? LocalNetworkHost
+                    if (destination.localNetwork && access != null) access.requestLocalAccess(destination.authority, ::enqueue)
+                    else enqueue(true)
+                }, enabled = endpoint != null && !writing && (!useBrowser || browserAvailable), prominent = true) { Text("下载") }
+            }, dismissButton = { Action({ clearEntry() }, enabled = !writing) { Text("取消") } })
+    }
+}
+
+
+@Composable
+internal fun DownloadEditor(
+    input: String, endpoint: WebAddress?, address: String?, folder: String,
+    enabled: Boolean, browserAvailable: Boolean,
+    useBrowser: Boolean, change: (String) -> Unit, chooseFolder: () -> Unit, chooseBrowser: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
+            BrowserField(input, change, Modifier.fillMaxWidth(), enabled = enabled, label = "文件链接",
+                maxLines = 3, isError = input.isNotBlank() && endpoint == null,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri, autoCorrectEnabled = false))
+            if (address != null && address != input) {
+                DialogLink("填入当前网址", Icons.Outlined.Link, enabled) { change(address) }
+            }
+            if (endpoint?.secure == false) Text("此链接使用未加密的 HTTP 连接", Modifier.padding(6.dp),
+                color = colors.onSurfaceVariant, style = type.bodyMedium)
+        }
+        DialogGroup {
+            if (LocalMiuix.current) MiuixLink("保存位置", folder, enabled, action = chooseFolder)
+            else ListItem(
+                supportingContent = { Text(folder, maxLines = 2, overflow = TextOverflow.MiddleEllipsis) },
+                leadingContent = { Icon(Icons.Outlined.FolderOpen, null) },
+                modifier = Modifier.clickable(enabled = enabled, onClick = chooseFolder),
+                colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerLow),
+            ) { Text("保存位置") }
+        }
+        DialogGroup {
+            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                DialogChoice("用 Rainium 下载", useBrowser,
+                    if (browserAvailable) "沿用登录状态，可暂停和继续" else "暂时不可用",
+                    enabled && browserAvailable) { chooseBrowser(true) }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant)
+                DialogChoice("用系统下载", !useBrowser, "交给系统，不带登录信息", enabled) { chooseBrowser(false) }
+            }
+        }
+    }
+}

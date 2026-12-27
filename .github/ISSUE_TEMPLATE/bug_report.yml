@@ -1,0 +1,36 @@
+name: 功能异常
+description: 报告网页、视频、下载、扩展和界面问题
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        如涉及安全问题，请按 [安全策略](https://github.com/silverpoetry/Rainium/blob/main/SECURITY.md) 私下反馈。
+        请勿提交真实浏览记录、账号、Cookie、访问令牌或未脱敏的截图。
+  - type: input
+    id: version
+    attributes:
+      label: Rainium 版本与来源
+      placeholder: v0.1.0-preview.1 · GitHub Releases
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 设备、系统版本和窗口布局
+      placeholder: Android 16，手机竖屏，悬浮底栏
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 如何复现
+      description: 如果涉及扩展，请提供扩展版本、来源及停用后的对照结果。网页问题尽量提供无需登录的演示地址。
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 预期和实际表现
+    validations:
+      required: true

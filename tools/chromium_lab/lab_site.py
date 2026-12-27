@@ -1,0 +1,232 @@
+"""Loopback-only Chromium smoke fixtures. No repository files served except viewport-edges."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+import threading
+from contextlib import contextmanager
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+VIEWPORT = (Path(__file__).resolve().parents[1] / "fixtures" / "viewport-edges.html").read_bytes()
+FILE = (b"Rainium authenticated attachment\n" + bytes(range(256))) * 1024
+DIGEST = hashlib.sha256(FILE).hexdigest()
+TILE = b"""<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" viewBox="0 0 240 180">
+<rect width="240" height="180" fill="#125261"/><circle cx="120" cy="90" r="52" fill="#ffd575"/></svg>"""
+PICTURE = b"""<!doctype html><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1"><title>Rainium image check</title>
+<h2>Long press image</h2><img src="/lab/rainium-tile.svg" alt="test tile">"""
+HTML = b"""<!doctype html><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Rainium local check</title>
+<style>body{margin:2rem;font:18px system-ui}a,button{padding:.75rem;display:block;margin:1rem 0}</style>
+<h1>Rainium</h1><p id=result></p><a id=next href="/lab/next">Next page</a>
+<a id=edges href="/lab/edges?top=fixed&amp;bottom=fixed&amp;fit=cover">Viewport</a>
+<a id=save href="/lab/protected">Authenticated attachment</a>
+<form action="/lab/post" method=post><input type=hidden name=proof value=one>
+<button id=post>Download once by POST</button></form>
+<button id=blob>Save blob</button><button id=dnr>Check extension rule</button>
+<script>
+const statusLabel = document.getElementById('result');
+statusLabel.textContent = 'JS ' + location.pathname;
+document.getElementById('blob').onclick = () => {
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(new Blob(['Rainium local blob\\n'], {type:'application/octet-stream'}));
+  a.href = url; a.download = 'rainium-lab-blob.bin'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+};
+document.getElementById('dnr').onclick = async () => {
+  try { statusLabel.textContent = 'HTTP ' + (await fetch('/lab/dnr-test')).status; }
+  catch { statusLabel.textContent = 'Request blocked'; }
+};
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  document.body.dataset.ready = 'yes';
+  let before = 'blocked';
+  try {
+    const marker = localStorage.getItem('rainium-synthetic-probe');
+    before = ['normal', 'private'].includes(marker) ? marker : 'empty';
+    const seed = new URLSearchParams(location.search).get('seed');
+    if (['normal', 'private'].includes(seed)) localStorage.setItem('rainium-synthetic-probe',seed);
+  } catch {}
+  fetch('/lab/ready', {method:'POST', body:location.pathname + ':' + before});
+}));
+</script>"""
+
+
+# Collect the fixture's existing settled measurements on this isolated origin only.
+MEASURED = VIEWPORT.replace(b'records.push(entry);', b"""
+      records.push(entry);
+      fetch('/lab/metrics', {method:'POST',body:JSON.stringify(entry)});
+""")
+METRICS = {'event','y','inner','layout','visual','svh','lvh','dvh','safe','top','bottom','last'}
+
+
+VIDEO = b"""<!doctype html><meta charset="utf-8">
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Rainium AVC test</title>
+<style>body{margin:0;background:#f1f5fb;color:#12333c;font:18px system-ui}
+header{background:#087667;padding:12px;color:white}video{display:block;width:100%}p{margin:16px}</style>
+<header>Rainium &middot; H.264</header>
+<video id=v controls playsinline loop muted autoplay title="Test pattern" src="/lab/avc.mp4"></video>
+<p id=report>Waiting for decoded frames</p>
+<button onclick="alert('Dialog test')">Dialog</button>
+<script>
+const v=document.querySelector('video');
+function report(state) {
+  document.getElementById('report').textContent=state;
+  fetch('/lab/playback', {method:'POST', body:state});
+}
+v.addEventListener('error',()=>report('error '+v.error.code));
+let count = 0;
+function presented(now, meta) {
+  count++;
+  if ([1,15,45].includes(count)) report('frame '+count+' '+meta.width+' '+meta.height+' '+Math.round(meta.mediaTime*1000));
+  if (count < 45) v.requestVideoFrameCallback(presented);
+}
+v.requestVideoFrameCallback(presented);
+</script>"""
+
+
+class LabSite:
+    def __init__(self, clip=None):
+        self.clip = clip
+        self.token = secrets.token_hex(16)
+        self.events = []
+        self._lock = threading.Lock()
+
+    def record(self, method, path, status, size, details):
+        with self._lock:
+            self.events.append(dict(method=method, path=path, status=status, size=size, **details))
+
+    def snapshot(self):
+        with self._lock:
+            return self.events.copy()
+
+    def handler(self):
+        site = self
+
+        class Request(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def _respond(self, code, body=b"", mime="text/plain", headers=()):
+                site.record(self.command, self.resource, code, len(body), self.details)
+                self.send_response(code)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                for name, value in headers:
+                    self.send_header(name, value)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self._handle()
+
+            def do_POST(self):
+                self._handle()
+
+            def _handle(self):
+                url = urlsplit(self.path)
+                self.resource = "<unmatched>"
+                self.details = {}
+                if self.headers.get("Host") not in self.server.hosts:
+                    return self._respond(400)
+                if not re.fullmatch(r"/lab/(index|next|edges|protected|post|ready|metrics|dnr-test|media|avc[.]mp4|playback|picture|rainium-tile[.]svg)", url.path):
+                    return self._respond(404)
+                self.resource = url.path
+                is_post = self.command == "POST"
+                if is_post != (url.path in ("/lab/post", "/lab/ready", "/lab/metrics", "/lab/playback")):
+                    return self._respond(405)
+                data = b""
+                if is_post:
+                    raw = self.headers.get("Content-Length", "")
+                    if not raw.isdigit() or len(raw) > 4 or int(raw) > 1024:
+                        return self._respond(413)
+                    data = self.rfile.read(int(raw))
+                if url.path == "/lab/playback":
+                    if not re.fullmatch(rb"(frame [0-9]{1,3} [0-9]{1,4} [0-9]{1,4} [0-9]{1,6}|error [1-4])", data):
+                        return self._respond(400)
+                    self.details = {"playback": data.decode("ascii")}
+                    return self._respond(204)
+                if url.path == "/lab/media" and site.clip:
+                    return self._respond(200, VIDEO, "text/html; charset=utf-8")
+                if url.path == "/lab/avc.mp4" and site.clip:
+                    size = len(site.clip)
+                    headers = (("Accept-Ranges", "bytes"),)
+                    requested = self.headers.get("Range")
+                    if not requested:
+                        return self._respond(200, site.clip, "video/mp4", headers)
+                    parts = re.fullmatch(r"bytes=([0-9]{1,10})-([0-9]{0,10})", requested)
+                    if not parts:
+                        return self._respond(416)
+                    first, last = int(parts[1]), min(int(parts[2] or size), size - 1)
+                    if first > last:
+                        return self._respond(416)
+                    return self._respond(206, site.clip[first:last + 1], "video/mp4",
+                                         headers + (("Content-Range", f"bytes {first}-{last}/{size}"),))
+                if url.path in ("/lab/media", "/lab/avc.mp4"):
+                    return self._respond(404)
+                if url.path == "/lab/ready":
+                    if not re.fullmatch(rb"/lab/(index|next)(:(normal|private|empty|blocked))?", data):
+                        return self._respond(400)
+                    path, _, profile = data.decode("ascii").partition(":")
+                    self.details = {"document": path, "before": profile}
+                    return self._respond(204)
+                if url.path == "/lab/metrics":
+                    try:
+                        metrics = json.loads(data)
+                    except (ValueError, UnicodeError, RecursionError):
+                        return self._respond(400)
+                    if not isinstance(metrics, dict) or set(metrics) != METRICS:
+                        return self._respond(400)
+                    self.details = {"geometry": metrics}
+                    return self._respond(204)
+                if url.path == "/lab/picture":
+                    return self._respond(200, PICTURE, "text/html; charset=utf-8")
+                if url.path == "/lab/rainium-tile.svg":
+                    headers = (("Content-Disposition", f'inline; filename="rainium-tile-{site.token[:8]}.svg"'),)
+                    return self._respond(200, TILE, "image/svg+xml", headers)
+                if url.path == "/lab/dnr-test":
+                    return self._respond(200, b"control")
+                if url.path == "/lab/edges":
+                    return self._respond(200, MEASURED if parse_qs(url.query).get("measure") == ["1"] else VIEWPORT,
+                                         "text/html; charset=utf-8")
+                if url.path in ("/lab/protected", "/lab/post"):
+                    cookie = SimpleCookie(self.headers.get("Cookie", "")).get("lab-session")
+                    if not cookie or cookie.value != site.token:
+                        return self._respond(403)
+                    if is_post and data != b"proof=one":
+                        return self._respond(400)
+                    kind = "post" if is_post else "protected"
+                    name = f"rainium-{kind}-{site.token[:8]}.bin"
+                    return self._respond(200, FILE, "application/octet-stream", (
+                        ("Content-Disposition", f'attachment; filename="{name}"'),
+                    ))
+                headers = ()
+                if url.path == "/lab/index":
+                    headers = (("Set-Cookie", f"lab-session={site.token}; Path=/lab/; HttpOnly; SameSite=Strict"),)
+                return self._respond(200, HTML, "text/html; charset=utf-8", headers)
+
+        return Request
+
+
+@contextmanager
+def serve(device_port, host_port=0, clip=None):
+    site = LabSite(clip)
+    http = ThreadingHTTPServer(("127.0.0.1", host_port), site.handler())
+    http.hosts = {f"{host}:{port}" for host in ("127.0.0.1", "localhost")
+                  for port in (device_port, http.server_port)}
+    thread = threading.Thread(target=http.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield site, http.server_port
+    finally:
+        http.shutdown()
+        thread.join()
+        http.server_close()

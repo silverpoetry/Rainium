@@ -1,0 +1,187 @@
+package silverpoetry.rainium.browser
+
+import silverpoetry.rainium.browser.BrowserCommand.*
+
+/** One ordering for built-in commands and installed extension actions. */
+sealed interface MenuEntry {
+    data class Tool(val command: BrowserCommand) : MenuEntry
+    data class Addon(val id: String) : MenuEntry
+}
+
+enum class ToolbarKind(val limit: Int, val extensionLimit: Int) { PHONE(6, 1), TABLET(9, 3) }
+
+/** The three anchors can move, but no customization can hide the way back into the editor. */
+data class Toolbar(
+    val kind: ToolbarKind,
+    val buttons: List<BrowserCommand>,
+    val holds: Map<BrowserCommand, BrowserCommand> = emptyMap(),
+    val autoHide: Boolean = kind == ToolbarKind.PHONE,
+    val pins: MenuPins = MenuPins(),
+    val extensions: List<String> = emptyList(),
+    val gaps: Set<Int> = emptySet(),
+    val menuExtensions: List<String> = emptyList(),
+    /** Indexes in the combined grid. Older layouts appended all pinned extensions. */
+    val menuPositions: List<Int> = emptyList(),
+    /** Positions the user left in overflow while editing a narrow window. */
+    val overflow: Set<Int> = emptySet(),
+    val dock: DockLayout = DockLayout(),
+    /** Tablet tools adjacent to the URL that share its capsule. Order stays in buttons. */
+    val pageButtons: Set<BrowserCommand> = emptySet(),
+) {
+    init {
+        require(extensions.size <= kind.extensionLimit && extensions.distinct().size == extensions.size)
+        require(extensions.all { id -> id.length == 32 && id.all { it in 'a'..'p' } })
+        require(menuPositions.isEmpty() || menuPositions.size == menuExtensions.size &&
+            menuPositions.zipWithNext().all { (left, right) -> left < right } &&
+            menuPositions.all { it in 0 until pins.items.size + menuExtensions.size })
+        require(menuExtensions.size <= 12 && menuExtensions.distinct() == menuExtensions)
+        require(menuExtensions.all { it.length == 32 && it.all { c -> c in 'a'..'p' } })
+        require(buttons.size + gaps.size <= kind.limit && gaps.all { it in 0 until buttons.size + gaps.size })
+        require(overflow.all { it in 0 until buttons.size + gaps.size })
+        require(buttons.size <= kind.limit && buttons.distinct().size == buttons.size)
+        require(buttons.containsAll(anchors) && choices.containsAll(buttons))
+        require(pageButtons.isEmpty() || kind == ToolbarKind.TABLET && ADDRESS !in pageButtons && buttons.containsAll(pageButtons))
+        require(holds.all { (key, action) -> key in buttons && action in shortcuts && action != key })
+    }
+
+    val slots: List<BrowserCommand?> get() {
+        val commands = buttons.iterator()
+        return List(buttons.size + gaps.size) { if (it in gaps) null else commands.next() }
+    }
+
+    /** Old tablet editors left placeholders in the saved sequence. Overflow
+     * is indexed by slot, so collapse it with the same permutation. */
+    fun compactTablet(): Toolbar {
+        if (kind != ToolbarKind.TABLET || gaps.isEmpty()) return this
+        val compact = slots.withIndex().filter { it.value != null }
+        return copy(gaps = emptySet(), overflow = compact.indices.filterTo(mutableSetOf()) { compact[it].index in overflow })
+    }
+
+    /** Project the single tablet order into the same regions the drag editor uses. */
+    internal fun tabletDock(): DockLayout {
+        val row = slots
+        val address = row.indexOf(ADDRESS)
+        val start = (address - 1 downTo 0).firstOrNull { row[it] !in pageButtons } ?: -1
+        val end = (address + 1 until row.size).firstOrNull { row[it] !in pageButtons } ?: row.size
+        return DockLayout(row.mapIndexed { i, command ->
+            DockSlot(when {
+                i <= start -> DockZone.NAVIGATION
+                i >= end -> DockZone.TOOLS
+                else -> DockZone.PAGE
+            }, command)
+        }, holds, overflow = overflow.filterTo(mutableSetOf()) { row[it] !in anchors })
+    }
+
+    fun withSlots(next: List<BrowserCommand?>): Toolbar {
+        val taps = next.filterNotNull()
+        return copy(buttons = taps, overflow = overflow.filterTo(mutableSetOf()) { it in next.indices },
+            gaps = next.indices.filter { next[it] == null }.toSet(),
+            holds = holds.filterKeys { it in taps }, pageButtons = pageButtons.intersect(taps.toSet()))
+    }
+
+    fun move(button: BrowserCommand, delta: Int): Toolbar {
+        val index = buttons.indexOf(button)
+        require(index >= 0 && index + delta in buttons.indices)
+        return copy(buttons = buttons.toMutableList().apply { add(index + delta, removeAt(index)) })
+    }
+
+    fun toggle(button: BrowserCommand): Toolbar {
+        require(button !in anchors)
+        if (button in buttons) return copy(buttons = buttons - button, holds = holds - button, overflow = emptySet(),
+            pageButtons = pageButtons - button)
+        return copy(buttons = buttons + button)
+    }
+
+    /** Reset order only. Keep custom keys, their holds, pins, and the user's scroll preference. */
+    fun resetOrder(): Toolbar {
+        val standard = defaults(kind).buttons
+        return copy(pageButtons = emptySet(), buttons = standard.filter { it in buttons } + buttons.filterNot { it in standard })
+    }
+
+    fun replace(button: BrowserCommand, replacement: BrowserCommand): Toolbar {
+        require(button in buttons && button !in anchors && replacement in choices && replacement !in buttons)
+        return copy(buttons = buttons.map { if (it == button) replacement else it }, holds = holds - button,
+            pageButtons = if (button in pageButtons) pageButtons - button + replacement else pageButtons)
+    }
+
+    fun bind(button: BrowserCommand, action: BrowserCommand?) =
+        copy(holds = if (action == null) holds - button else holds + (button to action))
+
+    val menu: List<MenuEntry> = buildList {
+        pins.items.forEach { add(MenuEntry.Tool(it)) }
+        menuExtensions.forEachIndexed { index, id ->
+            add(menuPositions.getOrNull(index) ?: size, MenuEntry.Addon(id))
+        }
+    }
+
+    fun withMenu(entries: List<MenuEntry>): Toolbar {
+        val commands = entries.filterIsInstance<MenuEntry.Tool>().map { it.command }
+        val addons = entries.filterIsInstance<MenuEntry.Addon>().map { it.id }
+        val indices = entries.indices.filter { entries[it] is MenuEntry.Addon }
+        return copy(pins = MenuPins(commands), menuExtensions = addons,
+            menuPositions = indices.takeUnless { it.firstOrNull() == commands.size }.orEmpty())
+    }
+
+    fun visibleMenu(home: Boolean, mode: BrowsingMode, canBack: Boolean, canForward: Boolean,
+        enabled: Set<String>): List<MenuEntry> {
+        val tools = pins.visible(home, mode, canBack, canForward)
+        return menu.filter {
+            when (it) {
+                is MenuEntry.Tool -> it.command in tools
+                is MenuEntry.Addon -> mode == BrowsingMode.REGULAR && it.id in enabled
+            }
+        }
+    }
+
+    fun toggleMenuExtension(id: String): Toolbar {
+        val item = MenuEntry.Addon(id)
+        if (item in menu) return withMenu(menu - item)
+        val index = menu.indexOf(MenuEntry.Tool(EXTENSIONS))
+        return withMenu(menu.toMutableList().apply {
+            var position = if (index >= 0) index + 1 else size
+            while (getOrNull(position) is MenuEntry.Addon) position++
+            add(position, item)
+        })
+    }
+
+    fun toggleExtension(id: String): Toolbar = copy(extensions = when {
+        id in extensions -> extensions - id
+        kind == ToolbarKind.PHONE -> listOf(id)
+        else -> extensions + id
+    })
+
+    /** Never push Back or the mandatory controls out of reach to make room for a pin. */
+    fun fittedExtensions(availableDp: Int, enabled: List<ExtensionShortcut>): List<ExtensionShortcut> {
+        // Removing Back must not make a pin consume the new empty cell.
+        val reserved = anchors.size - 1 + if (buttons.size + gaps.size > anchors.size) 1 else 0
+        val room = ((availableDp - 88) / 48 - reserved).coerceAtLeast(0)
+        return extensions.mapNotNull { id -> enabled.firstOrNull { it.id == id } }.take(room)
+    }
+
+    /** Keep at least 88dp for the address where possible. Hide extras only for this viewport. */
+    fun visible(availableDp: Int): List<BrowserCommand> =
+        ToolbarFit.partition(this, availableDp).first.mapNotNull { it.command }
+
+    companion object {
+        val anchors = setOf(MENU, ADDRESS, TABS)
+        val choices = listOf(BACK, FORWARD, MENU, ADDRESS, TABS, HOME, REFRESH, NEW_TAB, HISTORY,
+            BOOKMARKS, SAVE_BOOKMARK, SHARE, SITE, EXTENSIONS, SEARCH_SETTINGS)
+        val shortcuts = choices + listOf(NEW_PRIVATE, CLOSE_TAB, NEXT_TAB, PREVIOUS_TAB)
+
+        fun initial(kind: ToolbarKind) = defaults(kind).let { base ->
+            base.copy(buttons = if (kind == ToolbarKind.PHONE) listOf(BACK, MENU, ADDRESS, TABS, HOME)
+                else listOf(BACK, FORWARD, ADDRESS, HOME, TABS, MENU))
+        }
+
+        fun defaults(kind: ToolbarKind): Toolbar {
+            val buttons = if (kind == ToolbarKind.PHONE) listOf(BACK, FORWARD, MENU, ADDRESS, TABS, HOME)
+                else listOf(BACK, FORWARD, REFRESH, HOME, ADDRESS, TABS, MENU)
+            return Toolbar(kind, buttons, mapOf(TABS to NEW_TAB, ADDRESS to REFRESH))
+        }
+    }
+}
+
+interface ToolbarStore {
+    fun read(kind: ToolbarKind): Toolbar
+    fun write(toolbar: Toolbar)
+}
