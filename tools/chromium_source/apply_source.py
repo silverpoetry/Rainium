@@ -938,7 +938,11 @@ def patch_embedded_manifest(text, extract=True):
     route = '        <activity-alias android:name="com.google.android.apps.chrome.IntentDispatcher"'
     start = text.index(route + '\n            android:targetActivity="org.chromium.chrome.browser.document.ChromeLauncherActivity"')
     end = text.index('        </activity-alias>', start) + len('        </activity-alias>')
-    entry = """        <activity android:name="silverpoetry.rainium.source.RainiumActivity"
+    # GN consumes the UI bytecode and resources, not the Gradle feature manifests.
+    # Mirror the private PDF worker declaration from feature/documents.
+    entry = """        <service android:name="silverpoetry.rainium.documents.DocumentService"
+            android:exported="false" android:isolatedProcess="true" android:process=":document"/>
+        <activity android:name="silverpoetry.rainium.source.RainiumActivity"
             android:theme="@style/Theme.RainiumWindow"
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTop"

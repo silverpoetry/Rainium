@@ -170,8 +170,10 @@ private fun GlassModal(
         containerColor = modalSurfaceColor(),
     ) {
         CompositionLocalProvider(LocalModalClose provides close, LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                content(maxHeight < 380.dp, maxWidth, maxHeight)
+            PanelBackdrop {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    content(maxHeight < 380.dp, maxWidth, maxHeight)
+                }
             }
         }
     }

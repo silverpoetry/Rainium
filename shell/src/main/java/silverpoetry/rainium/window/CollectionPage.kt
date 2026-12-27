@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -104,7 +105,7 @@ private fun PagerState.committedHistory(selected: Boolean): Boolean {
     LaunchedEffect(this, rollback) {
         val target = rollback ?: return@LaunchedEffect
         try {
-            animateScrollToPage(target)
+            animateScrollToPage(target, animationSpec = BrowserMotion.step())
         } finally {
             if (rollback == target) rollback = null
         }
@@ -127,6 +128,7 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
     val scope = rememberCoroutineScope()
     val pages = remember { List(2) { LibraryInteraction() } }
     val history = if (both) pager.committedHistory(selectedHistory) else selectedHistory
+    val indicator = remember(pager) { LibraryIndicator() }
     val ui = pages[if (history) 1 else 0]
     val pane = if (history) actions.library.visits else actions.library.books
     val selecting = ui.selecting.value
@@ -177,8 +179,19 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                         .widthIn(max = 240.dp).fillMaxWidth()
+                    // MIUIX settles against selectedIndex as soon as onSelect returns.
+                    // Publish the tap now; search, focus and semantics stay with the landed pane.
+                    val selected = indicator.selected(history)
                     val switch: (Boolean) -> Unit = { past ->
-                        if (both && past != history) scope.launch { pager.animateScrollToPage(if (past) 1 else 0) }
+                        if (both) indicator.request(history, past)?.let { request ->
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                try {
+                                    pager.animateScrollToPage(if (past) 1 else 0, animationSpec = BrowserMotion.step())
+                                } finally {
+                                    indicator.finish(request)
+                                }
+                            }
+                        }
                     }
                     val search: () -> Unit = {
                         if (searching) {
@@ -191,12 +204,12 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                             if (searching) "关闭搜索" else "搜索", Modifier.size(29.dp), tint = colors.onSurface)
                     }
                     if (both && LocalMiuix.current && android.os.Build.VERSION.SDK_INT >= 33) {
-                        LibraryGlassBar(history, switch, search, bar, glyph)
+                        LibraryGlassBar(selected, switch, search, bar, glyph)
                     } else {
                         Row(bar, horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) {
-                                LibraryDestinations(history, pager, both, switch)
+                                LibraryDestinations(selected, pager, both, switch)
                             }
                             FloatingSurface(Modifier.size(LibraryBarHeight), colors.surface) {
                                 Box(Modifier.fillMaxSize().clip(CircleShape).clickable(role = Role.Button, onClick = search),

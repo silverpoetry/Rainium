@@ -108,7 +108,7 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
         HomeCanvas(Modifier.align(Alignment.TopCenter)
             .padding(bottom = maxOf(controlsHeight, if (canResume) 100.dp else 0.dp))
             .fillMaxSize(), blocks, layout, kind, top,
-            if (compact || wide) minOf(12, style.spacing).dp else style.spacing.dp,
+            style.spacing.dp,
             editor?.takeIf { it.framing == null }, customize.takeIf { allowEdit }) { block, gridViewport ->
                 when (block) {
                     HomeBlock.CLOCK -> {
@@ -118,8 +118,9 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
                         Column(Modifier.fillMaxWidth().onGloballyPositioned {
                             if (background != null && editor?.dragging == null) clock = it.boundsInRoot()
                         }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            HomeClock(style.face, if (compact || wide) minOf(42f, style.clockSize.toFloat())
-                                else style.clockSize.toFloat(), tone.ink, !compact, active)
+                            // The canvas scrolls on short windows. Only actual text width can
+                            // constrain the requested size, never landscape orientation.
+                            HomeClock(style.face, style.clockSize.toFloat(), tone.ink, !compact, active)
                         }
                     }
                     HomeBlock.SEARCH -> Box(Modifier.onGloballyPositioned { if (!editingAddress) onSearchPosition(Rect(it.positionInRoot(), it.size.toSize())) }

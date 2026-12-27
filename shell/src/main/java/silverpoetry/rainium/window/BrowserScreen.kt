@@ -315,7 +315,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
         .behind(document != null, document?.motion, colors.surface)
         .behind(overview != null, overview?.busy?.value == false, overviewPaper())
         .behind(scannerVisible, opaque = true)
-    val plainBars = contentRendering.obscured
+    val liveCard = overview?.liveCard?.takeIf { it.matches(state) }
+    // Change icon contrast as the home takes over, not on disposal of the grid.
+    // Focus and semantics continue to belong to the overview until dismissal.
+    val plainBars = contentRendering.obscured && !(state.home && overview?.homeBars == true)
     val samplePage = contentRendering.canSample
     val viewport = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
     val tabletWindow = window.tablet
@@ -387,8 +390,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
         else if (state.webSelection != null && actions.panel == null) state.webSelection?.dismiss()
         else if (!actions.returnToCaller() && !actions.run(BACK)) exit()
     }
-    Surface(modifier = Modifier.fillMaxSize().renderContent(contentRendering).then(
-        if (plainBars)
+    val homeMotion = if (overview == null) Modifier else
+        Modifier.movingHome(liveCard, overview.motion.progress, previews)
+    Surface(modifier = Modifier.fillMaxSize().then(homeMotion).renderContent(contentRendering).then(
+        if (contentRendering.obscured)
             Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false } else Modifier),
         color = if (immersivePlayer) androidx.compose.ui.graphics.Color.Black else colors.surface) {
         // Measure the pane before the editor exists. Waiting for the editor's

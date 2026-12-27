@@ -83,7 +83,10 @@ internal class OverviewMotion {
 /** A selected tab can precede its decoded wallpaper. Only the exact live home
  * may release the grid, including when returning from another privacy mode. */
 internal class OverviewPresentation {
+    val motion = OverviewMotion()
     val busy = mutableStateOf(true)
+    var liveCard by mutableStateOf<HomeCard?>(null)
+    val homeBars by derivedStateOf { motion.progress.value < .45f }
     var presentedHome by mutableStateOf<TabInfo?>(null)
 
     suspend fun awaitHome(target: TabInfo, current: () -> WindowState): Boolean = withTimeoutOrNull(1_500) {
@@ -106,7 +109,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
     val colors = MaterialTheme.colorScheme
     val root = LocalView.current
     val latest by rememberUpdatedState(state)
-    val motion = remember { OverviewMotion() }
+    val motion = presentation.motion
     val progress = motion.progress
     val mode = actions.overviewMode ?: state.selected?.mode ?: BrowsingMode.REGULAR
     var recent by remember { mutableStateOf(false) }
@@ -152,11 +155,15 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
         active = tab?.id
         zoom = !list && tab != null && tab.mode == mode &&
             bounds != null && viewport.width > 0 && viewport.height > 0
+        presentation.liveCard = if (zoom && tab != null && bounds != null &&
+            tab.mode == BrowsingMode.REGULAR && latest.home && latest.selected == tab && previews[tab.id] != null
+        ) HomeCard(tab, bounds.preview) else null
     }
     suspend fun settle(open: Boolean) {
         motion.settle(open)
         if (open) {
             zoom = false
+            presentation.liveCard = null
             returning = false
             busy = false
         } else {
@@ -250,12 +257,17 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
         // A web surface needs a mask during the handoff. The local home already
         // fills the window. A second paper layer would flash through its fading card.
         val home = state.home && state.selected?.id == active
+        val liveHome = presentation.liveCard?.matches(state) == true
         if (zoom && !home) Canvas(Modifier.matchParentSize()) {
             val live = if (returning) previews.viewport else viewport
             drawRect(paper, live.topLeft, live.size, alpha = cardOpacity(progress.value, bitmap != null, home = false))
         }
         Box(Modifier.fillMaxSize().graphicsLayer {
-            alpha = if (zoom) (progress.value * 1.35f).coerceAtMost(1f) else progress.value
+            alpha = when {
+                liveHome -> 1f
+                zoom -> (progress.value * 1.35f).coerceAtMost(1f)
+                else -> progress.value
+            }
         }.background(paper).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             val addLabel = if (mode == BrowsingMode.PRIVATE) "新建无痕标签" else "新建标签"
             val openRecent: () -> Unit = { recent = true; searching = false; query = "" }
@@ -407,7 +419,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
         }
         val bounds = anchor
         if (zoom && bounds != null) {
-            MovingTabCard(bitmap, mode == BrowsingMode.PRIVATE, home, bounds, movingTitle, progress) {
+            MovingTabCard(bitmap, mode == BrowsingMode.PRIVATE, home, liveHome, bounds, movingTitle, progress) {
                 if (returning) previews.viewport else viewport
             }
         }
@@ -474,8 +486,8 @@ internal fun cardOpacity(progress: Float, captured: Boolean, home: Boolean): Flo
 
 /** The grid card and the live page are two endpoints of this single moving card. */
 @Composable
-private fun MovingTabCard(bitmap: ImageBitmap?, privateMode: Boolean, home: Boolean, bounds: TabCardBounds, title: String,
-    progress: State<Float>, live: () -> Rect) {
+private fun MovingTabCard(bitmap: ImageBitmap?, privateMode: Boolean, home: Boolean, liveHome: Boolean,
+    bounds: TabCardBounds, title: String, progress: State<Float>, live: () -> Rect) {
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val width = with(density) { bounds.card.width.toDp() }
@@ -483,7 +495,7 @@ private fun MovingTabCard(bitmap: ImageBitmap?, privateMode: Boolean, home: Bool
     val header = with(density) { (bounds.preview.top - bounds.card.top).coerceAtLeast(0f).toDp() }
     fun chromeAlpha(p: Float) = ((p - .15f) / .7f).coerceIn(0f, 1f)
     Box(Modifier.fillMaxSize().clearAndSetSemantics {}.drawWithCache {
-        val pixels = bitmap?.asAndroidBitmap()
+        val pixels = if (liveHome) null else bitmap?.asAndroidBitmap()
         val imagePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or
             android.graphics.Paint.FILTER_BITMAP_FLAG)
         val shader = pixels?.let { android.graphics.BitmapShader(it, android.graphics.Shader.TileMode.CLAMP,
@@ -507,7 +519,7 @@ private fun MovingTabCard(bitmap: ImageBitmap?, privateMode: Boolean, home: Bool
             val card = interpolateBounds(origin, bounds.card, p)
             val preview = interpolateBounds(origin, bounds.preview, p)
             val alpha = chromeAlpha(p)
-            val opacity = (255 * cardOpacity(p, bitmap != null, home)).roundToInt()
+            val opacity = if (liveHome) 0 else (255 * cardOpacity(p, bitmap != null, home)).roundToInt()
             imagePaint.alpha = opacity
             destination.set(preview.left, preview.top, preview.right, preview.bottom)
             // Match the resting card's TopCenter + Crop at every frame. Scaling
@@ -531,7 +543,7 @@ private fun MovingTabCard(bitmap: ImageBitmap?, privateMode: Boolean, home: Bool
         }
     }) {
         // Private tabs animate the same bounds without ever capturing page pixels.
-        if (bitmap == null) Icon(if (privateMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Public,
+        if (!liveHome && bitmap == null) Icon(if (privateMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Public,
             null, Modifier.size(if (privateMode) 24.dp else 32.dp).graphicsLayer {
             val preview = interpolateBounds(live(), bounds.preview, progress.value)
             translationX = preview.center.x - size.width / 2f

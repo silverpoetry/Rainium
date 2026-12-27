@@ -19,6 +19,23 @@ internal class LibrarySession {
     val visits by lazy(LazyThreadSafetyMode.NONE) { HistoryPane() }
 }
 
+/** Only explicit bar selections anticipate the pager. Ordinary swipes still commit at rest. */
+@Stable
+internal class LibraryIndicator {
+    class Request(val history: Boolean)
+    private var pending by mutableStateOf<Request?>(null)
+
+    fun selected(landed: Boolean) = pending?.history ?: landed
+
+    fun request(landed: Boolean, history: Boolean): Request? =
+        if (selected(landed) == history) null else Request(history).also { pending = it }
+
+    fun finish(request: Request) {
+        // A superseded scroll also runs its finally block, even on a quick A → B → A.
+        if (pending === request) pending = null
+    }
+}
+
 @Stable
 internal open class LibraryPane {
     val position = LazyListState()

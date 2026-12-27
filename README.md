@@ -11,7 +11,7 @@
 
 Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromium 扩展、智能播放器和悬浮工具栏** 放在一起，保留国内浏览器常用的单手操作。首页只放时钟、搜索框和你添加的网站，默认没有资讯流。
 
-**[下载 Android 预览版 · ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.2/Rainium-v0.1.0-preview.2-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.2)　[更新日志](CHANGELOG.md)
+**[下载 Android 预览版 · ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.3/Rainium-v0.1.0-preview.3-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.3)　[更新日志](CHANGELOG.md)
 
 ## 在手机上
 
@@ -25,7 +25,7 @@ Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromi
 
 ## 在平板上
 
-![平板横屏下的顶部地址栏与标签页](docs/assets/tablet-home.png)
+![平板横屏下的小号时钟、顶部地址栏与标签页](docs/assets/tablet-home.png)
 
 宽屏下，标签页和地址栏可以移到顶部，常用操作分布在两侧。平板横屏、分屏小窗可以分别选择合适的工具栏布局。参见[手机与平板设置](docs/features.md#手机与平板)。
 

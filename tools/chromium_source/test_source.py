@@ -81,6 +81,11 @@ class SourceTests(unittest.TestCase):
         result = apply_source.patch_embedded_manifest(manifest)
         self.assertEqual(result.count('android:targetActivity="silverpoetry.rainium.source.RainiumActivity"'), 2)
         self.assertEqual(result.count('android:name="silverpoetry.rainium.source.RainiumActivity"'), 1)
+        worker = (Path(__file__).resolve().parents[2] / "feature/documents/src/main/AndroidManifest.xml").read_text(
+            encoding="utf-8").split("<application>")[1].split("</application>")[0].strip()
+        self.assertEqual(result.count(worker), 1)
+        self.assertIn('android:exported="false"', worker)
+        self.assertIn('android:isolatedProcess="true"', worker)
         self.assertLess(result.index("<activity "), result.index("<activity-alias "))
         self.assertEqual(result.count('android:launchMode="singleTop"'), 1)
         self.assertIn('android:theme="@style/Theme.RainiumWindow"', result)

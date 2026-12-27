@@ -45,6 +45,9 @@ internal fun ColumnScope.DocumentPages(reader: DocumentReader, count: Int, kind:
     val pager = rememberPagerState(pageCount = { count })
     val scope = rememberCoroutineScope()
     val current = pager.settledPage
+    // Keep decoding and zoom on the landed page. A rapid second tap should advance
+    // from the pending destination, and the reverse arrow should already work.
+    val target = pager.targetPage
     var choose by remember { mutableStateOf(false) }
     val zoom = remember(current) { mutableFloatStateOf(1f) }
     // Only the transition between fitted and zoomed changes the gesture owner.
@@ -54,7 +57,7 @@ internal fun ColumnScope.DocumentPages(reader: DocumentReader, count: Int, kind:
     fun go(index: Int) {
         if (index in 0 until count) scope.launch {
             if (kotlin.math.abs(index - current) > 2) pager.scrollToPage(index)
-            else pager.animateScrollToPage(index)
+            else pager.animateScrollToPage(index, animationSpec = BrowserMotion.step())
         }
     }
 
@@ -68,11 +71,11 @@ internal fun ColumnScope.DocumentPages(reader: DocumentReader, count: Int, kind:
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         if (count > 1) {
-            IconButton(onClick = { go(current - 1) }, enabled = current > 0) {
+            IconButton(onClick = { go(pager.targetPage - 1) }, enabled = target > 0) {
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "上一页")
             }
-            TextButton(onClick = { choose = true }) { Text((current + 1).toString() + " / " + count) }
-            IconButton(onClick = { go(current + 1) }, enabled = current < count - 1) {
+            TextButton(onClick = { choose = true }) { Text((target + 1).toString() + " / " + count) }
+            IconButton(onClick = { go(pager.targetPage + 1) }, enabled = target < count - 1) {
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "下一页")
             }
             Spacer(Modifier.widthIn(max = 56.dp).weight(1f, fill = false))

@@ -3,6 +3,7 @@ package silverpoetry.rainium.window
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -68,6 +69,31 @@ class TabTransitionTest {
         assertFalse(presentation.awaitHome(first) { home.copy(selected = second) })
         presentation.presentedHome = null
         assertTrue(presentation.awaitHome(first) { document })
+    }
+
+    @Test fun homeCardExpandsOneLiveWindowToIdentityWithBothSystemInsets() {
+        val window = Rect(0f, 0f, 1200f, 2608f)
+        val viewport = Rect(0f, 144f, 1200f, 2544f)
+        val target = Rect(64f, 310f, 544f, 805f)
+        val card = HomeCard(first, target)
+        assertTrue(card.matches(home))
+        assertFalse(card.matches(document))
+        assertFalse(card.matches(home.copy(selected = second)))
+        val privateTab = TabInfo(TabId(), BrowsingMode.PRIVATE)
+        assertFalse(HomeCard(privateTab, target).matches(home.copy(selected = privateTab)))
+        val grid = card.frame(window, viewport, 1f)
+        assertEquals(target, grid.clip)
+        assertEquals(.4f, grid.scale, .001f)
+        assertEquals(target.top, grid.y + viewport.top * grid.scale, .001f)
+        assertEquals(target.center.x, grid.x + viewport.center.x * grid.scale, .001f)
+        var previous = grid
+        for (tick in 99 downTo 0) {
+            val next = card.frame(window, viewport, tick / 100f)
+            assertTrue(next.scale >= previous.scale)
+            assertTrue(next.clip.width > previous.clip.width && next.clip.height > previous.clip.height)
+            previous = next
+        }
+        assertEquals(HomeFrame(window, 1f, 0f, 0f), previous)
     }
 
     @Test fun noOpaquePlaceholderExpandsOverAPrivateOrEvictedHome() {

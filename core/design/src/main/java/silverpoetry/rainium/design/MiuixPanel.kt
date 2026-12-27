@@ -28,7 +28,7 @@ fun MiuixPanel(
     val panel = @Composable {
         Column(Modifier.fillMaxWidth().heightIn(max = limit).semantics { paneTitle = title }) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                content(::close)
+                PanelBackdrop { content(::close) }
             }
         }
     }
