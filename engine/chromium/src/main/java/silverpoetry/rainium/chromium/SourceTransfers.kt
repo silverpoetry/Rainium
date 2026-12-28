@@ -9,14 +9,64 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
     private val entries = mutableMapOf<String, Entry>()
     private val completed = linkedMapOf<String, Pair<TransferReference.Saved, DownloadLinks?>>()
     private val observers = mutableSetOf<() -> Unit>()
+    private class Held(val review: DownloadReview, val reply: Consumer<Boolean>)
+    private var nextReview = 0L
+    private val held = linkedMapOf<String, Held>()
+    private val reviewObservers = mutableSetOf<() -> Unit>()
+    var attention: (Boolean, Boolean) -> Unit = { _, _ -> }
     private val openedAt = System.currentTimeMillis()
     var progress: (WebTransfer?) -> Unit = {}
     var published: (Long) -> Unit = {}
+
+    // The provider may hide a flagged file, or still report it as 100% running.
+    // Only the native review owns the decision. It outlives a tab or a list observer.
+    fun requestReview(guid: String, name: String, size: Long, origin: String, privateMode: Boolean,
+                      reply: Consumer<Boolean>) {
+        val mode = if (privateMode) BrowsingMode.PRIVATE else BrowsingMode.REGULAR
+        if (held.containsKey(guid) || completed.keys.any { it.substringAfterLast(':') == guid }) return
+        held[guid] = Held(DownloadReview(++nextReview, name, size.coerceAtLeast(0), origin, mode), reply)
+        if (entries.keys.removeAll { it.substringAfterLast(':') == guid }) notifyObservers()
+        reviewChanged()
+    }
+
+    fun withdrawReview(guid: String) {
+        if (held.remove(guid) != null) reviewChanged()
+    }
+
+    private fun reviewChanged() {
+        attention(held.values.any { it.review.mode == BrowsingMode.REGULAR },
+            held.values.any { it.review.mode == BrowsingMode.PRIVATE })
+        reviewObservers.toList().forEach { it() }
+    }
+
+    override fun watchReviews(mode: BrowsingMode, change: Consumer<List<DownloadReview>>): AutoCloseable {
+        val report = { change.accept(held.values.map { it.review }.filter { it.mode == mode }) }
+        reviewObservers.add(report)
+        report()
+        return AutoCloseable { reviewObservers.remove(report) }
+    }
+
+    override fun decide(mode: BrowsingMode, review: DownloadReview, keep: Boolean): Boolean {
+        if (review.mode != mode) return false
+        val guid = held.entries.firstOrNull { it.value.review === review }?.key ?: return false
+        val pending = held.remove(guid) ?: return false
+        reviewChanged()
+        pending.reply.accept(keep)
+        return true
+    }
 
     fun update(id: String, name: String, received: Long, total: Long, created: Long, privateMode: Boolean,
                phase: DownloadPhase?, resume: Boolean, links: DownloadLinks?, mediaId: Long,
                finishedAt: Long, initial: Boolean) {
         val mode = if (privateMode) BrowsingMode.PRIVATE else BrowsingMode.REGULAR
+        if (phase != null && id in completed) return
+        if (held.isNotEmpty()) {
+            val guid = id.substringAfterLast(':')
+            if (held.containsKey(guid)) {
+                if (initial || phase == DownloadPhase.RUNNING || phase == DownloadPhase.PAUSED) return
+                withdrawReview(guid)
+            }
+        }
         val old = entries.remove(id)
         if (phase != null) {
             val task = WebTransfer(id, name, received.coerceAtLeast(0), total.coerceAtLeast(0), created, mode,
@@ -39,6 +89,9 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
     fun close() {
         entries.clear()
         completed.clear()
+        held.clear()
+        reviewObservers.clear()
+        attention = { _, _ -> }
         observers.clear()
         progress = {}
         published = {}

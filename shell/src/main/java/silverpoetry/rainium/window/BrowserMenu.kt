@@ -252,7 +252,8 @@ internal fun BrowserMenuGrid(
                                         else actions.run(command)
                                     }, currentContext && command == DESKTOP && page.desktop == true, lines,
                                     transfer = actions.takeIf { currentContext && editing == null &&
-                                        command == DOWNLOADS && commands.mode == BrowsingMode.REGULAR && actions.hasTransfer })
+                                        command == DOWNLOADS && actions.hasTransfer(commands.mode) },
+                                    transferMode = commands.mode)
                             }
                             is MenuEntry.Addon -> {
                                 val item = byId.getValue(entry.id)
@@ -362,9 +363,10 @@ private fun MenuSurface(actions: BrowserActions, wide: Boolean, anchor: ToolbarP
 
 @Composable
 internal fun CommandTile(command: BrowserCommand, title: String, enabled: Boolean, highlighted: Boolean,
-    modifier: Modifier, selected: Boolean = false, lines: Int = 1, transfer: BrowserActions? = null) {
+    modifier: Modifier, selected: Boolean = false, lines: Int = 1, transfer: BrowserActions? = null,
+    transferMode: BrowsingMode = BrowsingMode.REGULAR) {
     MenuTile(title, enabled, highlighted, modifier, selected, lines) {
-        if (transfer != null) TransferGlyph(transfer) else ToolbarGlyph(command)
+        if (transfer != null) TransferGlyph(transfer, transferMode) else ToolbarGlyph(command)
     }
 }
 

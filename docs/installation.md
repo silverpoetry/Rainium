@@ -7,7 +7,7 @@
 ## 安装和更新
 
 1. 通过[首页下载入口](https://github.com/silverpoetry/Rainium#download)获取当前安装包。要安装指定版本，可以打开 [GitHub Releases](https://github.com/silverpoetry/Rainium/releases)。预览版标有 Pre-release。
-2. 下载以 `arm64-v8a.apk` 结尾的文件。验证来源时，同时下载同名的 `.sha256` 文件，按[签名指南](release-signing.md)核对文件与签名。
+2. 同一发布页中，`Rainium-current-arm64-v8a.apk` 是最新小修包。带版本标签的文件保留为首发包。验证来源时，同时下载同名的 `.sha256` 文件，按[签名指南](release-signing.md)核对文件与签名。
 3. 在设备上打开 APK，按 Android 界面完成安装。系统提示时，只给你信任且正在使用的安装来源授权。
 4. 保留当前浏览器。确认网页、扩展和下载符合预期后，可在「设置 → 网页与搜索」中选择默认浏览器。
 

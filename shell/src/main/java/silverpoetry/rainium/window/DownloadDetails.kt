@@ -151,7 +151,7 @@ internal fun DownloadDetails(
         }
         TransferState.FAILED -> item.issue?.downloadLabel ?: "下载中断"
         TransferState.PAUSED -> "已暂停"
-        TransferState.RUNNING -> "正在下载"
+        TransferState.RUNNING -> if (item.finalizing) "正在处理文件" else "正在下载"
         TransferState.QUEUED -> "等待下载"
     }
     val amount = Formatter.formatFileSize(context, item.done.coerceAtLeast(0L)) +

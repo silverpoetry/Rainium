@@ -30,6 +30,10 @@ class TransferTest {
     @Test fun progressHandlesUnknownSizesAndLateMetadata() {
         val task = WebTransfer("opaque", "private", 127, 0, 17, BrowsingMode.PRIVATE, DownloadPhase.RUNNING, false)
         assertNull(task.row().percent)
+        assertFalse(task.row().finalizing)
+        assertFalse(task.copy(total = 254).row().finalizing)
+        assertTrue(task.copy(total = 127).row().finalizing)
+        assertFalse(task.copy(total = 127, phase = DownloadPhase.PAUSED).row().finalizing)
         assertEquals(100, task.copy(total = 88).row().percent)
         assertEquals(50, task.copy(total = 254).row().percent)
         assertFalse(task.row().toString().contains("private"))

@@ -82,6 +82,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         ))
         session.dismissExtensions = commands::closeExtensionsMenu
         session.downloads.progress = commands::updateDownload
+        session.downloads.attention = commands::updateReviews
         session.downloads.published = { id ->
             if (host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 commands.offerDownload(id)

@@ -42,6 +42,7 @@ data class Transfer(
 ) {
     override fun toString() = "Transfer($state)"
     val active: Boolean get() = state != TransferState.COMPLETE && state != TransferState.FAILED
+    val finalizing: Boolean get() = state == TransferState.RUNNING && length > 0 && done >= length
     val percent: Int? get() = if (length <= 0) null else
         (100.0 * done.coerceIn(0L, length) / length).toInt()
 }

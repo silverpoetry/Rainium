@@ -193,7 +193,17 @@ class BrowserActions(
         private set
 
     // Only the glyph reads byte counts. A menu or tab change must not cancel a transfer.
-    internal val hasTransfer by derivedStateOf { downloading != null }
+    private var regularReview by mutableStateOf(false)
+    private var privateReview by mutableStateOf(false)
+    fun updateReviews(regular: Boolean, incognito: Boolean) {
+        regularReview = regular
+        privateReview = incognito
+    }
+    internal fun needsReview(mode: BrowsingMode) =
+        if (mode == BrowsingMode.PRIVATE) privateReview else regularReview
+    private val running by derivedStateOf { downloading != null }
+    internal fun hasTransfer(mode: BrowsingMode) =
+        needsReview(mode) || (mode == BrowsingMode.REGULAR && running)
     internal val hasDownloadResult by derivedStateOf { downloaded != null }
 
     fun updateDownload(item: WebTransfer?) {

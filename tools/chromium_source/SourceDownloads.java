@@ -3,6 +3,7 @@ package silverpoetry.rainium.source;
 import android.net.Uri;
 
 import org.chromium.build.annotations.Nullable;
+import org.chromium.chrome.browser.download.DangerousDownloadDialogBridge;
 import org.chromium.chrome.browser.download.items.OfflineContentAggregatorFactory;
 import org.chromium.components.offline_items_collection.ContentId;
 import org.chromium.components.offline_items_collection.OfflineContentProvider;
@@ -23,7 +24,8 @@ import silverpoetry.rainium.browser.DownloadPhase;
 import silverpoetry.rainium.chromium.SourceTransfers;
 
 /** Observe the existing download service. An initial snapshot cannot overwrite newer callbacks. */
-final class SourceDownloads implements OfflineContentProvider.Observer {
+final class SourceDownloads implements OfflineContentProvider.Observer,
+        DangerousDownloadDialogBridge.FileObserver {
     private final Map<String, ContentId> mLive = new HashMap<>();
     private final Set<String> mChanged = new HashSet<>();
     private final OfflineContentProvider mProvider = OfflineContentAggregatorFactory.get();
@@ -33,6 +35,7 @@ final class SourceDownloads implements OfflineContentProvider.Observer {
     void attach(SourceTransfers target) {
         mTarget = target;
         mLoading = true;
+        DangerousDownloadDialogBridge.attachFileObserver(this);
         mProvider.addObserver(this);
         mProvider.getAllItems(items -> {
             if (mTarget != target) return;
@@ -44,9 +47,20 @@ final class SourceDownloads implements OfflineContentProvider.Observer {
 
     void detach() {
         mTarget = null;
+        DangerousDownloadDialogBridge.detachFileObserver(this);
         mProvider.removeObserver(this);
         mLive.clear();
         mChanged.clear();
+    }
+
+    @Override public void onReview(DangerousDownloadDialogBridge.FileReview file) {
+        if (mTarget == null) return;
+        mTarget.requestReview(file.guid, file.name, file.bytes, file.origin, file.privateMode,
+                file::decide);
+    }
+
+    @Override public void onWithdraw(String guid) {
+        if (mTarget != null) mTarget.withdrawReview(guid);
     }
 
     boolean control(String key, DownloadCommand command) {

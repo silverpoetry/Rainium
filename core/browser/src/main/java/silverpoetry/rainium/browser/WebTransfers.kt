@@ -46,8 +46,18 @@ interface DownloadSource : AutoCloseable {
     fun enqueue(address: String): Boolean
 }
 
+/** One decision for a file held by Chromium. Identity, not a filename, authorizes a reply. */
+class DownloadReview(val id: Long, val name: String, val size: Long, val origin: String, val mode: BrowsingMode) {
+    override fun toString() = "DownloadReview()"
+}
+
 /** All methods, callbacks and close run on the browser thread. */
 interface WebTransfers {
+    fun watchReviews(mode: BrowsingMode, change: Consumer<List<DownloadReview>>): AutoCloseable {
+        change.accept(emptyList())
+        return AutoCloseable {}
+    }
+    fun decide(mode: BrowsingMode, review: DownloadReview, keep: Boolean): Boolean = false
     fun watch(mode: BrowsingMode, change: Consumer<List<WebTransfer>>): AutoCloseable
     fun control(mode: BrowsingMode, id: String, command: DownloadCommand): Boolean
     fun resolve(mode: BrowsingMode, reference: TransferReference, complete: Consumer<DownloadLinks?>): AutoCloseable

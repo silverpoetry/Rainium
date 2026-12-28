@@ -76,4 +76,96 @@ class SourceTransfersTest {
         assertEquals(0, notices)
         transfers.close()
     }
+
+    @Test fun reviewReplacesProgressAndRequiresTheRightWindowAndDecision() {
+        var running: WebTransfer? = null
+        var rows = emptyList<WebTransfer>()
+        var pending = emptyList<DownloadReview>()
+        var hidden = emptyList<DownloadReview>()
+        val answers = mutableListOf<Boolean>()
+        val badges = mutableListOf<Pair<Boolean, Boolean>>()
+        transfers.attention = { r, p -> badges.add(r to p) }
+        transfers.progress = { running = it }
+        val regular = BrowsingMode.REGULAR
+        val privateMode = BrowsingMode.PRIVATE
+        transfers.watch(regular) { rows = it }
+        transfers.watchReviews(regular) { pending = it }
+        transfers.watchReviews(privateMode) { hidden = it }
+        update("download:a", DownloadPhase.RUNNING)
+        assertNotNull(running)
+        transfers.requestReview("a", "sample.apk", 20, "local.test", false) { answers.add(it) }
+        transfers.requestReview("a", "sample.apk", 20, "local.test", false) { fail() }
+        val ticket = pending.single()
+        update("download:a", DownloadPhase.RUNNING)
+        transfers.removed("download:a")
+        assertTrue(rows.isEmpty())
+        assertNull(running)
+        assertTrue(hidden.isEmpty())
+        assertFalse(transfers.decide(privateMode, ticket, true))
+        assertEquals(true to false, badges.last())
+        transfers.requestReview("b", "sample.apk", 20, "local.test", true) { answers.add(it) }
+        assertEquals(true to true, badges.last())
+        assertTrue(transfers.decide(regular, ticket, true))
+        assertFalse(transfers.decide(regular, ticket, true))
+        assertTrue(pending.isEmpty())
+        assertEquals(false to true, badges.last())
+        assertTrue(transfers.decide(privateMode, hidden.single(), false))
+        assertEquals(false to false, badges.last())
+        assertEquals(listOf(true, false), answers)
+    }
+
+    @Test fun terminalEventsAndRecreationInvalidateOldButtons() {
+        val mode = BrowsingMode.REGULAR
+        var pending = emptyList<DownloadReview>()
+        val sub = transfers.watchReviews(mode) { pending = it }
+        fun review() = transfers.requestReview("item", "a.apk", 2, "example.org", false) { fail() }
+        review()
+        val first = pending.single()
+        transfers.withdrawReview("item")
+        assertTrue(pending.isEmpty())
+        review()
+        assertFalse(transfers.decide(mode, first, true))
+        update("download:item", null, media = 19)
+        assertTrue(pending.isEmpty())
+        sub.close()
+        transfers.removed("download:item")
+        review()
+        assertTrue(pending.isEmpty())
+        transfers.watchReviews(mode) { pending = it }
+        val last = pending.single()
+        transfers.close()
+        assertFalse(transfers.decide(mode, last, false))
+    }
+
+    @Test fun completedFilesCannotReturnToRunningOrReview() {
+        var running: WebTransfer? = null
+        var waiting = emptyList<DownloadReview>()
+        transfers.progress = { running = it }
+        transfers.watchReviews(BrowsingMode.REGULAR) { waiting = it }
+        update("download:finished", null, media = 21)
+        update("download:finished", DownloadPhase.RUNNING)
+        transfers.requestReview("finished", "done.apk", 42, "example.org", false) { fail() }
+        assertTrue(waiting.isEmpty())
+        assertNull(running)
+    }
+
+    @Test fun sameNamedFilesAndReentrantEventsHaveSeparateDecisions() {
+        val mode = BrowsingMode.REGULAR
+        var pending = emptyList<DownloadReview>()
+        val answers = mutableListOf<String>()
+        transfers.watchReviews(mode) { pending = it }
+        for (guid in listOf("first", "second")) {
+            transfers.requestReview(guid, "file.apk", 65, "example.org", false) { keep ->
+                answers += "$guid-$keep"
+                transfers.withdrawReview(guid)
+            }
+        }
+        val (first, second) = pending
+        assertNotEquals(first.id, second.id)
+        assertTrue(transfers.decide(mode, second, false))
+        assertEquals(first, pending.single())
+        assertFalse(transfers.decide(mode, second, true))
+        assertTrue(transfers.decide(mode, first, true))
+        assertEquals(listOf("second-false", "first-true"), answers)
+    }
 }

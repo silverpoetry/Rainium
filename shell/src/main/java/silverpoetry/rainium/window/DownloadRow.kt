@@ -14,7 +14,10 @@ import android.text.format.Formatter
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import silverpoetry.rainium.browser.DownloadReview
 import silverpoetry.rainium.browser.TransferRate
+import silverpoetry.rainium.design.ActionStyle
+import silverpoetry.rainium.design.BrowserButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -66,7 +69,7 @@ internal fun DownloadRow(item: Transfer, selecting: Boolean, selected: Boolean, 
     var menu by remember(item.key, selecting) { mutableStateOf(false) }
     val isSelected = selected
     val colors = MaterialTheme.colorScheme
-    val currentRate = if (item.state == TransferState.RUNNING) item.rate else null
+    val currentRate = if (item.state == TransferState.RUNNING && !item.finalizing) item.rate else null
     var stale by remember(currentRate, item.key) { mutableStateOf(false) }
     if (currentRate != null) LaunchedEffect(currentRate, item.key) {
         kotlinx.coroutines.delay((currentRate.sampledAt + TransferRate.STALL -
@@ -95,6 +98,7 @@ internal fun DownloadRow(item: Transfer, selecting: Boolean, selected: Boolean, 
                 if (!done) {
                     val live = when {
                         item.state != TransferState.RUNNING -> status
+                        item.finalizing -> "正在处理文件"
                         rateLabel == null -> "正在下载"
                         timeLabel == null -> rateLabel
                         else -> "$rateLabel  ·  $timeLabel"
@@ -118,9 +122,9 @@ internal fun DownloadRow(item: Transfer, selecting: Boolean, selected: Boolean, 
         },
         trailingContent = if (selecting) null else ({
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isNative && item.state == TransferState.RUNNING)
+                if (isNative && item.state == TransferState.RUNNING && !item.finalizing)
                     NamedIconButton("暂停下载", { action(FileAction.PAUSE) }) { Icon(Icons.Outlined.Pause, null) }
-                else if (isNative && item.resumable)
+                else if (isNative && item.resumable && item.state != TransferState.RUNNING)
                     NamedIconButton("继续下载", { action(FileAction.RESUME) }) { Icon(Icons.Outlined.PlayArrow, null) }
                 else if (failed && item.key is TransferKey.SystemJob)
                     NamedIconButton("重新下载", { action(FileAction.RETRY) }) { Icon(Icons.Outlined.Refresh, null) }
@@ -142,7 +146,7 @@ internal fun DownloadRow(item: Transfer, selecting: Boolean, selected: Boolean, 
                             CommandItem("另存为", Icons.Outlined.SaveAlt) { choose(FileAction.EXPORT) }
                             if (previous) CommandItem("取消关联", Icons.Outlined.LinkOff) { choose(FileAction.UNLINK) }
                         }
-                        if (isNative && item.state == TransferState.RUNNING)
+                        if (isNative && item.state == TransferState.RUNNING && !item.finalizing)
                             CommandItem("暂停下载", Icons.Outlined.Pause) { choose(FileAction.PAUSE) }
                         if (failed && item.key is TransferKey.SystemJob)
                             CommandItem("重新下载", Icons.Outlined.Refresh) { choose(FileAction.RETRY) }
@@ -217,4 +221,28 @@ internal fun FileConfirmation(type: FileAction, name: String, dismiss: () -> Uni
     }, dismissButton = {
         Action(dismiss) { Text(if (type == FileAction.CANCEL) "继续下载" else "返回") }
     })
+}
+
+/** Never offer Open, batch actions or a progress bar for an unpublished file. */
+@Composable
+internal fun DownloadReviewRow(review: DownloadReview, enabled: Boolean, decide: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val source = review.origin.ifBlank { "来源不明" }
+    val summary = if (review.size > 0) "$source  ·  " + Formatter.formatShortFileSize(context, review.size) else source
+    BrowserListItem(card = true, containerColor = colors.surface,
+        headlineContent = { Text(fileLabel(review.name), maxLines = 2, overflow = TextOverflow.MiddleEllipsis) },
+        supportingContent = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(summary, style = MaterialTheme.typography.bodySmall)
+                Text("此类文件可能有害，请仅在信任来源时保存。", color = colors.error,
+                    style = MaterialTheme.typography.bodyMedium)
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BrowserButton({ decide(false) }, Modifier.weight(1f), enabled, ActionStyle.Tonal,
+                        contentPadding = PaddingValues(horizontal = 8.dp)) { Text("取消") }
+                    BrowserButton({ decide(true) }, Modifier.weight(1f), enabled, ActionStyle.Outlined,
+                        contentPadding = PaddingValues(horizontal = 8.dp)) { Text("确认保存") }
+                }
+            }
+        })
 }

@@ -42,6 +42,21 @@ class LabTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             assert_gesture([820] * 4, [0] * 4, 820)
 
+    def test_file_review_uses_inert_payload_and_distinct_dispositions(self):
+        with serve(18765) as (site, port):
+            conn = HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                for kind in ("apk", "txt"):
+                    conn.request("GET", "/lab/sample." + kind)
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertIn(f"rainium-hold-{site.token[:8]}.{kind}",
+                                  response.getheader("Content-Disposition"))
+                    self.assertEqual(response.read(), FILE)
+                    self.assertFalse(FILE.startswith(b"PK"))
+            finally:
+                conn.close()
+
     def test_avc_range_and_render_evidence(self):
         with serve(18765, clip=b"test clip") as (site, port):
             conn = HTTPConnection("127.0.0.1", port, timeout=3)

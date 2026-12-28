@@ -7,7 +7,7 @@ import java.util.function.Consumer
 internal class BrowserTransfers(
     private val native: WebTransfers,
     private val packages: ExtensionTransfers,
-) : WebTransfers {
+) : WebTransfers by native {
     override fun watch(mode: BrowsingMode, change: Consumer<List<WebTransfer>>): AutoCloseable {
         if (mode != BrowsingMode.REGULAR) return native.watch(mode, change)
         var pages = emptyList<WebTransfer>()

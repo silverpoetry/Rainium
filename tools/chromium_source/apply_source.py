@@ -16,6 +16,9 @@ LIFECYCLE = "chrome/android/java/src/org/chromium/chrome/browser/init/ActivityLi
 FIRST_RUN = "chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java"
 NATIVE_PAGE = "chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java"
 NOTIFICATIONS = "chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionController.java"
+DOWNLOAD_TARGET = "chrome/browser/download/chrome_download_manager_delegate.cc"
+REVIEW_NATIVE = "chrome/browser/download/android/dangerous_download_dialog_bridge.cc"
+REVIEW_JAVA = "chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DangerousDownloadDialogBridge.java"
 DOWNLOAD_MESSAGE = "chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiControllerImpl.java"
 TOOLBAR = "chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java"
 PROMO = "chrome/browser/ui/android/default_browser_promo/java/src/org/chromium/chrome/browser/ui/default_browser_promo/DefaultBrowserPromoUtils.java"
@@ -118,6 +121,160 @@ def patch_native_page(text):
                     @Override public void destroy() {}
                 };
             }""")
+
+
+def patch_download_target(text):
+    # Reserve a distinct path up front. Never overwrite an existing file or
+    # change an explicit picker, extension conflict action, or managed policy.
+    anchor = """  if (base::android::device_info::is_desktop()) {
+    action = DownloadPathReservationTracker::UNIQUIFY;
+  }"""
+    return once(text, anchor, """  if (base::android::device_info::is_desktop() ||
+      (download->HasUserGesture() && !download_prefs_->PromptForDownload() &&
+       download->GetTargetDisposition() != download::DownloadItem::TARGET_DISPOSITION_PROMPT)) {
+    action = DownloadPathReservationTracker::UNIQUIFY;
+  }""")
+
+
+def patch_review_native(text):
+    # The controller still owns the file and all verdicts. Only file-type
+    # confirmation belongs to the download list. Never approve from a callback
+    # for a different verdict, including an out-of-date click after a scan.
+    anchor = '#include "components/url_formatter/elide_url.h"'
+    text = once(text, anchor, anchor + """
+#include "content/public/browser/browser_context.h"
+#include "content/public/browser/download_item_utils.h"
+""".rstrip())
+    text = once(text, "namespace {", """namespace {
+struct PendingFileReview : base::SupportsUserData::Data {
+  static inline constexpr char kKey = 0;
+  explicit PendingFileReview(download::DownloadDangerType type) : verdict(type) {}
+  const download::DownloadDangerType verdict;
+};
+
+bool ReviewChanged(download::DownloadItem* item) {
+  auto* request = static_cast<PendingFileReview*>(
+      item->GetUserData(&PendingFileReview::kKey));
+  return request &&
+         (item->GetState() != download::DownloadItem::IN_PROGRESS ||
+          item->IsUserConfirmed() || request->verdict != item->GetDangerType());
+}
+""")
+    text = once(text, "  // Don't show download again if it is already showing or done.", """
+  if (ReviewChanged(download_item)) {
+    DismissDialog(download_item);
+  }
+  // Don't show download again if it is already showing or done.""")
+    anchor = "  Java_DangerousDownloadDialogBridge_showDialog("
+    text = once(text, anchor, """  const auto verdict = download_item->GetDangerType();
+  auto* context = content::DownloadItemUtils::GetBrowserContext(download_item);
+  if (context && download_item->GetState() == download::DownloadItem::IN_PROGRESS &&
+      !download_item->IsUserConfirmed() &&
+      (verdict == download::DOWNLOAD_DANGER_TYPE_DANGEROUS_FILE ||
+       (verdict == download::DOWNLOAD_DANGER_TYPE_NOT_DANGEROUS &&
+        !download_item->IsDangerous()))) {
+    download_item->SetUserData(&PendingFileReview::kKey,
+                               std::make_unique<PendingFileReview>(verdict));
+    Java_DangerousDownloadDialogBridge_reviewFile(
+        env, java_object_, download_item->GetGuid(),
+        base::UTF8ToUTF16(download_item->GetFileNameToReportUser().value()),
+        download_item->GetTotalBytes(), GetDownloadDomain(download_item),
+        context->IsOffTheRecord());
+    return;
+  }
+""" + anchor)
+    text = once(text, "  if (download_item->IsDone()) {",
+                "  if (download_item->IsDone() || ReviewChanged(download_item)) {")
+    text = once(text, "    download_items_.erase(iter);", """    download_items_.erase(iter);
+    download_item->RemoveUserData(&PendingFileReview::kKey);""")
+    text = once(text, "    download_item->RemoveObserver(this);", """    download_item->RemoveObserver(this);
+    download_item->RemoveUserData(&PendingFileReview::kKey);""")
+    anchor = "  download->RemoveObserver(this);"
+    if text.count(anchor) != 2:
+        raise ValueError("Unexpected download decision paths")
+    return text.replace(anchor, anchor + """
+  const bool expired = ReviewChanged(download);
+  download->RemoveUserData(&PendingFileReview::kKey);
+  if (expired) {
+    return;
+  }""")
+
+
+def patch_review_java(text):
+    # Downloads are process-scoped. The registry never retains a window, tab,
+    # URL, or user profile. Windows detach observers when they close.
+    anchor = "public class DangerousDownloadDialogBridge {"
+    text = once(text, anchor, anchor + """
+    public interface FileObserver {
+        void onReview(FileReview item);
+        void onWithdraw(String guid);
+    }
+
+    private static final Map<String, FileReview> sFiles = new java.util.LinkedHashMap<>();
+    private static final ArrayList<FileObserver> sObservers = new ArrayList<>();
+
+    public static final class FileReview {
+        private final DangerousDownloadDialogBridge mOwner;
+        public final String guid;
+        public final String name;
+        public final long bytes;
+        public final String origin;
+        public final boolean privateMode;
+
+        private FileReview(DangerousDownloadDialogBridge owner, String guid, String name,
+                long bytes, String origin, boolean privateMode) {
+            mOwner = owner;
+            this.guid = guid;
+            this.name = name;
+            this.bytes = bytes;
+            this.origin = origin;
+            this.privateMode = privateMode;
+        }
+
+        public void decide(boolean keep) {
+            if (sFiles.get(guid) != this) return;
+            mOwner.withdrawFile(guid);
+            if (keep) {
+                mOwner.onAccepted(guid);
+            } else {
+                mOwner.onCancel(guid, null);
+            }
+        }
+    }
+
+    public static void attachFileObserver(FileObserver observer) {
+        if (sObservers.contains(observer)) return;
+        sObservers.add(observer);
+        for (FileReview item : new ArrayList<>(sFiles.values())) observer.onReview(item);
+    }
+
+    public static void detachFileObserver(FileObserver observer) {
+        sObservers.remove(observer);
+    }
+
+    @CalledByNative
+    private void reviewFile(@JniType("std::string") String guid,
+            @JniType("std::u16string") String name, long bytes,
+            @JniType("std::u16string") String origin, boolean privateMode) {
+        if (sFiles.containsKey(guid)) return;
+        FileReview file = new FileReview(this, guid, name, bytes, origin, privateMode);
+        sFiles.put(guid, file);
+        for (FileObserver observer : new ArrayList<>(sObservers)) observer.onReview(file);
+    }
+
+    private void withdrawFile(String guid) {
+        FileReview item = sFiles.get(guid);
+        if (item == null || item.mOwner != this) return;
+        sFiles.remove(guid);
+        for (FileObserver observer : new ArrayList<>(sObservers)) observer.onWithdraw(guid);
+    }
+""")
+    anchor = '    public void dismissDialog(@JniType("std::string") String guid) {'
+    text = once(text, anchor, anchor + """
+        withdrawFile(guid);""")
+    anchor = "    private void destroy() {"
+    return once(text, anchor, anchor + """
+        for (String guid : new ArrayList<>(sFiles.keySet())) withdrawFile(guid);""")
 
 
 def patch_download_message(text):
@@ -1717,6 +1874,9 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[FIRST_RUN] = "9f5d0251930549988c2a7a10e20312dac16cfe26afbf598f1f6b62248b278fb6"
     lab.PINS[NATIVE_PAGE] = "e5c7330facacdf0cfdc71d9e6eaa39f7a2a22d81847518f2af63d3ceffeb9d70"
     lab.PINS[NOTIFICATIONS] = "59e5d7311873f33104017f9291b483336a4aea76b4878735cdaaadb8dcf1ef5b"
+    lab.PINS[DOWNLOAD_TARGET] = "e6b4201fb980d4bb5e35321fd8f4657c01e5434a022635cc39d93ddf7bf6d993"
+    lab.PINS[REVIEW_NATIVE] = "a4449fff718a341d055e563896f287d16a8dd54d03141a28394812ba7d3dcbc3"
+    lab.PINS[REVIEW_JAVA] = "f456154eb4764ebeaaca49cb468729286ad9791f790d6cb4bd44d3bb7051636e"
     lab.PINS[DOWNLOAD_MESSAGE] = "375a6f8cb708aa44b85e53b5a0e8e57b7ea4c157685c81d93dee9c6a1c35a818"
     lab.PINS[TOOLBAR] = "a62469bece0541498e3408ff9d3144c3a932dc311d42b670e2ac99423e80d45a"
     lab.PINS[PROMO] = "175d2794803b72e67997ba89a4208763faef98712c8c5356f6600396f340bc76"
@@ -1826,6 +1986,9 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(FIRST_RUN): patch_first_run(base[FIRST_RUN]).encode(),
         Path(NATIVE_PAGE): patch_native_page(base[NATIVE_PAGE]).encode(),
         Path(NOTIFICATIONS): patch_notifications(base[NOTIFICATIONS]).encode(),
+        Path(DOWNLOAD_TARGET): (patch_download_target(base[DOWNLOAD_TARGET]) if embedded else base[DOWNLOAD_TARGET]).encode(),
+        Path(REVIEW_JAVA): patch_review_java(base[REVIEW_JAVA]).encode(),
+        Path(REVIEW_NATIVE): (patch_review_native(base[REVIEW_NATIVE]) if embedded else base[REVIEW_NATIVE]).encode(),
         Path(DOWNLOAD_MESSAGE): patch_download_message(base[DOWNLOAD_MESSAGE]).encode(),
         Path(TOOLBAR): patch_toolbar(base[TOOLBAR]).encode(),
         Path(PROMO): patch_promo(base[PROMO]).encode(),

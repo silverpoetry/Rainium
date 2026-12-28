@@ -204,10 +204,23 @@ bool SelectionPopupController::ShowSelectionMenu(
             with self.assertRaises(ValueError):
                 apply_source.patch_content_view(drift)
 
+    def test_download_conflict_keeps_picker_and_only_reserves_a_new_name(self):
+        site = """  if (base::android::device_info::is_desktop()) {
+    action = DownloadPathReservationTracker::UNIQUIFY;
+  }"""
+        patch = apply_source.patch_download_target(site)
+        self.assertIn("HasUserGesture()", patch)
+        self.assertIn("!download_prefs_->PromptForDownload()", patch)
+        self.assertIn("!= download::DownloadItem::TARGET_DISPOSITION_PROMPT", patch)
+        self.assertEqual(patch.count("DownloadPathReservationTracker::UNIQUIFY"), 1)
+        self.assertNotIn("OVERWRITE", patch)
+        with self.assertRaises(ValueError):
+            apply_source.patch_download_target(site + site)
+
     def test_independent_entry_points_reject_unknown_sources(self):
         for name in ("link_selection", "handle_menu", "extension_menu", "selection_header", "selection_native",
                      "selection_api", "selection_impl", "first_run", "native_page", "notifications", "startup", "promo", "toolbar",
-                     "download_message", "js_dialog", "js_tab", "context_menu", "hub_layout", "phone_layout",
+                     "download_target", "review_native", "review_java", "download_message", "js_dialog", "js_tab", "context_menu", "hub_layout", "phone_layout",
                      "status", "navigation", "lifecycle", "embedded_manifest", "page_actions", "media_save"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 getattr(apply_source, "patch_" + name)("unsupported")

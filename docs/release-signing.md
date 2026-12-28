@@ -43,7 +43,7 @@ apksigner.bat verify --verbose --print-certs $apk
 
 ### 持续更新小修
 
-在下一个正式版本之前，小修沿用当前 Release。递增 `SUFFIX` 和 `ANDROID_CODE`，使用相同签名。每次先提交对应公开源码，按照上面的构建和验收流程核对安装包。在当前 Release 单独维护 `Rainium-current-arm64-v8a.apk`、同名 `.sha256`、`current-build-info.json` 和 `Rainium-Paper-current.zip`。首次小修通过回下载校验后，将中英文首页下载按钮指向这个固定附件。在发布说明中标明小修的构建号、源码提交和校验文件。保留原始预览版的版本标签、附件和校验文件，不为每次小修另发 Release。
+在下一个正式版本之前，小修沿用当前 Release。递增 `SUFFIX` 和 `ANDROID_CODE`，使用相同签名。每次先提交对应公开源码，按照上面的构建和验收流程核对安装包。在当前 Release 单独维护 `Rainium-current-arm64-v8a.apk`、同名 `.sha256`、`current-build-info.json` 和 `Rainium-Paper-current.zip`。中英文首页的下载按钮指向回读验证过的固定附件。在发布说明中标明小修的构建号、源码提交和校验文件。保留原始预览版的版本标签、附件和校验文件，不为每次小修另发 Release。
 
 [首页下载入口](https://github.com/silverpoetry/Rainium#download)长期有效。应用内自动检查以正式的版本标签为准，小修不会逐一弹出通知。
 
@@ -54,3 +54,9 @@ apksigner.bat verify --verbose --print-certs $apk
 ```bash
 python3 -B tools/verify_release.py ./release v0.1.0-preview.6 "$(git rev-parse v0.1.0-preview.6^{commit})"
 ```
+
+在小修对应的源码提交下，下载上述四个固定附件后可独立验证小修包。使用构建记录里的源码提交，首发包的 SHA256SUMS 保持不变。
+
+~~~bash
+python3 -B tools/verify_release.py ./current v0.1.0-preview.6 "$(git rev-parse HEAD)" --current
+~~~

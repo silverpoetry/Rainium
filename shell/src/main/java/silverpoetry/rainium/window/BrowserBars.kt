@@ -162,7 +162,7 @@ internal fun NavigationBar(
     val reduced = history != null && history.pair.inserted &&
         top == null && (history.enabled || history.visible)
     val hostWidth = fit.addressDp - if (reduced) HistoryPair.BUTTON else 0
-    val transfer = editing == null && !editingAddress && mode == BrowsingMode.REGULAR && actions.hasTransfer
+    val transfer = editing == null && !editingAddress && actions.hasTransfer(mode)
     val needShortcut = transfer && fit.cells.none { it.command == DOWNLOADS }
     // Never squeeze a security warning or mutate a saved toolbar during a transfer.
     val shortcut = needShortcut && hostWidth >= 112 &&
@@ -263,8 +263,8 @@ internal fun NavigationBar(
                                     wide = true, dock = true, compactHost = compactHost, offsetDp = offset)
                                 if (shortcut) {
                                     IconButton(onClick = actions::showDownloads, modifier = Modifier.size(48.dp)
-                                        .semantics { contentDescription = "查看下载进度" }) {
-                                        TransferGlyph(actions)
+                                        .semantics { contentDescription = if (actions.needsReview(mode)) "有文件待确认保存" else "查看下载进度" }) {
+                                        TransferGlyph(actions, mode)
                                     }
                                 }
                             } else {
@@ -280,8 +280,8 @@ internal fun NavigationBar(
                                     }
                                     CompositionLocalProvider(LocalContentColor provides color) {
                                         if (tap == null) Icon(Symbols.Outlined.Add, null)
-                                        else if (transfer && tap == DOWNLOADS) TransferGlyph(actions)
-                                        else if (needShortcut && !shortcut && tap == MENU) TransferGlyph(actions, MENU)
+                                        else if (transfer && tap == DOWNLOADS) TransferGlyph(actions, mode)
+                                        else if (needShortcut && !shortcut && tap == MENU) TransferGlyph(actions, mode, MENU)
                                         else ToolbarGlyph(tap, count)
                                     }
                                 }
@@ -328,7 +328,14 @@ private fun addressCaution(state: WindowState): String? = when {
 }
 
 @Composable
-internal fun TransferGlyph(actions: BrowserActions, command: BrowserCommand = DOWNLOADS) {
+internal fun TransferGlyph(actions: BrowserActions, mode: BrowsingMode, command: BrowserCommand = DOWNLOADS) {
+    if (actions.needsReview(mode)) {
+        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+            ToolbarGlyph(command)
+            Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(MaterialTheme.colorScheme.error, CircleShape))
+        }
+        return
+    }
     val task = actions.downloading
     if (task == null) {
         ToolbarGlyph(command)

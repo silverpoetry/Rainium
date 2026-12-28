@@ -59,6 +59,7 @@ import silverpoetry.rainium.browser.DownloadSource
 import silverpoetry.rainium.browser.TabInfo
 import silverpoetry.rainium.browser.BrowsingMode
 import silverpoetry.rainium.browser.DownloadCommand
+import silverpoetry.rainium.browser.DownloadReview
 import silverpoetry.rainium.browser.NavigationPolicy
 import silverpoetry.rainium.browser.WebTransfers
 import silverpoetry.rainium.downloads.*
@@ -89,6 +90,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
     }
     var jobs by remember { mutableStateOf<List<Transfer>?>(null) }
     var native by remember(browser, mode) { mutableStateOf(emptyList<Transfer>()) }
+    var reviews by remember(browser, mode) { mutableStateOf(emptyList<DownloadReview>()) }
     var controller by remember(browser) { mutableStateOf<WebTransfers?>(null) }
     var revision by remember { mutableIntStateOf(0) }
     var writing by remember { mutableStateOf(false) }
@@ -135,7 +137,11 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
             native = rows
         }
         if (subscription == null && browser.policy.online) feedback.show("无法读取网页下载进度")
-        onDispose { subscription?.close() }
+        val holds = controller?.watchReviews(mode) { reviews = it }
+        onDispose {
+            holds?.close()
+            subscription?.close()
+        }
     }
 
     LaunchedEffect(manager, mode, observingList) {
@@ -302,7 +308,16 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
 
     val privateMode = mode == BrowsingMode.PRIVATE
     val canAdd = browser.policy.online && !privateMode
+    // A native task can switch to review or finish while its details or cancel
+    // confirmation is open. Do not retain actions on the old transfer.
+    fun obsolete(key: TransferKey?) = key is TransferKey.Browser && native.none { it.key == key }
+    if (observingList && obsolete(options?.first?.key)) SideEffect { options = null }
+    if (observingList && obsolete(confirmation?.first?.key)) SideEffect { confirmation = null }
+
     val requested = filter?.trim().orEmpty()
+    val awaiting = remember(reviews, requested) {
+        reviews.filter { it.name.contains(requested, ignoreCase = true) }
+    }
     val rows = remember(jobs, native, requested, privateMode) {
         val all = when {
             privateMode || jobs.isNullOrEmpty() -> native
@@ -423,7 +438,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                     if (privateMode) Text("仅显示无痕下载任务。已保存的文件可在系统下载目录查看。", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     if (jobs == null || removing) BrowserProgress(Modifier.fillMaxWidth())
-                    if (rows.isEmpty() && jobs != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (awaiting.isEmpty() && rows.isEmpty() && jobs != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(Icons.Outlined.FileDownload, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(if (requested.isNotEmpty()) "没有匹配的文件" else "暂无下载任务", Modifier.padding(16.dp),
@@ -435,6 +450,18 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                     val transfers = rememberLazyListState()
                     LazyColumn(Modifier.scrollSemantics(transfers), state = transfers,
                         contentPadding = PaddingValues(bottom = 24.dp)) {
+                        if (awaiting.isNotEmpty()) {
+                            item("pending-files", contentType = "section") {
+                                Text("待确认保存", Modifier.padding(start = if (miuix) 28.dp else 20.dp,
+                                    top = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge,
+                                    color = if (miuix) colors.onSurfaceVariant else colors.primary)
+                            }
+                            items(awaiting, key = { "review-${it.id}" }, contentType = { "review" }) { review ->
+                                DownloadReviewRow(review, observingList && !selecting && !removing) { keep ->
+                                    if (controller?.decide(mode, review, keep) == true) revision++
+                                }
+                            }
+                        }
                         for (completed in listOf(false, true)) {
                             val group = groups[completed] ?: continue
                             item("section-$completed", contentType = "section") {
