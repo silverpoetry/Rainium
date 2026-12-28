@@ -15,7 +15,7 @@ data class Toolbar(
     val kind: ToolbarKind,
     val buttons: List<BrowserCommand>,
     val holds: Map<BrowserCommand, BrowserCommand> = emptyMap(),
-    val autoHide: Boolean = kind == ToolbarKind.PHONE,
+    val autoHide: Boolean = true,
     val pins: MenuPins = MenuPins(),
     val extensions: List<String> = emptyList(),
     val gaps: Set<Int> = emptySet(),
@@ -27,6 +27,8 @@ data class Toolbar(
     val dock: DockLayout = DockLayout(),
     /** Tablet tools adjacent to the URL that share its capsule. Order stays in buttons. */
     val pageButtons: Set<BrowserCommand> = emptySet(),
+    /** Menu actions are visible by default. Keep explicit opt-outs across disable/enable. */
+    val hiddenMenuExtensions: Set<String> = emptySet(),
 ) {
     init {
         require(extensions.size <= kind.extensionLimit && extensions.distinct().size == extensions.size)
@@ -34,7 +36,8 @@ data class Toolbar(
         require(menuPositions.isEmpty() || menuPositions.size == menuExtensions.size &&
             menuPositions.zipWithNext().all { (left, right) -> left < right } &&
             menuPositions.all { it in 0 until pins.items.size + menuExtensions.size })
-        require(menuExtensions.size <= 12 && menuExtensions.distinct() == menuExtensions)
+        require(menuExtensions.distinct() == menuExtensions && menuExtensions.none { it in hiddenMenuExtensions })
+        require(hiddenMenuExtensions.all { it.length == 32 && it.all { c -> c in 'a'..'p' } })
         require(menuExtensions.all { it.length == 32 && it.all { c -> c in 'a'..'p' } })
         require(buttons.size + gaps.size <= kind.limit && gaps.all { it in 0 until buttons.size + gaps.size })
         require(overflow.all { it in 0 until buttons.size + gaps.size })
@@ -119,13 +122,26 @@ data class Toolbar(
         val addons = entries.filterIsInstance<MenuEntry.Addon>().map { it.id }
         val indices = entries.indices.filter { entries[it] is MenuEntry.Addon }
         return copy(pins = MenuPins(commands), menuExtensions = addons,
+            hiddenMenuExtensions = (hiddenMenuExtensions + menuExtensions) - addons.toSet(),
             menuPositions = indices.takeUnless { it.firstOrNull() == commands.size }.orEmpty())
+    }
+
+    // A new installation changes the projected menu, never the address bar
+    // or the saved order of unavailable items. Materialize only during editing.
+    fun withDefaultActions(enabled: Set<String>): Toolbar {
+        val added = enabled - hiddenMenuExtensions - menuExtensions.toSet()
+        if (added.isEmpty()) return this
+        val anchor = menu.indexOf(MenuEntry.Tool(EXTENSIONS))
+        var at = if (anchor < 0) menu.size else anchor + 1
+        while (menu.getOrNull(at) is MenuEntry.Addon) at++
+        return withMenu(menu.toMutableList().apply { addAll(at, added.map { MenuEntry.Addon(it) }) })
     }
 
     fun visibleMenu(home: Boolean, mode: BrowsingMode, canBack: Boolean, canForward: Boolean,
         enabled: Set<String>): List<MenuEntry> {
         val tools = pins.visible(home, mode, canBack, canForward)
-        return menu.filter {
+        val layout = if (mode == BrowsingMode.REGULAR) withDefaultActions(enabled) else this
+        return layout.menu.filter {
             when (it) {
                 is MenuEntry.Tool -> it.command in tools
                 is MenuEntry.Addon -> mode == BrowsingMode.REGULAR && it.id in enabled

@@ -10,6 +10,25 @@ class MixedMenuTest {
     private val second = Addon("b".repeat(32))
     private val toolbar = Toolbar.initial(ToolbarKind.TABLET)
 
+    @Test fun freshActionsJoinTheEditableMenuWithoutOverwritingOptOuts() {
+        val ids = linkedSetOf(first.id, second.id)
+        fun Toolbar.show() = visibleMenu(false, BrowsingMode.REGULAR, true, true, ids)
+        val menu = toolbar.show()
+        val at = menu.indexOf(Tool(EXTENSIONS)) + 1
+        assertEquals(listOf(first, second), menu.subList(at, at + 2))
+        val moved = listOf(second) + (menu - second - first)
+        val changed = toolbar.withDisplayedMenu(menu, moved)
+        assertEquals(moved, changed.show())
+        assertEquals(setOf(first.id), changed.hiddenMenuExtensions)
+        assertEquals(changed, changed.withDefaultActions(ids))
+        assertTrue(changed.toggleMenuExtension(first.id).show().contains(first))
+        assertTrue(toolbar.visibleMenu(false, BrowsingMode.PRIVATE, true, true, ids).none { it is Addon })
+        assertEquals(toolbar, toolbar.withDefaultActions(emptySet()))
+        assertEquals(20, toolbar.withDefaultActions((0..19).mapTo(linkedSetOf()) {
+            "a".repeat(30) + ('a' + it / 16) + ('a' + it % 16)
+        }).menuExtensions.size)
+    }
+
     @Test fun reorderAndRemovalPreserveRelativePositions() {
         val previous = toolbar.copy(menuExtensions = listOf(first.id, second.id))
         assertEquals(listOf(first, second), previous.menu.takeLast(2))
@@ -19,7 +38,8 @@ class MixedMenuTest {
         assertEquals(listOf(0, 3), changed.menuPositions)
         assertEquals(grid - first, changed.toggleMenuExtension(first.id).menu)
         assertEquals(grid - Tool(BOOKMARKS), changed.withMenu(grid - Tool(BOOKMARKS)).menu)
-        assertEquals(toolbar, toolbar.toggleMenuExtension(first.id).toggleMenuExtension(first.id))
+        assertEquals(toolbar.copy(hiddenMenuExtensions = setOf(first.id)),
+            toolbar.toggleMenuExtension(first.id).toggleMenuExtension(first.id))
         assertThrows(IllegalArgumentException::class.java) { changed.copy(menuPositions = listOf(1,1)) }
         assertThrows(IllegalArgumentException::class.java) { changed.copy(menuPositions = listOf(0,6)) }
         assertThrows(IllegalArgumentException::class.java) { changed.withMenu(grid + first) }

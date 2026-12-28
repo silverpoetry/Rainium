@@ -1,6 +1,6 @@
 # Rainium
 
-![Rainium Android Browser，山谷与湖面](docs/assets/cover.png)
+![Rainium Android Browser，暮雨](docs/assets/cover.png)
 
 [English](README_EN.md) · [安装与校验](docs/installation.md) · [使用指南](docs/features.md) · [隐私说明](docs/privacy.md) · [参与开发](CONTRIBUTING.md)
 
@@ -11,13 +11,13 @@
 
 Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromium 扩展、智能播放器和悬浮工具栏** 放在一起，保留国内浏览器常用的单手操作。首页只放时钟、搜索框和你添加的网站，默认没有资讯流。
 
-**[下载 Android 预览版 · ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.4/Rainium-v0.1.0-preview.4-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.4)　[更新日志](CHANGELOG.md)
+**[下载 Android 预览版 · ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.5/Rainium-v0.1.0-preview.5-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.5)　[更新日志](CHANGELOG.md)
 
 ## 在手机上
 
 | 主页 | 网页菜单 | 无痕标签 |
 | :---: | :---: | :---: |
-| ![手机主页和悬浮搜索栏](docs/assets/phone-home.png) | ![网页上的快捷菜单](docs/assets/phone-menu.png) | ![星空背景的无痕主页](docs/assets/phone-private.png) |
+| ![手机主页和悬浮搜索栏](docs/assets/phone-home.png) | ![网页上的快捷菜单](docs/assets/phone-menu.png) | ![深色雨纹的无痕主页](docs/assets/phone-private.png) |
 
 - **单手浏览**　左右滑动悬浮地址栏切换标签。向下阅读时可以让工具栏收成网址，轻点展开。
 - **常用操作放在手边**　打开菜单，点铅笔调整布局。书签、历史、下载、电脑版和本页视频都可以按使用习惯排列。
@@ -25,7 +25,7 @@ Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromi
 
 ## 在平板上
 
-![平板横屏下的小号时钟、顶部地址栏与标签页](docs/assets/tablet-home.png)
+![平板横屏的暮雨主页和顶部地址栏](docs/assets/tablet-home.png)
 
 宽屏下，标签页和地址栏可以移到顶部，常用操作分布在两侧。平板横屏、分屏小窗可以分别选择合适的工具栏布局。参见[手机与平板设置](docs/features.md#手机与平板)。
 
@@ -33,13 +33,15 @@ Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromi
 
 | 在网页上使用扩展 | 从网页进入播放器 |
 | :---: | :---: |
-| ![纸间扩展切换大字排版](docs/assets/tablet-paper-large.png) | ![Rainium 播放器、时间轴与倍速控制](docs/assets/tablet-player.png) |
+| ![纸间阅读模式与排版选项](docs/assets/tablet-paper-large.png) | ![Rainium 播放器、时间轴与倍速控制](docs/assets/tablet-player.png) |
 
-**[扩展](docs/features.md#使用扩展)**　普通标签中打开「菜单 → 扩展 → 扩展管理」，可加载已解压的 Manifest V3 扩展。也可以从 [Microsoft Edge 加载项](docs/features.md#从-microsoft-edge-加载项安装)的详情页添加扩展。试试仓库里的[纸间](examples/paper)，在支持的文章中切换字号和行距。桌面扩展对移动设备、商店安装和特定 API 的要求不同，建议逐个验证。
+**[扩展](docs/features.md#使用扩展)**　普通标签中打开「菜单 → 扩展 → 扩展管理」，可加载已解压的 Manifest V3 扩展。也可以从 [Microsoft Edge 加载项](docs/features.md#从-microsoft-edge-加载项安装)的详情页添加扩展。随浏览器启用的[纸间](examples/paper)可以把网页正文或选中文字排成一页，打开文章后点「菜单 → 纸间」即可阅读。桌面扩展对移动设备、商店安装和特定 API 的要求不同，建议逐个验证。
 
 **[智能播放器](docs/features.md#智能播放器)**　先在网页中播放视频，再点浮动工具条上的「播放器」。同页有多个视频时可从「本页视频」选择。支持倍速、滑动调节、画中画及适用场景下的后台播放。网站鉴权、受保护媒体和部分直播流可能仍需网页原生播放器。
 
-手机竖屏和平板横屏均直接截自实体设备。截图保留应用的原始分辨率，普通页面从系统状态栏下沿开始，全屏播放器展示完整屏幕。文中的「山间来信」和无声短片由本地演示站点提供，扩展面板使用仓库里的「纸间」示例。
+普通主页的「暮雨」和无痕主页的「夜航」由同一套[矢量绘制代码](shell/src/main/java/silverpoetry/rainium/window/RainArtwork.kt)按窗口尺寸绘制。
+
+手机竖屏和平板横屏均直接截自实体设备。截图保留应用的原始分辨率，普通页面从系统状态栏下沿开始，全屏播放器展示完整屏幕。主页的网站和图标仅为截图示例，安装后由你自行添加。文章和无声短片由本地演示站点提供，阅读页面由内置扩展「纸间」生成。
 
 ## 第一次安装
 

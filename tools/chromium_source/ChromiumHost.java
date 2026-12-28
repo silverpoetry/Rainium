@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import silverpoetry.rainium.chromium.ScrollTracking;
+import silverpoetry.rainium.chromium.VideoOutput;
 import silverpoetry.rainium.chromium.SourceTab;
 import silverpoetry.rainium.chromium.SourceTabs;
 import silverpoetry.rainium.chromium.SourceViewport;
@@ -87,11 +88,22 @@ public final class ChromiumHost implements SourceTabs {
         schedule();
     }
 
+    // Give the focused document the same one-shot close request for native
+    // dialogs, popovers and extension readers, including external entry tabs.
+    private boolean closeDocumentOverlay() {
+        var page = currentPage();
+        if (page == null) return false;
+        var frame = page.getFocusedFrame();
+        if (frame == null) frame = page.getMainFrame();
+        return frame.isRenderFrameLive() && frame.signalCloseWatcherIfActive();
+    }
+
     @Override public boolean leaveExternal() {
         Tab tab = current();
         if (tab == null || tab.getId() != mExternal || tab.canGoBack() ||
                 tab.isOffTheRecord() || tab.getLaunchType() != org.chromium.chrome.browser.tab.TabLaunchType.FROM_EXTERNAL_APP)
             return false;
+        if (closeDocumentOverlay()) return true;
         mExternal = Tab.INVALID_TAB_ID;
         return mActivity.moveTaskToBack(true);
     }
@@ -203,6 +215,12 @@ public final class ChromiumHost implements SourceTabs {
                 visual(ok -> {
                     if (ok && tab == current()) launch.documentReady(key);
                 });
+            }
+            // TabWebContentsDelegateAndroidImpl forwards CloseWatcher changes
+            // to TabObserver, not to the activity's TabDelegateFactory. A modal
+            // can be injected by an extension without a tap in the document.
+            @Override public void onDidChangeCloseSignalInterceptStatus() {
+                if (mActive && mViewport == viewport) viewport.pageFrame();
             }
             @Override public void onDidChangeThemeColor(Tab tab, int color) {
                 if (tab == current()) viewport.pageFrame();
@@ -465,7 +483,7 @@ public final class ChromiumHost implements SourceTabs {
     public boolean goBack() {
         Tab tab = current();
         if (tab == null) return false;
-        if (mPort.exitExclusiveAccess()) return true;
+        if (mPort.exitExclusiveAccess() || closeDocumentOverlay()) return true;
         if (!tab.canGoBack()) {
             // A script-created child with no remaining history returns to its
             // live opener. Never cross profiles, or evict a pinned tab.
@@ -576,6 +594,16 @@ public final class ChromiumHost implements SourceTabs {
         var frame = page.getMainFrame();
         frame.insertVisualStateCallback(ok -> done.accept(
                 ok && currentPage() == page && page.getMainFrame() == frame));
+    }
+
+    @Override public @Nullable VideoOutput videoOutput(String address, int id) {
+        Tab tab = current();
+        WebContents page = currentPage();
+        if (tab == null || page == null || id <= 0 ||
+                !address.equals(page.getLastCommittedUrl().getSpec())) return null;
+        return new VideoSurface(mPort, tab, id,
+                () -> tab == current() && page == currentPage() &&
+                        address.equals(page.getLastCommittedUrl().getSpec()));
     }
 
     @Override public void evaluatePage(String address, String script, Consumer<@Nullable String> done) {

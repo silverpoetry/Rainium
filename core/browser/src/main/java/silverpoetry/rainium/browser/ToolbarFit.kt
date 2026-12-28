@@ -148,14 +148,16 @@ data class ToolbarFit private constructor(
  * privacy or a missing extension keep their places in the persistent menu. */
 fun Toolbar.withDisplayedMenu(before: List<MenuEntry>, after: List<MenuEntry>): Toolbar {
     require(before.distinct() == before && after.distinct() == after)
-    require(menu.filter { it in before } == before)
+    val visible = before.filterIsInstance<MenuEntry.Addon>().mapTo(linkedSetOf()) { it.id }
+    val layout = withDefaultActions(visible)
+    require(layout.menu.filter { it in before } == before)
     val existing = after.filter { it in before }.iterator()
     val next = buildList {
-        for (item in menu) when {
+        for (item in layout.menu) when {
             item !in before -> add(item)
             item in after -> add(existing.next())
         }
         addAll(after.filterNot { it in before })
     }
-    return withMenu(next)
+    return layout.withMenu(next)
 }

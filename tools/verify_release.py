@@ -40,6 +40,12 @@ def verify(folder, tag, commit):
     for file in (apk, example):
         require(info["artifacts"][file.name] == {"bytes": file.stat().st_size, "sha256": sums[file]},
                 f"Inconsistent metadata for {file.name}")
+    source = Path(__file__).resolve().parents[1] / "examples/paper"
+    with ZipFile(example) as paper:
+        expected = {p.name for p in source.iterdir() if p.is_file()}
+        require(sorted(paper.namelist()) == sorted(expected), "Wrong Paper archive contents")
+        for name in expected:
+            require(paper.read(name) == (source / name).read_bytes(), f"Wrong Paper source {name}")
     result = subprocess.check_output(
         [shutil.which("apksigner") or "apksigner", "verify", "--print-certs", str(apk)],
         encoding="utf-8", errors="replace")

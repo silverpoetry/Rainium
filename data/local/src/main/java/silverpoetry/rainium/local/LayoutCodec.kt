@@ -95,17 +95,19 @@ internal object LayoutCodec {
         val gaps = json.optJSONArray("gaps")?.let { a -> List(a.length()) { a.getInt(it) }.toSet() }.orEmpty()
         val shortcuts = json.optJSONArray("menuExtensions")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
         val positions = json.optJSONArray("menuPositions")?.let { a ->
-            require(a.length() <= 12)
+            require(a.length() <= shortcuts.size)
             List(a.length()) { a.getInt(it) }
         }.orEmpty()
         val overflow = json.optJSONArray("overflow")?.let { a ->
             require(a.length() <= kind.limit)
             List(a.length()) { a.getInt(it) }.toSet()
         }.orEmpty()
-        val base = Toolbar(kind, buttons, holds, json.optBoolean("autoHide", kind == ToolbarKind.PHONE),
+        val base = Toolbar(kind, buttons, holds, json.optBoolean("autoHide", true),
             pins, extensions, gaps, shortcuts, positions, overflow,
             dock = if (kind == ToolbarKind.PHONE && json.has("dock")) dock(json.getJSONObject("dock")) else DockLayout(),
-            pageButtons = pageButtons).compactTablet()
+            hiddenMenuExtensions = json.optJSONArray("hiddenMenuExtensions")?.let { a ->
+                List(a.length()) { a.getString(it) }.toSet()
+            }.orEmpty(), pageButtons = pageButtons).compactTablet()
         return if (!json.has("order27")) {
             val order = if (pins.items == MenuPins.legacy) MenuPins()
                 else MenuPins((pins.items + MenuPins.defaults).distinct())
@@ -166,6 +168,7 @@ internal object LayoutCodec {
             .put("order27", true).put("gaps", JSONArray(toolbar.gaps))
             .apply { if (toolbar.kind == ToolbarKind.PHONE) put("dock", dock(toolbar.dock)) }
             .put("menuExtensions", JSONArray(toolbar.menuExtensions))
+            .put("hiddenMenuExtensions", JSONArray(toolbar.hiddenMenuExtensions.toList()))
             .put("menuPositions", JSONArray(toolbar.menuPositions))
             .put("overflow", JSONArray(toolbar.overflow.sorted()))
             .put("extensions", JSONArray(toolbar.extensions))

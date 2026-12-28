@@ -6,7 +6,7 @@
 
 Rainium is an Android browser for phones and tablets. It pairs Chromium extensions and a video player with floating controls designed for one-handed browsing. The home page shows a clock, search and your shortcuts, without a news feed. The interface is primarily in Simplified Chinese.
 
-**[Download the ARM64 preview](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.4/Rainium-v0.1.0-preview.4-arm64-v8a.apk)** · [Release notes and checksums](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.4)
+**[Download the ARM64 preview](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.5/Rainium-v0.1.0-preview.5-arm64-v8a.apk)** · [Release notes and checksums](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.5)
 
 ## On a phone
 
@@ -18,17 +18,17 @@ Swipe across the floating address bar to switch tabs. Choose which actions appea
 
 ## On a tablet
 
-![Tablet home page with a small clock, tabs and address bar at the top](docs/assets/tablet-home.png)
+![Rain at dusk and floating controls on a tablet](docs/assets/tablet-home.png)
 
 Use a top tab strip on wide windows and a compact layout in split screen. The layout choices are stored separately.
 
 | Manifest V3 extension | Video player |
 | :---: | :---: |
-| ![Text size extension](docs/assets/tablet-paper-large.png) | ![Video controls](docs/assets/tablet-player.png) |
+| ![Paper reader and typography controls](docs/assets/tablet-paper-large.png) | ![Video controls](docs/assets/tablet-player.png) |
 
-Load an unpacked extension from the extension manager in a regular tab. The [Paper example](examples/paper) adjusts text size and line spacing. Extension compatibility varies. For supported web videos, use the floating controls to switch to the player. Protected media and some live streams may require the website's own player.
+Load an unpacked extension from the extension manager in a regular tab. [Paper](examples/paper) ships enabled. Open it from the main menu to read an article or a text selection and adjust typography and colors. Extension compatibility varies. For supported web videos, use the floating controls to switch to the player. Protected media and some live streams may require the website's own player.
 
-Captured on a physical phone in portrait and a tablet in landscape at native resolution. Screenshots start below the system status bar, except for the full-screen video player. A local demo site serves the article and silent clip. The extension panel shows the Paper example included in this repository.
+Regular and private tabs have separate vector scenes. Captured on a physical phone in portrait and a tablet in landscape at native resolution. Screenshots start below the system status bar, except for the full-screen video player. Home shortcuts were added for these screenshots and are not preinstalled. A local demo site serves the article and silent clip. The reader is the bundled Paper extension.
 
 ## Install and build
 

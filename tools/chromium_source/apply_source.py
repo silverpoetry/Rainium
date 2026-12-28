@@ -203,6 +203,7 @@ def patch_js_tab(text):
 # conversions and Chromium's install dialog. No web-exposed API is added.
 EXTENSION_UTIL = "chrome/browser/ui/android/extensions/java/src/org/chromium/chrome/browser/ui/extensions/ExtensionUtilBridge.java"
 EXTENSION_NATIVE = "chrome/browser/ui/android/extensions/extension_util_bridge.cc"
+EXTENSION_PREFS = "extensions/browser/extension_prefs.cc"
 
 
 NTP_PROMPT = "chrome/browser/ui/extensions/settings_overridden_params_providers.cc"
@@ -216,11 +217,49 @@ def patch_ntp_prompt(text):
                 "      !BUILDFLAG(IS_ANDROID);")
 
 
+BUNDLE_CHECK = "chrome/browser/extensions/extension_safety_check_utils.cc"
+BUNDLE_API = "chrome/browser/extensions/extension_safety_check_utils.h"
+BUNDLE_LOCATION = "chrome/browser/extensions/api/developer_private/extension_info_generator.cc"
+
+
+def patch_bundle_origin(text, identities):
+    # Only the off-store origin test consumes the APK's own registry. No
+    # changes to the warning priority, blocklist, policy or user preferences.
+    key = "namespace ExtensionSafetyCheckUtils {"
+    text = once(text, key, key + """
+
+bool IsRainiumDefault(const Extension& extension) {
+  if (!extension.was_installed_by_default() || extension.was_installed_by_oem() ||
+      extension.location() != mojom::ManifestLocation::kInternal) {
+    return false;
+  }
+  return """ + identities + """;
+}
+""")
+    key = "  // Leave command-line extensions out for now"
+    return once(text, key, """  // APK defaults have a known non-store source, including while disabled.
+  if (ExtensionSafetyCheckUtils::IsRainiumDefault(extension)) {
+    return false;
+  }
+""" + key)
+
+
+def patch_bundle_location(text):
+    key = "  } else if (extension.was_installed_by_default() &&"
+    return once(text, key, """  } else if (ExtensionSafetyCheckUtils::IsRainiumDefault(extension)) {
+    info.location = developer::Location::kInstalledByDefault;
+""" + key)
+
+
 def patch_extension_util(text):
     text = once(text, "import org.chromium.base.ContentUriUtils;",
                 "import org.chromium.base.Callback;\nimport org.chromium.base.ContentUriUtils;")
     key = "    @NativeMethods\n    interface Natives {"
-    return once(text, key, """    public static String newTabOverride(Profile profile) {
+    return once(text, key, """    public static void ensureBundledActions(Profile profile) {
+        ExtensionUtilBridgeJni.get().ensureBundledActions(profile);
+    }
+
+    public static String newTabOverride(Profile profile) {
         return ExtensionUtilBridgeJni.get().newTabOverride(profile);
     }
 
@@ -234,6 +273,8 @@ def patch_extension_util(text):
     }
 
 """ + key + """
+        void ensureBundledActions(@JniType("Profile*") Profile profile);
+
         @JniType("std::string") String newTabOverride(@JniType("Profile*") Profile profile);
 
         int installedState(@JniType("Profile*") Profile profile, @JniType("std::string") String id);
@@ -245,6 +286,14 @@ def patch_extension_util(text):
                 @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
                         Callback<String> done);
 """)
+
+
+def patch_extension_prefs(text):
+    # The uninstaller deletes the files immediately. Do not let a killed
+    # Android process leave a stale registry entry for a missing directory.
+    anchor = "  DeleteExtensionPrefs(extension_id);\n}\n\nstd::string ExtensionPrefs::GetVersionString("
+    return once(text, anchor, anchor.replace(
+        "\n}", "\n  prefs_->CommitPendingWrite();\n}"))
 
 
 def patch_extension_native(text):
@@ -341,7 +390,16 @@ static void JNI_ExtensionUtilBridge_InstallPackage(
 
 def patch_edge_java(text):
     key = "    @NativeMethods\n    interface Natives {"
-    return once(text, key, """    // One foreground request per appearance change. No pixel capture.
+    return once(text, key, """    public static void videoSurface(Tab tab, int videoId, boolean presenting, Callback<long @Nullable []> callback) {
+        TabContentManagerJni.get().videoSurface(tab, videoId, presenting, callback);
+    }
+
+    public static boolean presentVideo(Object output, Object window, long[] id,
+            int width, int height, boolean attach) {
+        return TabContentManagerJni.get().presentVideo(output, window, id, width, height, attach);
+    }
+
+    // One foreground request per appearance change. No pixel capture.
     public static void readViewportEdges(Tab tab, Callback<int @Nullable []> callback) {
         TabContentManagerJni.get().readViewportEdges(tab, callback);
     }
@@ -353,6 +411,13 @@ def patch_edge_java(text):
     }
 
 """ + key + """
+        void videoSurface(@JniType("TabAndroid*") Tab tab, int videoId, boolean presenting,
+                @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
+                        Callback<long @Nullable []> callback);
+
+        boolean presentVideo(Object output, Object window,
+                @JniType("std::vector<int64_t>") long[] id, int width, int height, boolean attach);
+
         void readViewportEdges(
                 @JniType("TabAndroid*") Tab tab,
                 @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
@@ -491,6 +556,8 @@ class WebLocalFrame;
 // attached bottom 2, complex cover 4 or constrained scrolled background 8).
 // An unavailable document returns zero in every field.
 BLINK_EXPORT std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* frame);
+BLINK_EXPORT std::array<uint64_t, 6> RainiumVideoSurface(
+    WebLocalFrame* frame, int world, int video_id, bool presenting);
 
 }  // namespace blink
 
@@ -498,11 +565,40 @@ BLINK_EXPORT std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* frame);
 """
 
 
+def patch_persistent_video(text):
+    # Both the platform PiP path and a second Rainium compositor must receive
+    # frames even while the original element is occluded. Move the original
+    # submission toggle to their shared decoder lifetime, leaving the inline
+    # layer, display type and document events alone.
+    text = once(text, """    PostCrossThreadTask(
+        *vfc_task_runner_, FROM_HERE,
+        CrossThreadBindOnce(
+            &VideoFrameCompositor::SetForceSubmit,
+            CrossThreadUnretained(compositor_.get()),
+            display_type ==
+                WebMediaPlayer::DisplayType::kVideoPictureInPicture));
+
+""", "")
+    hook = "void WebMediaPlayerImpl::SetPersistentState(bool value) {"
+    return once(text, hook, hook + """
+  if (surface_layer_for_video_enabled_) {
+    PostCrossThreadTask(
+        *vfc_task_runner_, FROM_HERE,
+        CrossThreadBindOnce(&VideoFrameCompositor::SetForceSubmit,
+                            CrossThreadUnretained(compositor_.get()), value));
+  }""")
+
+
 def patch_blink_edges(text):
     include = '#include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"'
     text = once(text, include, include + """
 
 #include "third_party/blink/public/web/web_rainium_edges.h"
+#include "third_party/blink/public/platform/web_media_player.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_html_video_element.h"
+#include "third_party/blink/renderer/core/html/media/html_video_element.h"
+#include "third_party/blink/renderer/core/html/html_dialog_element.h"
+#include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/css/properties/css_property_instances.h"
 #include "third_party/blink/renderer/core/css/properties/longhands.h"
 #include "third_party/blink/renderer/core/dom/document_lifecycle.h"
@@ -513,7 +609,64 @@ def patch_blink_edges(text):
 #include "third_party/blink/renderer/core/style/computed_style.h"
 """)
     end = "}  // namespace blink\n"
-    return once(text, end, """std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* web_frame) {
+    return once(text, end, """std::array<uint64_t, 6> RainiumVideoSurface(
+    WebLocalFrame* web_frame, int world, int video_id, bool presenting) {
+  auto* frame = web_frame ? To<WebLocalFrameImpl>(web_frame)->GetFrame() : nullptr;
+  if (!frame || !frame->IsAttached() || !frame->IsOutermostMainFrame() ||
+      !frame->DomWindow() || !frame->GetDocument() || video_id <= 0 ||
+      !frame->GetDocument()->IsActive() || frame->GetDocument()->IsPrerendering() ||
+      !frame->GetDocument()->Url().ProtocolIsInHttpFamily()) {
+    return {};
+  }
+  auto* isolate = frame->DomWindow()->GetIsolate();
+  v8::HandleScope scope(isolate);
+  auto context = web_frame->GetScriptContextFromWorldId(isolate, world);
+  if (context.IsEmpty()) {
+    return {};
+  }
+  v8::Context::Scope context_scope(context);
+  v8::TryCatch guard(isolate);
+  v8::Local<v8::Value> selected;
+  v8::Local<v8::Value> key;
+  if (!context->Global()->Get(context, v8::String::NewFromUtf8Literal(
+          isolate, "__rainiumSelectedId")).ToLocal(&key) ||
+      !key->IsInt32() || key.As<v8::Int32>()->Value() != video_id ||
+      !context->Global()->Get(context, v8::String::NewFromUtf8Literal(
+          isolate, "__rainiumSelectedVideo")).ToLocal(&selected)) {
+    return {};
+  }
+  auto* element = V8HTMLVideoElement::ToWrappable(isolate, selected);
+  if (!element || !element->isConnected() ||
+      &element->GetDocument() != frame->GetDocument() || element->IsEncrypted()) {
+    return {};
+  }
+  auto* player = element->GetWebMediaPlayer();
+  if (!player || !player->HasVideo()) {
+    return {};
+  }
+  if (!presenting) {
+    player->SetPersistentState(element->GetDisplayType() ==
+                               WebMediaPlayer::DisplayType::kVideoPictureInPicture);
+    return {};
+  }
+  // Promote the decoder to a compositable surface only. Do not enter the
+  // document's Fullscreen API or PictureInPictureController.
+  if (!player->GetSurfaceId()) {
+    player->OnRequestPictureInPicture();
+  }
+  auto surface = player->GetSurfaceId();
+  if (!surface || !surface->is_valid()) {
+    return {};
+  }
+  player->SetPersistentState(true);
+  const auto& sink = surface->frame_sink_id();
+  const auto& local = surface->local_surface_id();
+  return {sink.client_id(), sink.sink_id(), local.parent_sequence_number(),
+          local.child_sequence_number(), local.embed_token().GetHighForSerialization(),
+          local.embed_token().GetLowForSerialization()};
+}
+
+std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* web_frame) {
   ScriptForbiddenScope no_script;
   auto* frame = web_frame ? To<WebLocalFrameImpl>(web_frame)->GetFrame() : nullptr;
   if (!frame || !frame->IsAttached() || !frame->IsOutermostMainFrame() ||
@@ -586,6 +739,32 @@ def patch_blink_edges(text):
   if (viewport.width() <= 2 * margin || viewport.height() <= 2 * margin) {
     return result;
   }
+  // A modal lives in the document top layer, including inside closed shadow
+  // trees. The root scroll paint below it does not belong to this surface.
+  // Read its own fill even if an inner scroller wins both edge hit tests.
+  if (auto* modal = document->ActiveModalDialog()) {
+    const auto* layer = modal->GetLayoutObject();
+    if (layer && layer->IsBox() && layer->IsFixedPositioned()) {
+      const auto& box = To<LayoutBox>(*layer);
+      const auto bounds = box.LocalRectToAbsoluteQuad(
+          box.PhysicalBorderBoxRect()).BoundingBox();
+      const auto& style = layer->Style();
+      if (bounds.x() <= viewport.x() + margin &&
+          bounds.right() >= viewport.right() - margin &&
+          bounds.y() <= viewport.y() + margin &&
+          bounds.bottom() >= viewport.bottom() - margin &&
+          style.Visibility() == EVisibility::kVisible && style.Opacity() >= .99f) {
+        const auto fill = background(*layer);
+        if (!forced && fill.IsOpaque() && !style.HasBackgroundImage()) {
+          return {result[0], fill.Rgb(), fill.Rgb(), 3u};
+        }
+        // Never allow text from underneath a full-screen dialog to bleed
+        // through a reserved strip, even for an image or translucent fill.
+        return {result[0], 0, 0, 2u};
+      }
+    }
+  }
+
   const auto read_edge = [&](bool bottom, uint32_t& color) -> bool {
     const float y = bottom ? viewport.bottom() - margin : viewport.y() + margin;
     HitTestLocation point(gfx::PointF(viewport.CenterPoint().x(), y));
@@ -658,7 +837,10 @@ def patch_blink_edges(text):
     const float min_width = 0.9f * (viewport.width() - 2 * margin);
     const auto rect = bounds(*bar);
     if (rect.width() < min_width || rect.height() <= 10 * zoom ||
-        rect.height() >= 0.9f * viewport.height() ||
+        (rect.height() >= 0.9f * viewport.height() &&
+         (!bar->IsFixedPositioned() || !background(*bar).IsOpaque() ||
+          bar->Style().Opacity() < .99f || rect.y() > viewport.y() + margin ||
+          rect.bottom() < viewport.bottom() - margin)) ||
         rect.y() > y || rect.bottom() < y ||
         bar->Style().Visibility() != EVisibility::kVisible ||
         bar->Style().Opacity() < 0.1f) {
@@ -727,20 +909,33 @@ def patch_frame_messages(text):
     return once(text, anchor, anchor + """
   // One asynchronous read of already-laid-out main frame edges.
   RainiumViewportEdges() => (uint32 page, uint32 top, uint32 bottom, uint32 flags);
+  // Only for the selected video in the browser's isolated world. No frame pixels.
+  RainiumVideoSurface(int32 video_id, bool presenting) => (uint32 client, uint32 sink, uint32 parent_seq,
+      uint32 child_seq, uint64 high, uint64 low);
 """)
 
 
 def patch_frame_header(text):
     anchor = "  // chrome::mojom::ChromeRenderFrame:"
     return once(text, anchor, anchor + """
-  void RainiumViewportEdges(RainiumViewportEdgesCallback callback) override;""")
+  void RainiumViewportEdges(RainiumViewportEdgesCallback callback) override;
+  void RainiumVideoSurface(int32_t video_id, bool presenting, RainiumVideoSurfaceCallback callback) override;""")
 
 
 def patch_frame_observer(text):
     anchor = '#include "chrome/renderer/chrome_render_frame_observer.h"'
-    text = once(text, anchor, anchor + '\n#include "third_party/blink/public/web/web_rainium_edges.h"')
+    text = once(text, anchor, anchor + '\n#include "chrome/common/chrome_isolated_world_ids.h"'
+                '\n#include "third_party/blink/public/web/web_rainium_edges.h"')
     anchor = "ChromeRenderFrameObserver::~ChromeRenderFrameObserver() = default;"
     return once(text, anchor, anchor + """
+
+void ChromeRenderFrameObserver::RainiumVideoSurface(
+    int32_t video_id, bool presenting, RainiumVideoSurfaceCallback callback) {
+  const auto surface = blink::RainiumVideoSurface(
+      render_frame()->GetWebFrame(), ISOLATED_WORLD_ID_CHROME_INTERNAL, video_id, presenting);
+  std::move(callback).Run(surface[0], surface[1], surface[2], surface[3],
+                          surface[4], surface[5]);
+}
 
 void ChromeRenderFrameObserver::RainiumViewportEdges(
     RainiumViewportEdgesCallback callback) {
@@ -752,13 +947,90 @@ void ChromeRenderFrameObserver::RainiumViewportEdges(
 def patch_edge_native(text):
     header = '#include "chrome/browser/android/compositor/tab_content_manager.h"'
     text = once(text, header, header + """
+#include "base/android/jni_array.h"
+#include "cc/slim/surface_layer.h"
+#include "components/thin_webview/compositor_view.h"
+#include "ui/android/window_android.h"
+#include "ui/android/window_android_compositor.h"
 #include "chrome/common/chrome_render_frame.mojom.h"
 #include "mojo/public/cpp/bindings/associated_remote.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 """)
     key = "static jni_zero::JniUniquePtr<TabContentManager> JNI_TabContentManager_Init("
-    return once(text, key, """static void JNI_TabContentManager_ReadViewportEdges(
+    return once(text, key, """static void JNI_TabContentManager_VideoSurface(
+    JNIEnv* env,
+    TabAndroid* tab,
+    int32_t video_id,
+    bool presenting,
+    base::OnceCallback<void(const base::android::JavaRef<jobject>&)> callback) {
+  auto* contents = tab ? tab->GetContents() : nullptr;
+  auto* frame = contents && !contents->IsBeingDestroyed()
+                    ? contents->GetPrimaryMainFrame() : nullptr;
+  if (!frame || !frame->IsRenderFrameLive() || video_id <= 0) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame> remote;
+  frame->GetRemoteAssociatedInterfaces()->GetInterface(&remote);
+  auto* service = remote.get();
+  auto reply = base::BindOnce(
+      [](mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame> keep_alive,
+         base::OnceCallback<void(const base::android::JavaRef<jobject>&)> done,
+         uint32_t client, uint32_t sink, uint32_t parent, uint32_t child,
+         uint64_t high, uint64_t low) {
+        if (!high && !low) {
+          std::move(done).Run(nullptr);
+          return;
+        }
+        const int64_t values[] = {client, sink, parent, child,
+                                  static_cast<int64_t>(high), static_cast<int64_t>(low)};
+        std::move(done).Run(base::android::ToJavaLongArray(AttachCurrentThread(), values));
+      }, std::move(remote), std::move(callback));
+  service->RainiumVideoSurface(video_id, presenting,
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(reply), 0u, 0u,
+                                                  0u, 0u, uint64_t{0}, uint64_t{0}));
+}
+
+static bool JNI_TabContentManager_PresentVideo(
+    JNIEnv* env, const JavaRef<jobject>& output, const JavaRef<jobject>& jwindow,
+    const std::vector<int64_t>& id, int32_t width, int32_t height, bool attach) {
+  if (id.size() != 6u) {
+    return false;
+  }
+  auto token = base::UnguessableToken::Deserialize(id[4], id[5]);
+  if (!token) {
+    return false;
+  }
+  viz::SurfaceId surface(viz::FrameSinkId(id[0], id[1]),
+                         viz::LocalSurfaceId(id[2], id[3], *token));
+  auto* window = ui::WindowAndroid::FromJavaWindowAndroid(jwindow);
+  auto* compositor = window ? window->GetCompositor() : nullptr;
+  if (!compositor || !surface.is_valid()) {
+    return false;
+  }
+  if (width <= 0 || height <= 0) {
+    compositor->RemoveChildFrameSink(surface.frame_sink_id());
+    return true;
+  }
+  auto* view = thin_webview::android::CompositorView::FromJavaObject(output);
+  if (!view) {
+    return false;
+  }
+  if (attach) {
+    compositor->AddChildFrameSink(surface.frame_sink_id());
+  }
+  auto layer = cc::slim::SurfaceLayer::Create();
+  layer->SetIsDrawable(true);
+  layer->SetStretchContentToFillBounds(true);
+  layer->SetBackgroundColor(SkColors::kBlack);
+  layer->SetBounds(gfx::Size(width, height));
+  layer->SetSurfaceId(surface, cc::DeadlinePolicy::UseDefaultDeadline());
+  view->SetRootLayer(layer);
+  return true;
+}
+
+static void JNI_TabContentManager_ReadViewportEdges(
     JNIEnv* env,
     TabAndroid* tab,
     base::OnceCallback<void(const base::android::JavaRef<jobject>&)> callback) {
@@ -1087,6 +1359,8 @@ def patch_embedded_manifest(text, extract=True):
             android:windowSoftInputMode="adjustResize"
             android:launchMode="singleTop"
             android:exported="false"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboard|keyboardHidden|screenLayout|uiMode|density" />
         <activity-alias android:name="com.google.android.apps.chrome.IntentDispatcher"
             android:targetActivity="silverpoetry.rainium.source.RainiumActivity"
@@ -1251,6 +1525,8 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
             "a1215f9b824144f7d6cb187507dbe4aff022a605cc21161fae900e567ff8b7aa",
         "cc/trees/layer_tree_impl.cc":
             "ece554c434379df043e7ba95a5d502b9fda1613659f568ddaead49ce850c8d6c",
+        "third_party/blink/renderer/platform/media/web_media_player_impl.cc":
+            "349c76e6efefce6d6e3ee83c80fa4ef36631432a4f309c84161633467f37169a",
         "chrome/common/chrome_render_frame.mojom":
             "59cd286429ad99590a8fbbd9e5dda837716a5ad7c244e9cbfa141468760a714f",
         "chrome/renderer/chrome_render_frame_observer.h":
@@ -1259,8 +1535,12 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
             "193e6a0d88cd505eb683cba41d4509785e235310560d52b23c8bf394e0430972",
     })
     lab.PINS[EXTENSION_UTIL] = "d9da904d88ff7d780d3e7e0e9826ca4033c389129b61b859ac235c43e77f1d04"
+    lab.PINS[EXTENSION_PREFS] = "8d36e7cd00d6ca4770a47b83a8f2300f5d57d9dcc715379910c849d757877a25"
     lab.PINS[EXTENSION_NATIVE] = "eb5b7fdde2fdf4fbbdc1b484fa20d72c4c643a5cd649055d2437751e6141dbe9"
     lab.PINS[NTP_PROMPT] = "2276edadd1e0f7b16235d2a6702954aa688b30441e820253b4f28a9e1a09cbd9"
+    lab.PINS[BUNDLE_CHECK] = "4cc046184ff67337d686095db2e5d1a3b2e329ac417a4487f5a253ba24a1344a"
+    lab.PINS[BUNDLE_API] = "c051be4ab8f3859412b83b6fd5ac7af021933cbb5971c51a4d976b6c7c0c063f"
+    lab.PINS[BUNDLE_LOCATION] = "f62a09358425989953b7121886dbc5418b99816104ce555a6bcb9dc0f23453d5"
     lab.PINS[BLINK_EDGE_IMPL] = BLINK_EDGE_SHA256
     base = {name: lab.upstream(name) for name in lab.PINS}
     expected = {}
@@ -1329,8 +1609,17 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(NAVIGATION): patch_navigation(base[NAVIGATION]).encode(),
         Path(EDGE_JAVA): patch_edge_java(base[EDGE_JAVA]).encode(),
         Path(EDGE_NATIVE): patch_edge_native(base[EDGE_NATIVE]).encode(),
+        Path(BUNDLE_API): once(base[BUNDLE_API], "namespace ExtensionSafetyCheckUtils {",
+            "namespace ExtensionSafetyCheckUtils {\n"
+            "bool IsRainiumDefault(const Extension& extension);").encode(),
+        Path(BUNDLE_CHECK): patch_bundle_origin(
+            base[BUNDLE_CHECK], changes.pop(folder / "builtin_identity.inc").decode()).encode(),
+        Path(BUNDLE_LOCATION): patch_bundle_location(base[BUNDLE_LOCATION]).encode(),
         Path(EXTENSION_UTIL): patch_extension_util(base[EXTENSION_UTIL]).encode(),
-        Path(EXTENSION_NATIVE): patch_extension_native(base[EXTENSION_NATIVE]).encode(),
+        Path(EXTENSION_PREFS): patch_extension_prefs(base[EXTENSION_PREFS]).encode(),
+        Path(EXTENSION_NATIVE): once(
+            patch_extension_native(base[EXTENSION_NATIVE]), "DEFINE_JNI(ExtensionUtilBridge)",
+            changes.pop(folder / "builtins.inc").decode() + "\nDEFINE_JNI(ExtensionUtilBridge)").encode(),
         Path(NTP_PROMPT): (patch_ntp_prompt(base[NTP_PROMPT]) if embedded
                            else base[NTP_PROMPT]).encode(),
         Path(CONTENT_VIEW): (patch_content_view(base[CONTENT_VIEW]) if embedded
@@ -1385,6 +1674,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     changes[Path(BLINK_EDGE_HEADER)] = BLINK_EDGE_API.encode()
     for path, patch in (
         (BLINK_EDGE_IMPL, patch_blink_edges),
+        ("third_party/blink/renderer/platform/media/web_media_player_impl.cc", patch_persistent_video),
         ("chrome/common/chrome_render_frame.mojom",
          patch_frame_messages),
         ("chrome/renderer/chrome_render_frame_observer.h",

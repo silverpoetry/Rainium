@@ -222,7 +222,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val newController by rememberUpdatedState(bindController)
     val media = remember(browser) { WindowMedia { newController?.invoke(it) } }
     var handoff by remember(browser, state.selected, state.video?.token) { mutableStateOf<VideoHandoff?>(null) }
-    var documentPlayer by remember(browser, state.selected, state.video?.token) { mutableStateOf<DocumentPlayer?>(null) }
+    var documentPlayer by remember(browser, state.selected, state.video?.token) { mutableStateOf<silverpoetry.rainium.platform.VideoPresentation?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     fun playVideo(video: PageVideo) {
         if (video.transferable) handoff = browser.handoff(video)
@@ -258,7 +258,34 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     LaunchedEffect(browser, darkSystemTheme, automaticDark) {
         browser.webAppearance(WebAppearance(darkSystemTheme, automaticDark))
     }
-    val immersivePlayer = state.fullscreen || documentPlayer != null || handoff != null && !smallPlayer
+    val playerCoversPage = documentPlayer != null || handoff != null && !smallPlayer
+    val immersivePlayer = state.fullscreen || playerCoversPage
+    // Keep the existing tab's viewport behind the player. A rotation or PiP
+    // bounds change belongs to the player, never to the page underneath.
+    val frozen = remember(browser, state.selected, playerCoversPage) {
+        if (playerCoversPage && browser.view.width > 0 && browser.view.height > 0)
+            androidx.compose.ui.unit.IntSize(browser.view.width, browser.view.height) else null
+    }
+    // Restoring the bars is asynchronous. Let the original pane survive the
+    // intervening edge-to-edge layout so the site never sees a resize pulse.
+    var retained by remember(browser, state.selected) { mutableStateOf<androidx.compose.ui.unit.IntSize?>(null) }
+    var priorBars by remember(browser, state.selected) { mutableIntStateOf(0) }
+    val pageSize = frozen ?: retained
+    LaunchedEffect(browser, state.selected, playerCoversPage) {
+        if (frozen != null) {
+            retained = frozen
+        } else if (retained != null) {
+            val decor = playerWindow?.decorView
+            if (priorBars != 0 && decor != null && !state.fullscreen) {
+                val start = withFrameNanos { it }
+                while (androidx.core.view.ViewCompat.getRootWindowInsets(decor)?.isVisible(priorBars) == false) {
+                    if (withFrameNanos { it } - start >= 500_000_000L) break
+                }
+                withFrameNanos { }
+            }
+            retained = null
+        }
+    }
     if (playerWindow != null && immersivePlayer) {
         DisposableEffect(playerWindow) {
             val decor = playerWindow.decorView
@@ -268,6 +295,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val oldInsets = androidx.core.view.ViewCompat.getRootWindowInsets(decor)
             val restore = listOf(WindowInsetsCompat.Type.statusBars(), WindowInsetsCompat.Type.navigationBars())
                 .filter { oldInsets?.isVisible(it) != false }.fold(0, Int::or)
+            priorBars = restore
             fun hide() {
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 controller.hide(bars)
@@ -485,7 +513,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val slotAnchor = if (!wide && !fit.floating) Modifier else Modifier.onGloballyPositioned {
                 addressSlot = it.boundsInRoot()
             }.alpha(if (addressInput) 0f else 1f)
-            val showBars = !state.fullscreen && documentPlayer == null
+            val showBars = !state.fullscreen && !playerCoversPage
             // Keep HTML responsive to the keyboard without turning browser chrome into an IME accessory.
             // Follow visibility at the start and the animated inset at the end of dismissal.
             val webIme = !homeVisible && !editing && !settling && (imeVisible || imeHasHeight)
@@ -585,8 +613,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 stableToolbar && !collapsed.value -> with(density) { NavigationRowHeight.roundToPx() }
                 else -> 0
             }
-            DisposableEffect(browser, state.selected, overlap, nativeInset, underlay) {
-                browser.setToolbarOverlap(overlap + nativeInset, underlay)
+            DisposableEffect(browser, state.selected, overlap, nativeInset, underlay, pageSize) {
+                if (pageSize == null) browser.setToolbarOverlap(overlap + nativeInset, underlay)
                 onDispose { }
             }
             // Tablets without a bottom bar only need the small bottom sample during a notice.
@@ -616,7 +644,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         clipRect(bottom = statusInset.getTop(this).toFloat()) { this@drawWithContent.drawContent() }
                     }
                 Box(Modifier.matchParentSize().then(backing)) {
-                    HomeScene(editor, style, wallpaper, darkSystemTheme || mode == BrowsingMode.PRIVATE)
+                    HomeScene(editor, style, wallpaper, mode == BrowsingMode.PRIVATE)
                     if (wallpaper != null && (!wide || groupedTop || editor != null)) StatusContrast()
                 }
             }
@@ -708,7 +736,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                             // The compositor keeps its backing size throughout the gesture.
                             val covered = topMotion?.heightPx() ?: overlap
                             val buffer = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(
-                                constraints.maxWidth, constraints.maxHeight + covered))
+                                pageSize?.width ?: constraints.maxWidth,
+                                pageSize?.height ?: (constraints.maxHeight + covered)))
                             layout(constraints.maxWidth, constraints.maxHeight) { buffer.place(0, 0) }
                         })
                     // Match a reserved viewport with one solid color. No copies of
@@ -753,10 +782,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                     }
                                 }) {
                                 HomeBackdrop(editor?.framing ?: style, wallpaper,
-                                    darkSystemTheme || mode == BrowsingMode.PRIVATE)
+                                    mode == BrowsingMode.PRIVATE)
                                 if (wallpaper != null && !wide) StatusContrast()
                             }
-                        } else if (online) HomeBackdrop(style, picture, darkSystemTheme || mode == BrowsingMode.PRIVATE)
+                        } else if (online) HomeBackdrop(style, picture, mode == BrowsingMode.PRIVATE)
                     }
                     ViewportControls(Modifier.matchParentSize().padding(bottom = protectedBottom), glass?.source) {
                         if (selectionVisible) {
@@ -826,7 +855,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                             }
                         }
                         if (state.failure != null) InterruptedPage(state, actions)
-                        if (state.fullscreen) {
+                        if (state.fullscreen && !playerCoversPage) {
                             val host = state.selected?.let { state.origins[it.id]?.label }.orEmpty()
                             FullscreenNotice(host, Modifier.align(Alignment.TopCenter)) { actions.run(BACK) }
                         }

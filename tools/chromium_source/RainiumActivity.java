@@ -1,6 +1,8 @@
 package silverpoetry.rainium.source;
 
 import android.widget.FrameLayout;
+import silverpoetry.rainium.window.PlayerTransitionHost;
+import silverpoetry.rainium.window.WindowPicture;
 import androidx.activity.ComponentActivity;
 
 import org.chromium.base.Callback;
@@ -67,7 +69,17 @@ import org.chromium.url.GURL;
 
 /** Rainium owns the window. Chromium supplies the profile, tabs and a content-only compositor. */
 public final class RainiumActivity extends ComponentActivity implements WindowPort,
-        JavascriptModalDialog.Presenter, ActivityLifecycleDispatcherProvider, ModalDialogManagerHolder {
+        JavascriptModalDialog.Presenter, ActivityLifecycleDispatcherProvider, ModalDialogManagerHolder,
+        PlayerTransitionHost {
+    private final WindowPicture mPicture = new WindowPicture(this);
+    @Override public WindowPicture getWindowPicture() { return mPicture; }
+
+    @androidx.annotation.RequiresApi(35)
+    @Override public void onPictureInPictureUiStateChanged(android.app.PictureInPictureUiState state) {
+        super.onPictureInPictureUiStateChanged(state);
+        mPicture.setEntering(state.isTransitioningToPip());
+    }
+
     private final ActivityLifecycleDispatcherImpl mLifecycle = new ActivityLifecycleDispatcherImpl(this);
     @Override public ActivityLifecycleDispatcher getLifecycleDispatcher() { return mLifecycle; }
 
@@ -432,7 +444,10 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
     @Override protected void onStart() {
         super.onStart();
         mStarted = true;
-        if (mHost != null) mLifecycle.dispatchOnStartWithNative();
+        if (mHost != null) {
+            mLifecycle.dispatchOnStartWithNative();
+            if (isInPictureInPictureMode()) mHost.visible(true);
+        }
     }
     @Override protected void onResume() {
         super.onResume();
@@ -445,7 +460,9 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
     @Override protected void onPause() {
         mResumed = false;
         if (mHost != null) {
-            mHost.visible(false);
+            // The player remains visible and its decoder still needs the
+            // document between onPause and the system PiP callback.
+            if (!mPicture.getPresenting() && !isInPictureInPictureMode()) mHost.visible(false);
             mLifecycle.dispatchOnPauseWithNative();
         } else if (mHome != null) mHome.setVisible(false);
         super.onPause();
@@ -453,6 +470,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
     @Override protected void onStop() {
         mStarted = false;
         if (mHost != null) {
+            mHost.visible(false);
             if (!isChangingConfigurations() && !isInPictureInPictureMode()) mHost.stopped();
             mLifecycle.dispatchOnStopWithNative();
         }

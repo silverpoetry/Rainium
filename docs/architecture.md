@@ -33,9 +33,25 @@ flowchart TD
 
 ### 扩展和媒体
 
-[扩展接入](../tools/chromium_source/SourceExtensions.java) 使用 Chromium 扩展任务、工具栏和弹窗。窗口注册由任务生命周期管理，扩展权限由 Chromium 决定。可用[纸间示例](../examples/paper)复核内容脚本、弹窗及本地设置。
+[扩展接入](../tools/chromium_source/SourceExtensions.java) 使用 Chromium 扩展任务、工具栏和弹窗。窗口注册由任务生命周期管理，扩展权限由 Chromium 决定。[纸间](../examples/paper)的阅读视图和排版设置完全在扩展侧实现。
 
 [网页视频](../engine/chromium/src/main/java/silverpoetry/rainium/chromium/SourceMedia.kt) 在隔离环境中识别视频，仅在满足条件时交给[独立播放器](../feature/player)。不能直接交接的媒体有不同限制，见[使用指南](features.md#智能播放器)。
+
+[主页](../shell/src/main/java/silverpoetry/rainium/window/LocalHome.kt)在独立绘图层记录[路径与渐变](../shell/src/main/java/silverpoetry/rainium/window/RainArtwork.kt)。两种窗口使用独立构图，横竖屏共用等比坐标系。编辑器的模糊背景使用同一绘图入口。
+
+网页解码的播放器在主框架的隔离环境确认选中元素，由单独的合成器显示视频表面。播放期间冻结网页视口，退出后再恢复系统栏占位。网页控制权、原始播放器的 DOM 层级、全屏状态和样式保持不变。
+
+### 网页浮层和悬浮工具栏
+
+网页的布局边界停在悬浮底栏上方。普通页面允许滚动内容绘制到工具栏背后。打开全屏对话框时，标签页的 CloseWatcher 通知触发边缘更新，Blink 在布局就绪后识别顶层对话框的边界和底色。命中覆盖全屏的普通固定层时，也会检查它自己的背景。浏览器把底色延伸到工具栏下方，展开或收起工具栏时保持同一视口高度。这个判断不依赖站点或扩展 ID。
+
+## 内置扩展
+
+[打包脚本](../tools/chromium_source/package_ui.py)中的 `BUILTINS` 列出每个已审查的目录、固定 ID 和文件清单。添加扩展时提供独立的 MV3 清单、公钥和操作入口。版本更新要提高 `version` 并保持原公钥。构建检查 ID、权限与文件清单，生成内置文件和来源标识。公钥只用于稳定 ID，文件随 Rainium 安装包一同签名。
+
+普通用户配置的扩展系统就绪后，[内置安装器](../tools/chromium_source/builtins.cc.in)在后台准备文件，交给 Chromium 注册。它没有来自网页的路径、网址或安装包参数。只更新身份匹配的旧版默认扩展，不接管用户加载的同名副本。已经移除的项目不会随启动补装。扩展管理页根据安装位置、默认安装标记、ID、公钥和版本识别本次随包提供的版本。外部商店和本地加载各自保留原来的安装与提示流程。
+
+菜单从 Chromium 的可用操作列表生成，用户隐藏过的 ID 和自定义位置单独保存。新增同类能力不必在窗口里再写一套入口、设置和弹层。
 
 ## 为什么只维护一份产品仓库
 

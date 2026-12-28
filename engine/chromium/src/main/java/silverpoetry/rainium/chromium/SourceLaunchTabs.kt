@@ -54,6 +54,7 @@ class SourceLaunchTabs : SourceTabs {
         if (target != null) block(target) else if (viewport != null) pending.addLast(block)
     }
 
+    override fun videoOutput(address: String, id: Int) = live?.videoOutput(address, id)
     override fun load(url: String): Boolean {
         live?.let { return it.load(url) }
         if (viewport == null) return false

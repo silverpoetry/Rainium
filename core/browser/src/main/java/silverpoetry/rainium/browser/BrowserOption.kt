@@ -2,7 +2,7 @@ package silverpoetry.rainium.browser
 
 /** Complete, portable browser defaults. No identity, sessions, search text or per-site consent. */
 enum class BrowserOption(val key: String, val initial: Boolean = true) {
-    MIUIX("appearance_miuix", false),
+    MIUIX("appearance_miuix"),
     DOCK_BLUR("dock_blur"),
     COMPACT_TOP("top_bar_in_compact_windows", false),
     WIDE_BOTTOM("bottom_bar_in_wide_windows", false),

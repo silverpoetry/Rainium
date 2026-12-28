@@ -26,7 +26,7 @@ class NoticeTests(unittest.TestCase):
             jar.parent.mkdir(parents=True)
             names = ("SourceWindow", "RainiumWindowKt", "window/BrowserScreenKt",
                      "window/LocalHomeKt", "window/BrowserActions", "chromium/SourceViewport",
-                     "chromium/ScrollTracking")
+                     "chromium/ScrollTracking", "chromium/VideoOutput")
             jar.write_bytes(ui.archive({ui.PREFIX + part + ".class": b"" for part in names}))
             index = root / "index.zip"
             index.write_bytes(ui.archive({"index.json": b'{"classes":{}}'}))

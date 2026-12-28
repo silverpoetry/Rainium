@@ -34,7 +34,7 @@ jobs:
           python3 -B tools/chromium_source/test_notices.py
           python3 -B tools/chromium_source/test_build_browser.py
           python3 -B tools/verify_public.py
-          node --check examples/paper/panel.js
+          node --check examples/paper/worker.js
           node --check examples/paper/reading.js
   android:
     name: Android modules and unit tests

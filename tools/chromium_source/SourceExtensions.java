@@ -13,6 +13,7 @@ import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTask;
 import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeature;
 import org.chromium.chrome.browser.ui.extensions.ExtensionActionPopupContents;
 import org.chromium.chrome.browser.ui.extensions.ExtensionsToolbarBridge;
+import org.chromium.chrome.browser.ui.extensions.ExtensionUtilBridge;
 import org.chromium.chrome.browser.ui.toolbar.InvocationSource;
 import org.chromium.components.embedder_support.view.ContentView;
 import org.chromium.components.thinwebview.ThinWebView;
@@ -52,6 +53,7 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
         mWindow = window;
         mRefresh = refresh;
         mBridge = new ExtensionsToolbarBridge(task, profile);
+        ExtensionUtilBridge.ensureBundledActions(profile);
     }
 
     @Override public void onAddedToTask(InitInfo info) {

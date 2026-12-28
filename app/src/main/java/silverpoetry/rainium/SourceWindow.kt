@@ -15,10 +15,8 @@ import silverpoetry.rainium.window.FirstLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.edit
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import silverpoetry.rainium.browser.BrowserOption
 import silverpoetry.rainium.browser.BrowsingMode
 import silverpoetry.rainium.browser.WindowState
 import silverpoetry.rainium.browser.BrowserCommand
@@ -63,11 +61,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     private val searchModel = host.viewModels<SearchModel> {
         viewModelFactory { initializer { SearchModel(FileCatalog(root, silverpoetry.rainium.search.SearchCatalog(global = "bing")), FileEngineIcons(root)) } }
     }.value
-    private val preferences = host.browserOptions.apply {
-        // A separate installation has no inherited appearance choice.
-        val style = BrowserOption.MIUIX.key
-        if (!contains(style)) edit { putBoolean(style, true) }
-    }
+    private val preferences = host.browserOptions
     private val commands = BrowserActions(
         session, { state }, settings = null,
         diagnostics = { source.load("chrome://version/") },

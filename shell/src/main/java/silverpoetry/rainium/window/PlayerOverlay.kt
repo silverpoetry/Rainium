@@ -231,9 +231,7 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                             PlayerHeader(safe, rate, mode, if (landscape) "竖屏" else "横屏",
                                 title.takeIf { showTitle }, { settings = true },
                                 ::exit, { locked = true }, { mode = mode.next() }, { playback?.cycleSpeed() },
-                                { fixedWide = !landscape }, pip.enter?.let { enter -> {
-                                    if (!enter()) Toast.makeText(context, "请在系统设置中允许画中画", Toast.LENGTH_SHORT).show()
-                                } })
+                                { fixedWide = !landscape }, pip.enter)
                         }
                         if (current == null && !pip.hideControls) {
                             CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp), color = Color.White)

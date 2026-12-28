@@ -10,6 +10,7 @@ import silverpoetry.rainium.browser.ViewportEdges
 
 /** Activity-scoped presentation. Never store these objects in window snapshots or repositories. */
 interface BrowserViewport : BrowserWindow {
+    override fun documentPlayer(video: silverpoetry.rainium.browser.PageVideo): VideoPresentation?
     val view: View
     var icons: SiteIcons?
     /** Visible content excludes pixels. The backing extends by the floating dock height. */
@@ -30,4 +31,9 @@ interface BrowserViewport : BrowserWindow {
     fun installStoreFile(id: String, path: String, done: (String) -> Unit): Boolean
     fun extensionView(panel: ExtensionPanel): View?
     fun extensionIcon(shortcut: ExtensionShortcut): Bitmap?
+}
+
+/** A separate decoder output, never the tab view or a copy of the page. */
+interface VideoPresentation : silverpoetry.rainium.browser.DocumentPlayer {
+    val output: View
 }

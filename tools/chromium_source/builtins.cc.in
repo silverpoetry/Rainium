@@ -1,0 +1,143 @@
+// Compiled into extension_util_bridge.cc. The single entry point accepts no
+// path, extension id, bytes or permissions from the browser's UI or the web.
+#include "base/base64.h"
+#include "base/containers/span.h"
+#include "base/files/scoped_temp_dir.h"
+#include "base/one_shot_event.h"
+#include "base/supports_user_data.h"
+#include "base/task/thread_pool.h"
+#include "base/version.h"
+#include "components/prefs/pref_service.h"
+#include "extensions/browser/extension_system.h"
+#include "extensions/common/extension.h"
+
+namespace {
+struct BundledFile {
+  std::string_view name;
+  std::string_view data;
+};
+struct BundledAction {
+  std::string_view id;
+  std::string_view key;
+  std::string_view version;
+  base::span<const BundledFile> (*files)();
+};
+
+// RAINIUM_BUNDLED_ACTIONS
+
+using extensions::ExtensionRegistry;
+using extensions::Extension;
+constexpr base::TaskTraits kBundleIO{base::MayBlock(), base::TaskPriority::USER_VISIBLE};
+
+bool OwnsUpgrade(const Extension* existing, const BundledAction& action) {
+  return existing && existing->was_installed_by_default() &&
+         existing->public_key() == action.key &&
+         existing->version() < base::Version(action.version);
+}
+
+// Existing profiles receive new defaults once. An absent item with a receipt
+// has been removed by the user. Clearing browsing history leaves receipts alone.
+base::FilePath StageAction(BundledAction action, base::FilePath receipt,
+                           bool upgrade) {
+  if (!upgrade && base::PathExists(receipt)) {
+    return {};
+  }
+  base::ScopedTempDir dir;
+  if (!dir.CreateUniqueTempDir()) {
+    return {};
+  }
+  for (const auto& file : action.files()) {
+    std::string data;
+    if (!base::Base64Decode(file.data, &data) ||
+        !base::WriteFile(dir.GetPath().AppendASCII(file.name), data)) {
+      return {};
+    }
+  }
+  return dir.Take();
+}
+
+void InstallAction(base::WeakPtr<Profile> profile, BundledAction action,
+                   base::FilePath receipt, bool upgrade, base::FilePath path) {
+  if (path.empty()) {
+    return;
+  }
+  const std::string id(action.id);
+  auto* registry = profile ? ExtensionRegistry::Get(profile.get()) : nullptr;
+  const auto* current = registry ? registry->GetInstalledExtension(id) : nullptr;
+  if (!registry || (upgrade ? !OwnsUpgrade(current, action) : current != nullptr)) {
+    base::ThreadPool::PostTask(FROM_HERE, kBundleIO,
+        base::BindOnce([](base::FilePath dir) { base::DeletePathRecursively(dir); }, path));
+    return;
+  }
+  auto installer = extensions::CrxInstaller::CreateSilent(profile.get());
+  installer->set_expected_id(id);
+  installer->set_delete_source(true);
+  installer->set_do_not_sync(true);
+  installer->set_install_immediately(true);
+  installer->set_error_on_unsupported_requirements(true);
+  installer->set_allow_silent_install(true);
+  installer->AddInstallerCallback(base::BindOnce(
+      [](base::WeakPtr<Profile> owner, base::FilePath marker,
+         const std::optional<extensions::CrxInstallError>& error) {
+        if (error) {
+          LOG(WARNING) << "Bundled action installation failed: " << error->message();
+          return;
+        }
+        // The receipt must not make an interrupted first install look like
+        // a user removal. Record it only after the registry write completes.
+        if (owner) {
+          owner->GetPrefs()->CommitPendingWrite(base::BindOnce(
+              [](base::FilePath file) {
+                base::ThreadPool::PostTask(FROM_HERE, kBundleIO,
+                    base::BindOnce([](base::FilePath path) {
+                      base::CreateDirectory(path);
+                    }, std::move(file)));
+              }, std::move(marker)));
+        }
+      }, profile, receipt));
+  if (upgrade) {
+    // Let the registry preserve disable reasons and check new grants.
+    installer->set_grant_permissions(false);
+    installer->UpdateExtensionFromUnpackedCrx(id, std::string(action.key), path);
+  } else {
+    installer->set_creation_flags(Extension::WAS_INSTALLED_BY_DEFAULT);
+    installer->InstallUnpackedCrx(id, std::string(action.key), path);
+  }
+}
+
+void CheckBundledActions(base::WeakPtr<Profile> profile) {
+  if (!profile) {
+    return;
+  }
+  auto* registry = ExtensionRegistry::Get(profile.get());
+  if (!registry) {
+    return;
+  }
+  for (const auto& action : kBundledActions) {
+    const auto* current = registry->GetInstalledExtension(std::string(action.id));
+    if (current && !OwnsUpgrade(current, action)) {
+      continue;
+    }
+    const auto marker = profile->GetPath().AppendASCII("Rainium Defaults").AppendASCII(action.id);
+    const bool upgrade = current != nullptr;
+    base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE, kBundleIO,
+        base::BindOnce(&StageAction, action, marker, upgrade),
+        base::BindOnce(&InstallAction, profile, action, marker, upgrade));
+  }
+}
+}  // namespace
+
+static void JNI_ExtensionUtilBridge_EnsureBundledActions(JNIEnv* env, Profile* profile) {
+  static constexpr char kChecked = 0;
+  if (!profile || !profile->IsRegularProfile() || profile->IsOffTheRecord() ||
+      profile->GetUserData(&kChecked)) {
+    return;
+  }
+  auto* system = extensions::ExtensionSystem::Get(profile);
+  if (!system) {
+    return;
+  }
+  profile->SetUserData(&kChecked, std::make_unique<base::SupportsUserData::Data>());
+  system->ready().Post(FROM_HERE,
+      base::BindOnce(&CheckBundledActions, profile->GetWeakPtr()));
+}

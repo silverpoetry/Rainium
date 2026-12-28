@@ -183,7 +183,8 @@ internal fun ToolbarEditor(
     }
     val base = Toolbar.initial(draft.kind)
     val reset = when {
-        menu -> draft.copy(pins = base.pins, menuPositions = emptyList())
+        menu -> draft.copy(pins = base.pins, menuPositions = emptyList(), menuExtensions = emptyList(),
+            hiddenMenuExtensions = emptySet())
         dock -> draft.copy(dock = DockLayout())
         else -> draft.copy(buttons = base.buttons, holds = base.holds, gaps = emptySet(), overflow = emptySet(),
             pageButtons = emptySet())
@@ -303,7 +304,7 @@ private fun ExtensionPlacement(draft: Toolbar, choices: List<ExtensionShortcut>,
             for (id in ids) key(id) {
                 val extension = choices.firstOrNull { it.id == id }
                 val pinned = id in draft.extensions
-                val inMenu = id in draft.menuExtensions
+                val inMenu = id in draft.menuExtensions || (extension != null && id !in draft.hiddenMenuExtensions)
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
                     Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                         if (extension != null) ExtensionIcon(actions, extension) else ToolbarGlyph(BrowserCommand.EXTENSIONS)
@@ -316,7 +317,9 @@ private fun ExtensionPlacement(draft: Toolbar, choices: List<ExtensionShortcut>,
                             CategoryChip("地址栏", pinned,
                                 enabled = !saving && (pinned || (extension != null && (phone || draft.extensions.size < draft.kind.extensionLimit)))) { commit(draft.toggleExtension(id)) }
                             CategoryChip("菜单", inMenu,
-                                enabled = !saving && (inMenu || (extension != null && draft.menuExtensions.size < 12))) { commit(draft.toggleMenuExtension(id)) }
+                                enabled = !saving && (inMenu || extension != null)) {
+                                commit(draft.withDefaultActions(choices.mapTo(linkedSetOf()) { it.id }).toggleMenuExtension(id))
+                            }
                         }
                     }
                 }

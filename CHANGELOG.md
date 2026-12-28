@@ -1,5 +1,13 @@
 # 更新日志
 
+## [v0.1.0-preview.5](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.5)
+
+- 内置「纸间」阅读扩展。点菜单即可阅读正文或选段，调整字号、字形、行距和纸色。
+- 修复纸间和部分全屏浮层在悬浮底栏下露出原网页的问题，底栏展开和收起时沿用浮层底色。
+- 启用的扩展操作默认出现在菜单。支持单独隐藏、排序、停用和移除，保留外部扩展来源提醒。
+- 需要网页解码的视频使用独立显示层。修复网页遮罩导致的黑屏、播放器全屏改变网页尺寸、系统画中画误报权限的问题。
+- 普通主页「暮雨」和无痕主页「夜航」按屏幕尺寸绘制。新配置默认启用 MIUIX、工具栏背景模糊和滚动收起。
+
 ## [v0.1.0-preview.4](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.4)
 
 - 在 Microsoft Edge 加载项详情页底部新增「添加到 Rainium」安装入口。由 Chromium 校验原始扩展包并显示权限确认。

@@ -18,6 +18,60 @@ class SourceTests(unittest.TestCase):
         self.assertIn("!BUILDFLAG(IS_ANDROID)", prompt)
         self.assertIn("show_dialog();", prompt)
 
+    def test_bundled_actions_are_local_and_match_their_public_id(self):
+        import base64
+        import json
+        from package_ui import BUILTINS, ROOT, bundled_actions
+        registry = bundled_actions()
+        self.assertEqual(registry, bundled_actions())
+        self.assertIn(b"IsOffTheRecord()", registry)
+        self.assertIn(b"base::PathExists(receipt)", registry)
+        self.assertIn(b"was_installed_by_default()", registry)
+        self.assertIn(b"UpdateExtensionFromUnpackedCrx", registry)
+        for folder, (extension_id, entries) in BUILTINS.items():
+            source = ROOT / "examples" / folder
+            self.assertIn(extension_id.encode(), registry)
+            for path in entries:
+                self.assertIn(base64.b64encode((source / path).read_bytes()), registry)
+        paper = ROOT / "examples/paper"
+        manifest = json.loads((paper / "manifest.json").read_bytes())
+        self.assertEqual(set(manifest["permissions"]), {"activeTab", "scripting", "storage"})
+        self.assertFalse({"host_permissions", "content_scripts", "update_url"} & manifest.keys())
+        self.assertIn("chrome.action.onClicked", (paper / "worker.js").read_text(encoding="utf-8"))
+
+    def test_extension_receipt_and_uninstall_follow_preference_updates(self):
+        from package_ui import bundled_actions
+        installer = bundled_actions()
+        self.assertLess(installer.index(b"CommitPendingWrite"), installer.index(b"CreateDirectory"))
+        source = ("  DeleteExtensionPrefs(extension_id);\n}\n\n"
+                  "std::string ExtensionPrefs::GetVersionString(")
+        updated = apply_source.patch_extension_prefs(source)
+        self.assertIn("DeleteExtensionPrefs(extension_id);\n  prefs_->CommitPendingWrite();", updated)
+
+    def test_only_the_packaged_default_is_classed_as_a_known_origin(self):
+        from package_ui import BUILTINS, bundled_identities
+        identities = bundled_identities().decode()
+        original = ("  // Leave command-line extensions out for now\n"
+                    "namespace ExtensionSafetyCheckUtils {\n"
+                    "  if (SafetyCheckShouldShowMalware(blocklist_state, cws_info)) {}")
+        result = apply_source.patch_bundle_origin(original, identities)
+        self.assertIn("extension.was_installed_by_default()", result)
+        self.assertIn("mojom::ManifestLocation::kInternal", result)
+        for extension_id, _ in BUILTINS.values():
+            self.assertIn(extension_id, identities)
+        self.assertIn("extension.VersionString()", identities)
+        self.assertIn("extension.public_key()", identities)
+        self.assertTrue(result.endswith(original.splitlines()[-1]))
+
+    def test_video_uses_its_own_surface_and_never_promotes_page_nodes(self):
+        from package_ui import ROOT
+        media = ROOT / "engine/chromium/src/main/java/silverpoetry/rainium/chromium/SourceMedia.kt"
+        source = media.read_text(encoding="utf-8")
+        for api in ("requestFullscreen", "showPopover", "v.style.", "appendChild(v)"):
+            self.assertNotIn(api, source)
+        self.assertIn("layer.close()", source)
+        self.assertIn("layer.bind", source)
+
     def test_signed_store_installs_use_the_native_prompt_and_registry(self):
         java = apply_source.patch_extension_util(
             "import org.chromium.base.ContentUriUtils;\n    @NativeMethods\n    interface Natives {")
@@ -100,6 +154,7 @@ class SourceTests(unittest.TestCase):
         </activity-alias>
 </application>"""
         result = apply_source.patch_embedded_manifest(manifest)
+        self.assertIn('android:supportsPictureInPicture="true"', result)
         self.assertEqual(result.count('android:targetActivity="silverpoetry.rainium.source.RainiumActivity"'), 2)
         self.assertEqual(result.count('android:name="silverpoetry.rainium.source.RainiumActivity"'), 1)
         worker = (Path(__file__).resolve().parents[2] / "feature/documents/src/main/AndroidManifest.xml").read_text(
@@ -185,6 +240,8 @@ class SourceTests(unittest.TestCase):
             '#include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"\n'
             '}  // namespace blink\n')
         self.assertIn("HitTestNoLifecycleUpdate(", body)
+        self.assertIn("document->ActiveModalDialog()", body)
+        self.assertIn("fill.Rgb(), fill.Rgb(), 3u", body)
         self.assertIn("IsOutermostMainFrame()", body)
         for side_effect in ("UpdateStyleAndLayout", "CopyFromSurface", "ExecuteJavaScript", "UpdateAllLifecycle"):
             self.assertNotIn(side_effect, body)
@@ -192,6 +249,13 @@ class SourceTests(unittest.TestCase):
         self.assertNotIn("192, 1", java)
         self.assertIn("readViewportEdges(tab, callback)", java)
         self.assertIn("readViewportBand(", java)
+
+    def test_document_overlay_lifecycle_uses_tab_observer(self):
+        host = Path(__file__).with_name("ChromiumHost.java").read_text(encoding="utf-8")
+        observer = host.split("new TabModelSelectorTabObserver(mSelector)", 1)[1]
+        changed = observer.split("void onDidChangeCloseSignalInterceptStatus()", 1)[1].split("}", 1)[0]
+        self.assertIn("viewport.pageFrame()", changed)
+        self.assertIn("frame.signalCloseWatcherIfActive()", host)
 
     def test_cover_is_distinct_from_backdrop_and_ordinary_scroll(self):
         target = ('#include "chrome/browser/android/compositor/tab_content_manager.h"\n'

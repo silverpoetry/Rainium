@@ -1,6 +1,8 @@
 package silverpoetry.rainium.window
 
+import android.app.AppOpsManager
 import android.app.PictureInPictureParams
+import android.widget.Toast
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Build
@@ -17,7 +19,6 @@ import androidx.lifecycle.Lifecycle
 
 /** On Android 15+ the controls should disappear before the surface starts shrinking. */
 interface PlayerTransitionHost {
-    val enteringPictureInPicture: Boolean
     val windowPicture: WindowPicture
 }
 
@@ -27,6 +28,8 @@ class WindowPicture(private val activity: ComponentActivity) {
     var applied: PictureInPictureParams? = null
         private set
     private var owner: Any? = null
+    val presenting: Boolean get() = owner != null
+    var entering by mutableStateOf(false)
 
     internal fun publish(player: Any, params: PictureInPictureParams) {
         if (owner !== player || applied != params) {
@@ -38,6 +41,7 @@ class WindowPicture(private val activity: ComponentActivity) {
 
     internal fun release(player: Any) {
         if (owner !== player) return
+        entering = false
         if (Build.VERSION.SDK_INT >= 31) {
             val off = PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()
             activity.setPictureInPictureParams(off)
@@ -49,16 +53,25 @@ class WindowPicture(private val activity: ComponentActivity) {
 
 internal class PictureInPicture(
     val active: Boolean = false,
-    val enter: (() -> Boolean)? = null,
+    val enter: (() -> Unit)? = null,
     val viewport: Modifier = Modifier,
     val hideControls: Boolean = active,
 )
 
+internal fun pipFailure(mode: Int?) = when (mode) {
+    AppOpsManager.MODE_IGNORED, AppOpsManager.MODE_ERRORED -> "请在系统设置中允许画中画"
+    else -> "当前窗口暂时无法进入画中画"
+}
+
+private fun videoAspect(frame: Picture): Rational {
+    val ratio = (frame.width.toFloat() / frame.height.coerceAtLeast(1)).coerceIn(.43f, 2.33f)
+    return Rational((ratio * 1000).toInt(), 1000)
+}
+
 private data class Presentation(val picture: Picture, val rect: IntRect, val automatic: Boolean) {
     fun params(): PictureInPictureParams {
-        val ratio = (picture.width.toFloat() / picture.height).coerceIn(.43f, 2.33f)
         val builder = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+            .setAspectRatio(videoAspect(picture))
             .setSourceRectHint(Rect(rect.left, rect.top, rect.right, rect.bottom))
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setAutoEnterEnabled(automatic).setSeamlessResizeEnabled(true)
@@ -87,6 +100,7 @@ private class PlayerPip(private val activity: ComponentActivity, private val win
 
     private val watch = Consumer<PictureInPictureModeChangedInfo> {
         active = it.isInPictureInPictureMode
+        window.entering = false
     }
     private val leave = Runnable { if (automatic && !armed) enter() }
 
@@ -120,11 +134,22 @@ private class PlayerPip(private val activity: ComponentActivity, private val win
         else disarm()
     }
 
-    fun enter(): Boolean {
-        val presentation = requested ?: return false
-        if (active || activity.isInPictureInPictureMode ||
-            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return false
-        return safely { activity.enterPictureInPictureMode(presentation.params()) }
+    fun enter() {
+        if (active || activity.isInPictureInPictureMode || activity.isFinishing || activity.isDestroyed) return
+        val frame = picture ?: return
+        val params = requested?.params() ?: PictureInPictureParams.Builder()
+            .setAspectRatio(videoAspect(frame)).build()
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (safely { activity.enterPictureInPictureMode(params) }) return
+        if (activity.isInPictureInPictureMode) return
+        // A failed transition can also mean an unsupported window or a
+        // system restriction. Only a confirmed app-op denial is a permission error.
+        @Suppress("DEPRECATION")
+        val mode = runCatching {
+            activity.getSystemService(AppOpsManager::class.java)?.checkOpNoThrow(
+                AppOpsManager.OPSTR_PICTURE_IN_PICTURE, android.os.Process.myUid(), activity.packageName)
+        }.getOrNull()
+        Toast.makeText(activity, pipFailure(mode), Toast.LENGTH_SHORT).show()
     }
 
     private inline fun safely(op: () -> Boolean): Boolean {
@@ -164,7 +189,7 @@ internal fun rememberPictureInPicture(allowed: Boolean, automatic: Boolean, pict
         onDispose { session.release() }
     }
     SideEffect { session.update(picture, automatic && picture != null) }
-    val entering = host?.enteringPictureInPicture == true
+    val entering = host?.windowPicture?.entering == true
     val manual = remember(session) { session::enter }
     return PictureInPicture(session.active, manual.takeIf { picture != null }, session.viewport,
         hideControls = session.active || entering)

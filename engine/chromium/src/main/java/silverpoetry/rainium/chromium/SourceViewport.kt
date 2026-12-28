@@ -12,7 +12,13 @@ import silverpoetry.rainium.platform.SiteIcons
 enum class ScrollTracking { OFF, GESTURES, OFFSETS }
 
 /** Only this port crosses into GN. Chromium owns the profiles, tab models and navigation stack. */
+interface VideoOutput : AutoCloseable {
+    val view: View
+    fun bind(done: Consumer<Boolean>)
+}
+
 interface SourceTabs {
+    fun videoOutput(address: String, id: Int): VideoOutput?
     fun attach(window: SourceViewport)
     fun detach()
     fun setActive(active: Boolean)

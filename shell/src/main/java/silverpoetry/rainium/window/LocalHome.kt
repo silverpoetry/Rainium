@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.RoundedCornerShape
 import silverpoetry.rainium.browser.*
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -38,10 +37,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,8 +51,6 @@ import silverpoetry.rainium.design.LocalMiuix
 import silverpoetry.rainium.design.FloatingSurface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
-import kotlin.math.sin
-import kotlin.random.Random
 
 @Composable
 internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
@@ -63,7 +59,6 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
     onSearchPosition: (Rect) -> Unit, kind: ToolbarKind, editing: HomeEditCommands?, pins: HomePins?,
     scan: (() -> Unit)?, moveSite: (Int, Int) -> Unit, resume: () -> Unit) {
     val editor = editing?.session
-    val night = privateMode || isSystemInDarkTheme()
     val allowEdit = editor == null && !privateMode && !editingAddress && customize != null
     val edit: (() -> Unit)? = if (allowEdit) ({ customize.invoke() }) else null
     val currentEdit = androidx.compose.runtime.rememberUpdatedState(edit)
@@ -281,94 +276,13 @@ private fun Clock(face: ClockFace, size: Float, ink: Color, value: String) {
 }
 
 @Composable
-internal fun HomeBackdrop(style: HomeStyle, picture: android.graphics.Bitmap?, night: Boolean) {
-    if (picture == null) {
-        Lake(night)
+internal fun HomeBackdrop(style: HomeStyle, picture: android.graphics.Bitmap?, privateMode: Boolean) {
+    if (picture == null || privateMode) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer {}) { drawRain(privateMode) }
     } else {
         androidx.compose.foundation.Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             alignment = androidx.compose.ui.BiasAlignment(style.horizontal / 50f - 1f, style.vertical / 50f - 1f))
         Canvas(Modifier.fillMaxSize()) { drawRect(Color.Black.copy(alpha = style.shade / 100f)) }
     }
-}
-
-@Composable
-private fun Lake(night: Boolean) {
-    // Keep the mountain paths, highlights and stars in one display list. A moving
-    // menu, clock tick or foreground scrim must not rebuild this static artwork.
-    Canvas(Modifier.fillMaxSize().graphicsLayer {}) { drawLake(night) }
-}
-
-internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLake(night: Boolean) {
-    val w = size.width
-    val h = size.height
-    val horizon = h * .685f
-    val sky = if (night) listOf(Color(0xFF0C142F), Color(0xFF28385C), Color(0xFF926C89))
-        else listOf(Color(0xFF154C70), Color(0xFF487E9F), Color(0xFFF4BC91))
-    drawRect(Brush.verticalGradient(sky, endY = horizon))
-    val random = Random(23)
-    if (night) repeat(75) {
-        drawCircle(Color.White.copy(alpha = random.nextFloat() * .6f + .2f),
-            (.25f + random.nextFloat() * .65f).dp.toPx(), Offset(w * random.nextFloat(), h * random.nextFloat() * .5f))
-    }
-    val sun = Offset(w * .72f, h * .59f)
-    val radius = size.minDimension * .059f
-    drawCircle(Brush.radialGradient(listOf(Color(0x77FFF0B7), Color.Transparent), sun, radius * 4),
-        radius * 4, sun)
-    drawCircle(if (night) Color(0xFFE9EFFB) else Color(0xFFFFEDC7), radius, sun)
-    fun ridge(color: Color, vararg points: Pair<Float, Float>) {
-        val path = Path()
-        path.moveTo(0f, h)
-        for ((x, y) in points) path.lineTo(x * w, y * h)
-        path.lineTo(w, h)
-        path.close()
-        drawPath(path, color)
-    }
-    ridge(if (night) Color(0xFF42456A) else Color(0xFF768AA1), 0f to .54f, .08f to .56f,
-        .17f to .527f, .23f to .565f, .32f to .585f, .42f to .55f, .54f to .598f,
-        .63f to .612f, .72f to .642f, .89f to .56f, 1f to .584f)
-    ridge(if (night) Color(0xFF243451) else Color(0xFF456C87), 0f to .568f, .13f to .595f,
-        .2f to .589f, .39f to .641f, .55f to .633f, .67f to .66f, .84f to .632f,
-        .95f to .58f, 1f to .566f)
-    val water = if (night) listOf(Color(0xFF50537A), Color(0xFF101D32))
-        else listOf(Color(0xFF96ADC0), Color(0xFF225776))
-    drawRect(Brush.verticalGradient(water, horizon, h), Offset(0f, horizon), Size(w, h - horizon))
-    repeat(130) {
-        val t = random.nextFloat()
-        val x = sun.x + (random.nextFloat() - .5f) * radius * (2f + 2f * t)
-        val y = horizon + t * (h - horizon)
-        drawLine(Color(0xFFFDE6C6).copy(alpha = .36f * (1f - t)), Offset(x, y),
-            Offset(x + radius * random.nextFloat(), y), 1.dp.toPx())
-    }
-    val forest = if (night) Color(0xFF101B2D) else Color(0xFF193E51)
-    fun shore(x: Float) = .588f + x * .26f + .009f * sin(x * 13f)
-    val edge = Path().apply {
-        moveTo(0f, .79f * h)
-        for (i in 0..120) {
-            val x = i / 196f
-            lineTo(x * w, shore(x) * h)
-        }
-        quadraticTo(.38f * w, .76f * h, 0f, .79f * h)
-        close()
-    }
-    drawPath(edge, forest)
-    val trees = Path()
-    val count = (w / 4.dp.toPx()).toInt().coerceAtLeast(36)
-    repeat(count) {
-        val x = it * .59f / count
-        val base = (shore(x) + .008f) * h
-        val height = (.04f + .16f * random.nextFloat()) * size.minDimension * (1f - 1.53f * x)
-        val center = x * w
-        for (branch in 0..3) {
-            val width = height * (.08f + branch * .035f)
-            val top = base - height * (1f - branch * .19f)
-            trees.moveTo(center, top)
-            trees.lineTo(center + width, top + .43f * height)
-            trees.lineTo(center - width, top + .43f * height)
-            trees.close()
-        }
-    }
-    drawPath(trees, forest)
-    ridge(forest, 0f to .85f, .28f to .91f, .54f to .94f, .74f to .88f,
-        .8f to .869f, .93f to .80f, 1f to .77f)
 }

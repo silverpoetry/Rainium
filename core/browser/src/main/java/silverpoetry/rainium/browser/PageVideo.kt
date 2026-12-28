@@ -19,7 +19,7 @@ enum class VideoAction { PAUSE, PLAY, REWIND, FORWARD, NORMAL, FAST, DOUBLE, DIS
 
 /** A document-bound player. The media URL, credentials and decoder stay in the renderer. */
 interface DocumentPlayer : AutoCloseable {
-    enum class Operation { OPEN, STATUS, TOGGLE, PLAY, PAUSE, MUTE, UNMUTE, SPEED, BOOST, RELEASE, SEEK, FIT, CROP, ORIGINAL }
+    enum class Operation { OPEN, STATUS, TOGGLE, PLAY, PAUSE, MUTE, UNMUTE, SPEED, BOOST, RELEASE, SEEK }
     fun command(operation: Operation, positionMs: Int = 0, complete: (DocumentFrame?) -> Unit)
 }
 

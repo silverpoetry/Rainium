@@ -38,7 +38,7 @@ def verify():
         errors.append("Missing project or upstream terms")
     demo = ROOT / "examples/paper"
     manifest = json.loads((demo / "manifest.json").read_text(encoding="utf-8"))
-    if manifest["manifest_version"] != 3 or not (demo / manifest["action"]["default_popup"]).is_file():
+    if manifest["manifest_version"] != 3 or not (demo / manifest["background"]["service_worker"]).is_file():
         errors.append("Check bundled extension")
     if errors:
         raise SystemExit("\n".join(sorted(errors)))

@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
 import silverpoetry.rainium.browser.*
+import silverpoetry.rainium.platform.VideoPresentation
 import java.net.URI
 import java.util.UUID
 
@@ -155,26 +156,40 @@ internal class SourceMedia(
         return true
     }
 
-    fun player(video: PageVideo): DocumentPlayer? {
+    fun player(video: PageVideo): VideoPresentation? {
         val item = videos[video.token] ?: return null
         if (current?.token != video.token || expanded) return null
+        val layer = source.videoOutput(address, item.id) ?: return null
         expanded = true
-        return object : DocumentPlayer {
-            var closed = false
+        return object : VideoPresentation {
+            override val output = layer.view
+            private var closed = false
+            private var dimensions: Pair<Int, Int>? = null
             override fun command(operation: DocumentPlayer.Operation, positionMs: Int, complete: (DocumentFrame?) -> Unit) {
                 if (closed) return complete(null)
                 execute(item, operation.name, positionMs) { row ->
-                    complete(row?.takeUnless { closed }?.let {
+                    val frame = row?.takeUnless { closed }?.let {
                         DocumentFrame(it.optInt("position"), it.optInt("duration"), it.optBoolean("paused"),
                             it.optBoolean("muted"), speed(it).toFloat(), it.optInt("width"), it.optInt("height"),
                             it.optInt("buffered"), it.optBoolean("waiting"), it.optBoolean("boosted"))
-                    })
+                    }
+                    if (frame == null || closed || current?.token != video.token) return@execute complete(null)
+                    val size = frame.width to frame.height
+                    if (size == dimensions) return@execute complete(frame)
+                    // Only a new decoder geometry needs a new compositor binding.
+                    layer.bind { bound ->
+                        if (!closed && bound && current?.token == video.token) {
+                            dimensions = size
+                            complete(frame)
+                        } else complete(null)
+                    }
                 }
             }
 
             override fun close() {
                 if (closed) return
                 closed = true
+                layer.close()
                 if (current?.token != video.token) return
                 execute(item, "CLOSE") {}
                 expanded = false
@@ -288,6 +303,10 @@ internal class SourceMedia(
                 }
               }
               if (op === 'LIST') return {rows};
+              if (op === 'CLOSE' && globalThis.__rainiumSelectedId === id) {
+                store.items.get(globalThis.__rainiumSelectedVideo)?.close?.();
+                return null;
+              }
               if (!v) return null;
               const play = () => v.play().catch(() => {});
               const seek = t => { if (v.seekable.length) v.currentTime = Math.max(v.seekable.start(0),
@@ -301,34 +320,27 @@ internal class SourceMedia(
               });
               switch (op) {
                 case 'OPEN': {
-                  if (s.close || v.hasAttribute('popover')) return null;
-                  const old = v.getAttribute('style'), controls = v.controls;
-                  s.close = () => {
+                  if (v.mediaKeys || s.close) return null;
+                  // Only the browser's isolated world can refer to this element.
+                  // Its DOM position, CSS, controls and fullscreen owner never change.
+                  globalThis.__rainiumSelectedVideo = v;
+                  globalThis.__rainiumSelectedId = id;
+                  const close = s.close = () => {
                     unboost();
-                    if (v.matches(':popover-open')) v.hidePopover();
-                    v.removeAttribute('popover');
-                    if (old === null) v.removeAttribute('style'); else v.setAttribute('style', old);
-                    v.controls = controls;
+                    if (globalThis.__rainiumSelectedVideo === v) {
+                      delete globalThis.__rainiumSelectedVideo;
+                      delete globalThis.__rainiumSelectedId;
+                    }
                     delete s.close;
                     removeEventListener('pagehide', close);
+                    v.removeEventListener('emptied', close);
                   };
-                  const close = s.close;
                   addEventListener('pagehide', close);
-                  try {
-                    v.setAttribute('popover','manual');
-                    v.controls = false;
-                    for (const [k,value] of Object.entries({position:'fixed',inset:'0',width:'100vw',
-                        height:'100dvh','max-width':'none','max-height':'none',margin:'0',border:'0',
-                        padding:'0','object-fit':'contain',background:'black',opacity:'1',transform:'none'}))
-                      v.style.setProperty(k,value,'important');
-                    v.showPopover();
-                    if (!v.matches(':popover-open')) { close(); return null; }
-                    if (v.paused) play();
-                  } catch { close(); return null; }
+                  v.addEventListener('emptied', close);
+                  if (v.paused) play();
                   break;
                 }
-                case 'STATUS': if (!s.close || !v.matches(':popover-open')) return null; break;
-                case 'CLOSE': s.close?.(); break;
+                case 'STATUS': if (!s.close || globalThis.__rainiumSelectedVideo !== v || v.mediaKeys) return null; break;
                 case 'TAKE': {
                   if (v.mediaKeys || v.srcObject || s.taken) return null;
                   const start = frame();
@@ -356,9 +368,6 @@ internal class SourceMedia(
                 case 'SPEED': v.playbackRate = [1,1.25,1.5,2].find(x => x > v.playbackRate) || 1; break;
                 case 'BOOST': s.boost ||= v.playbackRate; v.playbackRate = 2; break;
                 case 'RELEASE': unboost(); break;
-                case 'FIT': case 'CROP': case 'ORIGINAL':
-                  v.style.setProperty('object-fit', {FIT:'contain', CROP:'cover', ORIGINAL:'none'}[op], 'important');
-                  break;
               }
               return frame();
             })

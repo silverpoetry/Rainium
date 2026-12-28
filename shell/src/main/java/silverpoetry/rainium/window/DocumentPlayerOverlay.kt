@@ -17,13 +17,17 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import silverpoetry.rainium.player.DocumentPlayback
-import silverpoetry.rainium.browser.DocumentPlayer
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.viewinterop.AndroidView
+import silverpoetry.rainium.platform.VideoPresentation
 import silverpoetry.rainium.browser.DocumentPlayer.Operation
 import silverpoetry.rainium.player.PlayerFrame
 
-/** Chromium retains the decoder. The shared controls consume touches above the original page. */
+/** Chrome media stays with its document. Rainium owns a separate, opaque presentation. */
 @Composable
-internal fun DocumentPlayerOverlay(player: DocumentPlayer, options: BrowserPreferences, title: String,
+internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPreferences, title: String,
     regular: Boolean, window: android.view.Window?, origin: String?,
     bindController: WindowMedia?, leave: () -> Unit) {
     val frames = remember(player) { mutableStateOf<PlayerFrame?>(null) }
@@ -42,7 +46,7 @@ internal fun DocumentPlayerOverlay(player: DocumentPlayer, options: BrowserPrefe
     val current = remember(frames) { frames.presentation() }.value
     val playing = current?.paused == false
     val picture = remember(current?.width, current?.height, mode) {
-        current?.let { Picture(it.width, it.height, mode) }
+        current?.takeIf { it.width > 0 && it.height > 0 }?.let { Picture(it.width, it.height, mode) }
     }
     val pip = rememberPictureInPicture(regular, playing && !settings && options[Option.AUTO_PIP], picture)
     val auto = remember(player) { options[Option.AUTO_WIDE] } && current != null && current.width > current.height
@@ -89,7 +93,16 @@ internal fun DocumentPlayerOverlay(player: DocumentPlayer, options: BrowserPrefe
     }
     MaterialTheme(colorScheme = darkColorScheme()) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
-            BoxWithConstraints(Modifier.fillMaxSize().then(pip.viewport).pointerInput(chrome) { chrome.observe(this) }) {
+            BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).clipToBounds()
+                .then(pip.viewport).pointerInput(chrome) { chrome.observe(this) }) {
+                val bounds = picture ?: Picture(16, 9, PictureMode.FIT)
+                AndroidView(factory = { player.output },
+                    modifier = Modifier.align(Alignment.Center).pictureBounds(bounds).graphicsLayer {
+                        val (x, y) = bounds.cropScale(size.width.toInt(), size.height.toInt())
+                        scaleX = x
+                        scaleY = y
+                    },
+                    update = { it.keepScreenOn = playing && options[Option.SCREEN_ON] })
                 val wide = maxWidth > maxHeight
                 val safe = WindowInsets.displayCutout.asPaddingValues()
                 if (locked && !pip.hideControls) {
@@ -115,14 +128,7 @@ internal fun DocumentPlayerOverlay(player: DocumentPlayer, options: BrowserPrefe
                         if (wide) "竖屏" else "横屏", label.takeIf { maxWidth > 500.dp },
                         { settings = true }, ::exit, { locked = true }, {
                             mode = mode.next()
-                            playback.command(when (mode) {
-                                PictureMode.FIT -> Operation.FIT
-                                PictureMode.CROP -> Operation.CROP
-                                PictureMode.ORIGINAL -> Operation.ORIGINAL
-                            })
-                        }, { playback.command(Operation.SPEED) }, { fixedWide = !wide }, pip.enter?.let { enter ->
-                            { if (!enter()) Toast.makeText(context, "请在系统设置中允许画中画", Toast.LENGTH_SHORT).show() }
-                        })
+                        }, { playback.command(Operation.SPEED) }, { fixedWide = !wide }, pip.enter)
                     if (current != null) {
                         PlaybackBar(frames, preview, wide && maxWidth >= 540.dp, safe,
                             Modifier.align(Alignment.BottomCenter), playback::seek,

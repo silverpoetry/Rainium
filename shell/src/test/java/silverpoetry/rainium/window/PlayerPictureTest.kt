@@ -5,6 +5,15 @@ import org.junit.Test
 import androidx.compose.ui.unit.IntRect
 
 class PlayerPictureTest {
+    @Test fun onlyAppOpDenialShouldSendPeopleToSystemSettings() {
+        val settings = "请在系统设置中允许画中画"
+        assertEquals(settings, pipFailure(android.app.AppOpsManager.MODE_IGNORED))
+        assertEquals(settings, pipFailure(android.app.AppOpsManager.MODE_ERRORED))
+        assertNotEquals(settings, pipFailure(android.app.AppOpsManager.MODE_ALLOWED))
+        assertNotEquals(settings, pipFailure(android.app.AppOpsManager.MODE_DEFAULT))
+        assertNotEquals(settings, pipFailure(null))
+    }
+
     @Test fun windowHintExcludesBarsAndIncludesMiniPlayerPosition() {
         val wide = Picture(1920, 1080, PictureMode.FIT)
         val tall = Picture(1080, 1920, PictureMode.FIT)

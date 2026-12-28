@@ -1,4 +1,5 @@
 """Collect an explicit allowlist of Gradle inputs for Chromium's GN build, without APK extraction."""
+import base64
 import hashlib
 from io import BytesIO
 import json
@@ -58,7 +59,7 @@ def collect(log, index):
                         raise ValueError(n)
                     if owner == "engine/chromium" and not (
                         n.startswith((PREFIX + "chromium/Source", PREFIX + "chromium/ConnectionMappingKt"))
-                        or n == PREFIX + "chromium/ScrollTracking.class"
+                        or n in (PREFIX + "chromium/ScrollTracking.class", PREFIX + "chromium/VideoOutput.class")
                     ):
                         continue
                     classes[n] = z.read(n)
@@ -98,7 +99,7 @@ def collect(log, index):
                 p.stem in {"ComposableSingletons$SourceWindowKt", "ComposableSingletons$RainiumWindowKt"}):
             classes[p.relative_to(app).as_posix()] = p.read_bytes()
     for part in ["SourceWindow", "RainiumWindowKt", "window/BrowserScreenKt",
-                 "window/LocalHomeKt", "window/BrowserActions", "chromium/SourceViewport", "chromium/ScrollTracking"]:
+                 "window/LocalHomeKt", "window/BrowserActions", "chromium/SourceViewport", "chromium/VideoOutput", "chromium/ScrollTracking"]:
         if PREFIX + part + ".class" not in classes:
             raise ValueError("Missing UI input " + part)
     if native & classes.keys():
@@ -145,9 +146,9 @@ def resources(payload):
         "\n".join(references) + "\n}\n").encode()
     launcher = ROOT / "app/src/main/res"
     # Keep upstream BrowserUI attributes for permission and certificate surfaces.
-    # The launcher itself shares the lake palette and our own splash mark.
+    # The launcher itself shares the rain palette and our own splash mark.
     payload["ui/res/values/rainium_window.xml"] = b"""<resources>
-    <color name="rainium_launch_surface">#193E51</color>
+    <color name="rainium_launch_surface">#405E70</color>
     <style name="Base.Theme.RainiumWindow" parent="@style/Theme.Chromium">
         <item name="android:windowBackground">@color/rainium_launch_surface</item>
         <item name="android:windowNoTitle">true</item>
@@ -221,8 +222,56 @@ def release_notices(dependencies):
     ))
 
 
+# Only these reviewed MV3 sources may be provisioned by the browser. The key
+# is public, used to fix the extension id, never a signing credential.
+BUILTINS = {
+    "paper": ("cobhmbjknmmgmoeifjbjpcgenbgmcgle", ("manifest.json", "paper.png", "reading.js", "worker.js")),
+}
+
+
+def bundled_actions():
+    files, rows = [], []
+    for name, (extension_id, entries) in BUILTINS.items():
+        folder = ROOT / "examples" / name
+        manifest = json.loads((folder / "manifest.json").read_bytes())
+        key = manifest["key"]
+        version = manifest["version"]
+        digest = hashlib.sha256(base64.b64decode(key, validate=True)).hexdigest()
+        actual = digest[:32].translate(str.maketrans("0123456789abcdef", "abcdefghijklmnop"))
+        if (extension_id != actual or manifest["manifest_version"] != 3
+                or not re.fullmatch(r"[0-9]+(?:[.][0-9]+){0,3}", version)
+                or "update_url" in manifest or "host_permissions" in manifest or "content_scripts" in manifest
+                or set(manifest["permissions"]) - {"activeTab", "scripting", "storage"}
+                or manifest["background"]["service_worker"] not in entries):
+            raise ValueError(f"Unreviewed default extension: {name}")
+        table = "kFiles" + str(len(rows))
+        files.append(f"constexpr BundledFile {table}[] = {{")
+        for entry in entries:
+            if not re.fullmatch(r"[a-z0-9_]+[.](?:js|json|png|css|html)", entry):
+                raise ValueError(entry)
+            data = base64.b64encode((folder / entry).read_bytes()).decode()
+            files.append(f'  {{"{entry}", "{data}"}},')
+        files.append("};")
+        rows.append(f'  {{"{actual}", "{key}", "{version}", []() -> base::span<const BundledFile> {{ return {table}; }}}},')
+    registry = "\n".join(files + ["constexpr BundledAction kBundledActions[] = {", *rows, "};"])
+    return (SOURCE / "builtins.cc.in").read_text(encoding="utf-8").replace(
+        "// RAINIUM_BUNDLED_ACTIONS", registry).encode()
+
+
+def bundled_identities():
+    rows = []
+    for name, (extension_id, _) in BUILTINS.items():
+        meta = json.loads((ROOT / "examples" / name / "manifest.json").read_bytes())
+        rows.append(f'(extension.id() == "{extension_id}" && '
+                    f'extension.public_key() == "{meta["key"]}" && '
+                    f'extension.VersionString() == "{meta["version"]}")')
+    return (" ||\n         ".join(rows) or "false").encode()
+
+
 def main(log, index, out):
     payload = collect(log, index)
+    payload["builtins.inc"] = bundled_actions()
+    payload["builtin_identity.inc"] = bundled_identities()
     aliases = resources(payload)
     payload["targets.gn"] = gn_targets(payload, aliases)
     for java in sorted(SOURCE.glob("*.java")):
