@@ -72,7 +72,7 @@ import silverpoetry.rainium.feature.search.SearchModel
 import silverpoetry.rainium.feature.search.SearchSettings
 import silverpoetry.rainium.search.*
 
-private enum class BottomNotice { COPY, NETWORK, UNDO, DOWNLOAD, EXTENSION, SESSION }
+private enum class BottomNotice { COPY, NETWORK, UNDO, DOWNLOAD, EXTENSION, SESSION, UPDATE, STORE_UPDATES }
 
 // Keep the exiting page bound to its own model. A second tap can open another editor
 // before the first exit finishes, even when both edit the same physical toolbar.
@@ -354,7 +354,24 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     // The status bar and the tablet toolbar share one sampled page color.
     // The gesture inset only affects the lower sample and safe viewport.
     val gestureNavigation = WindowInsets.tappableElement.getBottom(LocalDensity.current) == 0
-    val gestureInset = if (gestureNavigation) insets.getBottom(LocalDensity.current) else 0
+    // A hidden gesture indicator may leave zero system inset even on a rounded screen.
+    // Share one floor between the controls and web hit testing, including during collapse.
+    val dockInsets = if (gestureNavigation && window.floating && !tabletWindow) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        val config = androidx.compose.ui.platform.LocalConfiguration.current
+        val density = LocalDensity.current
+        val floor = remember(view, config, density, insets.getBottom(density)) {
+            val root = view.rootWindowInsets
+            val radius = if (android.os.Build.VERSION.SDK_INT >= 31 && root != null) maxOf(
+                root.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0,
+                root.getRoundedCorner(android.view.RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0
+            ) else 0
+            // A quarter circle cuts (1 - 1/sqrt(2)) of the excess radius on each axis.
+            with(density) { (8.dp + (radius.toDp() - 24.dp) * .293f).coerceIn(12.dp, 24.dp) }
+        }
+        insets.union(WindowInsets(bottom = floor))
+    } else insets
+    val gestureInset = if (gestureNavigation) dockInsets.getBottom(LocalDensity.current) else 0
     val dockDepth = if (window.floating) with(LocalDensity.current) { NavigationRowHeight.roundToPx() } else 0
     val sampleEdges = (online || window.floating) && !immersivePlayer && certificate == null
     val edge = pageEdge(browser, state, sampleEdges, samplePage, viewport, backdropUpdates)
@@ -437,16 +454,17 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val homeCommands = if (editor != null && homeStore != null) {
                 rememberHomeEditCommands(editor, homeStore, { layout = it; homeEdit = null }, { homeEdit = null })
             } else null
-            val transparentTools = homeCommands != null && editor?.framing == null
+            val transparentTools = homeCommands != null
             val displayed = editor?.draft ?: layout
-            val style = displayed?.style ?: HomeStyle()
-            val customPicture = online && mode == BrowsingMode.REGULAR &&
+            val privateWallpaper = mode == BrowsingMode.PRIVATE || editor?.framingPrivate == true
+            val style = editor?.framing ?: displayed?.style?.wallpaper(privateWallpaper) ?: WallpaperStyle()
+            val customPicture = online &&
                 (homeVisible || holdTop && leftHome) && style.picture != null
             val wallpaperSize = remember(viewport) {
                 WallpaperSize(viewport.width.coerceAtLeast(1), viewport.height.coerceAtLeast(1)).bucket()
             }
             val decoded = rememberWallpaper(homeStore, style, if (customPicture) wallpaperSize else null,
-                if (customPicture) editor?.replacement else null)
+                if (customPicture) editor?.image(style) else null)
             val picture = decoded.image
             val homeReady = layout != null || readFailed || homeStore == null || !online
             val homeImageReady = decoded.ready
@@ -596,6 +614,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 online && mode == BrowsingMode.REGULAR && !state.home && !preparing && !webIme &&
                     network == null && state.extensionOfferPage() -> BottomNotice.EXTENSION
                 state.startupIssue != null || state.sessionIssue != null -> BottomNotice.SESSION
+                state.home && mode == BrowsingMode.REGULAR && !preparing && actions.updates.notice != null ->
+                    BottomNotice.UPDATE
+                state.home && mode == BrowsingMode.REGULAR && !preparing && actions.storeUpdates.notice ->
+                    BottomNotice.STORE_UPDATES
                 else -> null
             }
             // Only fixed chrome consumes Android layout space. A website inset
@@ -644,7 +666,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         clipRect(bottom = statusInset.getTop(this).toFloat()) { this@drawWithContent.drawContent() }
                     }
                 Box(Modifier.matchParentSize().then(backing)) {
-                    HomeScene(editor, style, wallpaper, mode == BrowsingMode.PRIVATE)
+                    HomeScene(editor, style, wallpaper, privateWallpaper)
                     if (wallpaper != null && (!wide || groupedTop || editor != null)) StatusContrast()
                 }
             }
@@ -781,11 +803,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                         backdrop.place(-viewport.left.toInt(), -viewport.top.toInt())
                                     }
                                 }) {
-                                HomeBackdrop(editor?.framing ?: style, wallpaper,
-                                    mode == BrowsingMode.PRIVATE)
+                                HomeBackdrop(style, wallpaper, privateWallpaper)
                                 if (wallpaper != null && !wide) StatusContrast()
                             }
-                        } else if (online) HomeBackdrop(style, picture, mode == BrowsingMode.PRIVATE)
+                        } else if (online) HomeBackdrop(style, picture, privateWallpaper)
                     }
                     ViewportControls(Modifier.matchParentSize().padding(bottom = protectedBottom), glass?.source) {
                         if (selectionVisible) {
@@ -824,8 +845,22 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                     Text(failure.problem.description)
                                 }
                             }
-                            BottomNotice.EXTENSION -> EdgeDownload(browser, state,
+                            BottomNotice.EXTENSION -> EdgeDownload(browser, state, actions.storeUpdates.catalog,
                                 Modifier.align(Alignment.BottomCenter).zIndex(1f).padding(12.dp))
+                            BottomNotice.UPDATE -> actions.updates.notice?.let { tag ->
+                                BrowserMessage(message,
+                                    action = { MessageAction("查看", { actions.releasePage(tag) }) },
+                                    dismissAction = { MessageClose { actions.updates.dismiss(tag) } },
+                                ) { Text("发现 Rainium 新版本 $tag") }
+                            }
+                            BottomNotice.STORE_UPDATES -> BrowserMessage(message,
+                                action = { MessageAction("查看", {
+                                    actions.showUpdates = true
+                                    preferencesOpen = true
+                                    actions.storeUpdates.dismiss()
+                                }) },
+                                dismissAction = { MessageClose { actions.storeUpdates.dismiss() } },
+                            ) { Text("有 ${actions.storeUpdates.available.size} 个扩展可以更新") }
                             BottomNotice.SESSION, null -> Unit
                         }
                         BrowserNotice(state, display = notice == BottomNotice.SESSION, modifier = message)
@@ -867,7 +902,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                 // Freeze input, not geometry. Removing the edit affordances or
                                 // the empty site row would reflow the home before first paint.
                                 Box(if (interactive) arrival else Modifier.blockMovingTouches(true).clearAndSetSemantics {}) {
-                                    LocalHome(mode == BrowsingMode.PRIVATE, { if (interactive) actions.run(HOME_SEARCH) },
+                                    LocalHome(privateWallpaper, { if (interactive) actions.run(HOME_SEARCH) },
                                         displayed ?: HomeLayout(), contentRendering.active,
                                         if (layout != null || readFailed) ({
                                             val saved = layout
@@ -924,7 +959,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             }
             if (dock && showBars && !webIme) {
                 Box(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(
-                    insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+                    dockInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
                     controls()
                 }
             }
@@ -956,7 +991,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             }
 
             TabUndoLifetime(actions, mode)
-            if (editor != null && homeStore != null) HomeEditorOverlay(editor, kind)
+            if (editor != null && homeStore != null) HomeEditorOverlay(editor, kind, homeStore)
             if (editing) key(state.selected, actions.panel, actions.sharedText) {
                 CompositionLocalProvider(LocalGlassSource provides glass?.popupSource) {
                     val source = if (homeInput) InputSource.HOME else InputSource.ADDRESS_BAR

@@ -140,11 +140,13 @@ data class Toolbar(
     fun visibleMenu(home: Boolean, mode: BrowsingMode, canBack: Boolean, canForward: Boolean,
         enabled: Set<String>): List<MenuEntry> {
         val tools = pins.visible(home, mode, canBack, canForward)
-        val layout = if (mode == BrowsingMode.REGULAR) withDefaultActions(enabled) else this
-        return layout.menu.filter {
+        // Home keeps the Extensions tool, but there is no page to run an action on.
+        // Project only commands so saved pins stay in place for the next web page.
+        if (home || mode != BrowsingMode.REGULAR) return tools.map(MenuEntry::Tool)
+        return withDefaultActions(enabled).menu.filter {
             when (it) {
                 is MenuEntry.Tool -> it.command in tools
-                is MenuEntry.Addon -> mode == BrowsingMode.REGULAR && it.id in enabled
+                is MenuEntry.Addon -> it.id in enabled
             }
         }
     }

@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import silverpoetry.rainium.design.R as Icons
 import silverpoetry.rainium.design.LocalMiuix
+import silverpoetry.rainium.design.BrowserPalette
 import silverpoetry.rainium.design.FloatingSurface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
@@ -76,8 +77,9 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
         val width = minOf(564.dp, maxWidth - 40.dp)
         val compact = maxHeight < 370.dp
         val wide = maxWidth > maxHeight
-        val style = editor?.framing ?: layout.style
-        val background = if (privateMode) null else editor?.framingImage ?: picture
+        val style = layout.style
+        val wallpaper = editor?.framing ?: style.wallpaper(privateMode)
+        val background = editor?.framingImage ?: picture
         val canResume = restorableTabs > 0 && maxHeight >= 290.dp
         val topBar = kind == ToolbarKind.TABLET
         val stacked = maxWidth < 586.dp
@@ -107,10 +109,16 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
             editor?.takeIf { it.framing == null }, customize.takeIf { allowEdit }) { block, gridViewport ->
                 when (block) {
                     HomeBlock.CLOCK -> {
-                        val tone = remember(background, style, viewport, clock) {
-                            clockContrast(background, style, viewport, clock)
+                        val tone = remember(background, wallpaper, viewport, clock) {
+                            clockContrast(background, wallpaper, viewport, clock)
                         }
-                        Column(Modifier.fillMaxWidth().onGloballyPositioned {
+                        // A short tap enters the clock editor. HomeCanvas still owns a
+                        // long press and keeps the original pointer for dragging.
+                        val settings = if (!allowEdit) Modifier else Modifier.clickable(
+                            interactionSource = null, indication = null,
+                            role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "设置时钟",
+                        ) { customize.invoke()?.inspect(HomeBlock.CLOCK) }
+                        Column(Modifier.fillMaxWidth().then(settings).onGloballyPositioned {
                             if (background != null && editor?.dragging == null) clock = it.boundsInRoot()
                         }, horizontalAlignment = Alignment.CenterHorizontally) {
                             // The canvas scrolls on short windows. Only actual text width can
@@ -120,7 +128,11 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
                     }
                     HomeBlock.SEARCH -> Box(Modifier.onGloballyPositioned { if (!editingAddress) onSearchPosition(Rect(it.positionInRoot(), it.size.toSize())) }
                         .alpha(if (editingAddress) 0f else 1f)) {
-                        HomeSearch(privateMode, search.takeIf { editor == null }, edit, scan, width)
+                        if (editor?.framingPrivate == true) {
+                            BrowserPalette(LocalMiuix.current, PrivateBrowserColors) {
+                                HomeSearch(true, null, null, null, width)
+                            }
+                        } else HomeSearch(privateMode, search.takeIf { editor == null }, edit, scan, width)
                     }
                     HomeBlock.SITES -> if (emptySites) {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -276,9 +288,9 @@ private fun Clock(face: ClockFace, size: Float, ink: Color, value: String) {
 }
 
 @Composable
-internal fun HomeBackdrop(style: HomeStyle, picture: android.graphics.Bitmap?, privateMode: Boolean) {
-    if (picture == null || privateMode) {
-        Canvas(Modifier.fillMaxSize().graphicsLayer {}) { drawRain(privateMode) }
+internal fun HomeBackdrop(style: WallpaperStyle, picture: android.graphics.Bitmap?, privateMode: Boolean) {
+    if (picture == null) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer {}) { drawWallpaper(style.artwork, privateMode) }
     } else {
         androidx.compose.foundation.Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,

@@ -58,7 +58,7 @@ internal fun ToolbarEditor(
     var gap by remember { mutableIntStateOf(initialGap) }
     var hold by remember { mutableStateOf<BrowserCommand?>(null) }
     var pinDialog by remember { mutableStateOf(false) }
-    var home by remember { mutableStateOf(state.home) }
+    var home by remember(section) { mutableStateOf(state.home && !ext) }
     fun fit(toolbar: Toolbar) = ToolbarFit.measure(toolbar, widthDp, choices, window.floating, window.floatingTop)
     val rail = remember(draft, widthDp, choices, window.floating, window.floatingTop) { fit(draft) }
     fun entries(toolbar: Toolbar): List<MenuEntry?> = if (menu) toolbar.visibleMenu(
@@ -203,6 +203,7 @@ internal fun ToolbarEditor(
     val colors = MaterialTheme.colorScheme
     val customizable = commands.mode == BrowsingMode.REGULAR && (choices.isNotEmpty() ||
         draft.extensions.isNotEmpty() || draft.menuExtensions.isNotEmpty())
+    val showExtensionPlacement = menu && !home && customizable
     fun bind(key: BrowserCommand, action: BrowserCommand?) {
         commit(if (dock) draft.copy(dock = draft.dock.bind(key, action)) else draft.bind(key, action))
         hold = null
@@ -244,7 +245,7 @@ internal fun ToolbarEditor(
             }
             Column(Modifier.fillMaxWidth().weight(1f).reorderViewport(viewport).padding(bottom = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (ext && customizable) Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
+                if (showExtensionPlacement && ext) Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
                     ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
                 }
                 if (menu) {
@@ -269,7 +270,7 @@ internal fun ToolbarEditor(
                     }) { AvailableCommands(available, !locked, incoming, add) }
                     if (!menu && rail.hidden.isNotEmpty()) HiddenCommands(rail, picked, locked, pick)
                     if (!menu && customizable) FixedExtensions(draft, rail, locked) { pinDialog = true }
-                    if (menu && !ext && customizable) ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
+                    if (showExtensionPlacement && !ext) ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
                 }
             }
             if (!menu && phone) {
@@ -316,7 +317,7 @@ private fun ExtensionPlacement(draft: Toolbar, choices: List<ExtensionShortcut>,
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             CategoryChip("地址栏", pinned,
                                 enabled = !saving && (pinned || (extension != null && (phone || draft.extensions.size < draft.kind.extensionLimit)))) { commit(draft.toggleExtension(id)) }
-                            CategoryChip("菜单", inMenu,
+                            CategoryChip("网页菜单", inMenu,
                                 enabled = !saving && (inMenu || extension != null)) {
                                 commit(draft.withDefaultActions(choices.mapTo(linkedSetOf()) { it.id }).toggleMenuExtension(id))
                             }

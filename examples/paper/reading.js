@@ -1,68 +1,16 @@
 // Runs in the extension's isolated world only on a user invocation.
-(() => {
+(function openReader() {
   const prior = globalThis.paperReader
   if (prior) return prior.close()
   if (!document.body || !/^https?:$/.test(location.protocol)) return
 
-  const clean = value => value.replace(/\s+/g, ' ').trim()
-  const omit = 'nav,aside,footer,form,script,style,noscript,button,dialog,' +
-    '[role=navigation],[role=banner],[role=complementary],[aria-hidden=true],[hidden],[inert],' +
-    '.advertisement,.comments,.post-meta,.related-posts,.share-buttons,.social-share'
-  const main = 'article,main,[role=main],[itemprop=articleBody],.article-content,.entry-content,.post-content,#js_content'
-  const blocks = 'p,h2,h3,h4,pre,li,blockquote,figcaption,dd,dt'
-  function extract() {
-    const selection = getSelection()?.toString().trim()
-    if (selection) return {
-      title: '选段', rows: selection.split(/\n+/).filter(Boolean).map(text => ['p', text])
-    }
-    const items = []
-    const score = new Map()
-    const candidates = document.querySelectorAll(blocks)
-    // One bounded, read-only pass. No timers, mutation listeners or crawling.
-    for (let i = 0; i < Math.min(candidates.length, 4500); ++i) {
-      const node = candidates[i]
-      if (node.closest(omit) || node.parentElement?.closest('pre,blockquote,li')) continue
-      const tag = node.localName
-      const text = tag === 'pre' ? node.textContent.trim() : clean(node.textContent)
-      if (!text || (!/^h\d/.test(tag) && node.childElementCount &&
-          node.querySelector('a') && clean(node.querySelector('a').textContent).length >= text.length * .86)) continue
-      items.push([node, tag, text])
-      if (text.length < 20 || /^h\d/.test(tag)) continue
-      let parent = node.parentElement
-      for (let depth = 0; parent && depth < 6; depth++, parent = parent.parentElement) {
-        const points = Math.min(text.length, 450) + 35
-        const weight = parent.matches(main) ? 2 : 1 / (1 + depth * .19)
-        score.set(parent, (score.get(parent) ?? 0) + points * weight)
-      }
-    }
-    let root, best = 0
-    for (const [candidate, points] of score) {
-      if (points > best) { best = points; root = candidate }
-    }
-    root ??= document.querySelector(main)
-    if (!root) return {rows: []}
-    const title = clean((root.querySelector('h1') || document.querySelector('h1'))?.textContent ||
-      document.querySelector('meta[property="og:title"]')?.content || document.title || location.hostname)
-    const rows = []
-    let chars = 0
-    for (const [node, tag, text] of items) {
-      if (!root.contains(node) || text === title || rows.at(-1)?.[1] === text) continue
-      // Only visible text; do not copy source markup, handlers, forms or tracking pixels.
-      if (node.checkVisibility && !node.checkVisibility({visibilityProperty: true})) continue
-      const value = tag === 'pre' ? text : clean(node.innerText)
-      if (!value) continue
-      rows.push([tag, value])
-      chars += value.length
-    }
-    if (!rows.length && root.matches(main)) {
-      for (const text of root.innerText.split(/\n+/).map(clean)) {
-        if (text && text !== title) { rows.push(['p', text]); chars += text.length }
-      }
-    }
-    return {title, rows: chars < 65 ? [] : rows}
+  let story
+  try {
+    story = paperArticle(document, getSelection()?.toString())
+  } catch {
+    // An unusually large or malformed DOM should still offer selection mode.
+    story = null
   }
-
-  const story = extract()
   const host = document.createElement('div')
   const shadow = host.attachShadow({mode: 'closed'})
   function add(parent, tag, text, cls) {
@@ -143,9 +91,27 @@
     h1 { margin:0 0 .45em; font-size:1.66em; font-weight:650; line-height:1.38; text-wrap:balance; }
     .note { color:var(--muted); font:14px/1.6 system-ui,sans-serif; margin-bottom:2.1em; }
     p { margin:0 0 1.05em; }
-    h2,h3,h4,dt { font-size:1.16em; margin:1.65em 0 .55em; line-height:1.55; }
+    h2,h3,h4,h5,h6,dt { font-size:1.16em; margin:1.65em 0 .55em; line-height:1.55; }
     blockquote { margin:1.4em 0; padding:0 1em; border-left:3px solid var(--accent); color:var(--muted); }
-    .item { display:list-item; margin:.4em 0 .4em 1.2em; }
+    article div:has(>br) { margin-bottom:1em; }
+    article h2 { font-size:1.28em; }
+    article h4,article h5,article h6 { font-size:1em; }
+    article a { color:var(--accent); text-underline-offset:.18em; text-decoration-thickness:1px; }
+    article ul,article ol { padding-inline-start:1.6em; margin:.6em 0 1.2em; }
+    article li { margin:.3em 0; }
+    article li p,article li ul,article li ol { margin:.2em 0; }
+    article code,article kbd,article samp,pre { font-family:ui-monospace,monospace; }
+    article :not(pre)>code { background:var(--tint); padding:.08em .25em; font-size:.88em; border-radius:.3em; }
+    article figure { margin:1.25em 0; }
+    article hr { border:0; border-top:1px solid var(--line); margin:1.6em 0; }
+    article .table { max-width:100%; overflow-x:auto; margin:1.3em 0; }
+    article table { width:100%; border-collapse:collapse; font-size:.87em; overflow-wrap:normal; }
+    article td,article th { padding:.35em .65em; border:1px solid var(--line); text-align:start; }
+    article th { background:var(--tint); }
+    article img { display:block; max-width:100%; max-height:82vh; height:auto; margin:auto; }
+    .picture { display:block; margin:.65em 0; text-align:center; }
+    .picture button,.retry { background:var(--tint); color:var(--accent); padding:10px 16px; max-width:100%; }
+    .picture button { width:100%; text-align:start; overflow-wrap:anywhere; }
     pre { white-space:pre-wrap; font-size:.85em; background:var(--tint); padding:1em; border-radius:12px; }
     figcaption { color:var(--muted); font-size:.9em; margin:1em 0; }
     .end { width:32px; border-top:2px solid var(--line); margin:2em auto 0; }
@@ -167,20 +133,102 @@
   scroll.setAttribute('aria-label', '阅读正文')
   const article = add(scroll, 'article')
   article.setAttribute('dir', 'auto')
-  if (story.rows.length) {
+  function showStory(story) {
     add(article, 'h1', story.title)
-    const length = story.rows.reduce((n, [, text]) => n + text.replace(/\s+/g, '').length, 0)
-    const minutes = Math.max(1, Math.ceil(length / (/[一-龥]/.test(story.rows[0][1]) ? 430 : 1050)))
-    add(article, 'div', length.toLocaleString('zh-CN') + ' 字　·　约 ' + minutes + ' 分钟', 'note')
-    for (const [tag, value] of story.rows) {
-      if (tag === 'li') add(article, 'p', value, 'item')
-      else add(article, tag === 'dd' ? 'p' : tag, value)
+    if (story.lang) article.lang = story.lang
+    const length = story.root.textContent.replace(/\s+/g, '').length
+    const info = [story.author, story.date].filter(Boolean)
+    if (length >= 80) {
+      const rate = /[\u3400-\u9fff]/.test(story.root.textContent) ? 430 : 1050
+      info.push(length.toLocaleString('zh-CN') + ' 字', '约 ' + Math.max(1, Math.ceil(length / rate)) + ' 分钟')
     }
+    if (info.length) add(article, 'div', info.join('　·　'), 'note')
+
+    const targets = new Map()
+    const blockTags = new Set(('p h1 h2 h3 h4 h5 h6 div article section header main pre blockquote ' +
+      'ol ul li hr figure figcaption dl dt dd table thead tbody tfoot tr th td caption').split(' '))
+    const inline = new Set('a strong b em i u s sub sup small ruby rt rp mark abbr cite q code kbd samp br'.split(' '))
+    function picture(parent, node) {
+      const data = story.images?.[node.dataset.picture]
+      if (!data) return
+      const label = data.alt || '文章插图'
+      const box = add(parent, 'span', null, 'picture')
+      const load = button(box, '查看图片' + (data.alt ? '　' + label : ''), '加载图片 ' + label, () => {
+        if (load.disabled) return
+        load.disabled = true
+        load.textContent = '正在加载图片…'
+        const image = new Image()
+        image.alt = label
+        image.decoding = 'async'
+        image.referrerPolicy = 'no-referrer'
+        image.onload = () => {
+          if (!box.isConnected) return
+          box.replaceChildren(image)
+          showProgress()
+        }
+        image.onerror = () => {
+          load.disabled = false
+          load.textContent = '图片加载失败，点此重试'
+        }
+        image.src = data.src
+      })
+    }
+
+    // Only construct reader-owned nodes. No source HTML, attributes, CSS or
+    // remote resources are inserted into the live page on entering the reader.
+    function append(node, parent, depth) {
+      if (depth > 110) return
+      if (node.nodeType === 3) {
+        parent.append(node.data)
+        return
+      }
+      if (node.nodeType !== 1) return
+      const tag = node.localName
+      if (tag === 'img') return picture(parent, node)
+      let target = parent
+      if (tag === 'table') parent = add(parent, 'div', null, 'table')
+      if (tag === 'a') {
+        const href = node.getAttribute('href')
+        if (href && /^https?:\/\//i.test(href)) {
+          const url = new URL(href)
+          target = add(parent, 'a')
+          target.href = url.href
+          target.rel = 'noopener noreferrer'
+          if (url.hash && url.href.split('#')[0] === location.href.split('#')[0]) {
+            target.onclick = event => {
+              const anchor = targets.get(url.hash.slice(1))
+              if (anchor) { event.preventDefault(); anchor.scrollIntoView({block: 'start'}) }
+            }
+          }
+        }
+      } else if (inline.has(tag) || blockTags.has(tag)) {
+        const name = ['main','article','section','header'].includes(tag) ? 'div' : tag === 'h1' ? 'h2' : tag
+        target = add(parent, name)
+        if (tag === 'ol' && node.hasAttribute('start')) target.start = node.start
+        if (tag === 'td' || tag === 'th') {
+          target.colSpan = Math.min(50, node.colSpan)
+          target.rowSpan = Math.min(100, node.rowSpan)
+        }
+      }
+      if (node.id) targets.set(encodeURIComponent(node.id), target)
+      for (const child of node.childNodes) append(child, target, depth + 1)
+      if (target !== parent && ['div','p','h2','h3','h4','h5','h6'].includes(tag) &&
+          !target.textContent.trim() && !target.querySelector('.picture,hr,br')) target.remove()
+    }
+    for (const child of story.root.childNodes) append(child, article, 0)
     add(article, 'div', null, 'end')
+  }
+  if (story) {
+    showStory(story)
   } else {
     add(article, 'h1', '没有找到正文')
-    add(article, 'p', '回到网页，选中一段文字后再打开纸间，即可阅读选段。')
+    add(article, 'p', '可以等页面加载完成后重新提取，或回到网页，选中想读的段落再打开纸间。')
     settings.hidden = true
+    button(article, '重新提取', '重新提取正文', () => {
+      dialog.close()
+      cleanup()
+      openReader()
+    }).className = 'retry'
   }
 
   const dark = matchMedia('(prefers-color-scheme: dark)')

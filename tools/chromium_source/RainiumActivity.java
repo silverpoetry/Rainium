@@ -10,6 +10,7 @@ import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tabmodel.TabModelSelector;
 import org.chromium.content_public.browser.WebContents;
+import org.chromium.content_public.browser.SelectionPopupController;
 import org.chromium.ui.base.ActivityWindowAndroid;
 
 import silverpoetry.rainium.SourceLaunch;
@@ -119,7 +120,8 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         // overlay would consume the first tap while native startup is active.
         if (!Intent.ACTION_MAIN.equals(getIntent().getAction())) mLaunch.prepare(this, null);
         mLifecycle.dispatchPreInflationStartup();
-        mPane = new PageTouchPane(this);
+        mPane = new PageTouchPane(this, event -> mResumed && mHost != null
+                && mAttached != null && mHost.extensionShortcut(mAttached, event));
         mPane.addOnLayoutChangeListener((v, l, t, r, b, pl, pt, pr, pb) -> sizeContent());
         var initializer = ChromeBrowserInitializer.getInstance();
         if (Intent.ACTION_MAIN.equals(getIntent().getAction())) {
@@ -186,10 +188,21 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         mRequests = IntentRequestTracker.createFromActivity(this);
         mDialogs = new ModalDialogManager(
                 new AppModalPresenter(this), ModalDialogManager.ModalDialogType.APP);
+        // The text handles live on a transparent ContentView. Read the actual web
+        // surface, including when Android has to supply the magnifier itself.
+        SelectionPopupController.setAllowSurfaceControlMagnifier();
         mWindow = new ActivityWindowAndroid(this, true, mRequests, null, true) {
+            @Override public @Nullable View getReadbackView() {
+                return mHost == null || mAttached == null ? null : mHost.surface();
+            }
             @Override public ModalDialogManager getModalDialogManager() { return mDialogs; }
         };
         Profile original = ProfileManager.getLastUsedRegularProfile();
+        // Keep Chromium's automatic translate message and language prompt out of this window.
+        // This preference is independent of explicitly installed translation extensions.
+        var prefs = org.chromium.components.user_prefs.UserPrefs.get(original);
+        String offer = org.chromium.chrome.browser.preferences.Pref.OFFER_TRANSLATE_ENABLED;
+        if (!prefs.isManagedPreference(offer) && prefs.getBoolean(offer)) prefs.setBoolean(offer, false);
         var profiles = new OneshotSupplierImpl<ProfileProvider>();
         profiles.set(new ProfileProvider() {
             @Override public Profile getOriginalProfile() { return original; }
@@ -343,6 +356,8 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         }
         mPane.cancelStream();
         mView.attachWebContents(page, content, new ThinWebViewAttachParams.Builder().build());
+        // ThinWebView resets this per document on every attach.
+        SelectionPopupController.fromWebContents(page).setUseWindowReadbackView(true);
         mAttached = page;
         mContentWidth = mContentHeight = 0;
         sizeContent();

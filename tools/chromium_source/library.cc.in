@@ -1,0 +1,241 @@
+// The standard history API keeps its Chromium permission checks.
+// Only the regular profile may attach. No URLs or site data come from page script.
+#include <limits>
+#include "chrome/browser/extensions/extension_management.h"
+#include "chrome/browser/extensions/updater/extension_updater.h"
+#include "extensions/common/extension_urls.h"
+#include "base/scoped_observation.h"
+#include "base/task/cancelable_task_tracker.h"
+#include "chrome/browser/history/history_service_factory.h"
+#include "components/history/core/browser/history_service.h"
+#include "components/history/core/browser/history_service_observer.h"
+
+namespace {
+// Return only a small, known distribution-channel key. Never open a URL supplied
+// by an extension manifest in the Android networking stack.
+std::string StoreFor(Profile* profile, const extensions::Extension& item) {
+  if (!item.is_extension() || item.location() != extensions::mojom::ManifestLocation::kInternal ||
+      item.was_installed_by_default()) {
+    return {};
+  }
+  auto* policy = extensions::ExtensionManagementFactory::GetForBrowserContext(profile);
+  if (!policy || policy->IsUpdateUrlOverridden(item.id())) {
+    return {};
+  }
+  const auto url = policy->GetEffectiveUpdateURL(item);
+  if (extension_urls::IsWebstoreUpdateUrl(url) || (url.is_empty() && item.from_webstore())) {
+    return "chrome";
+  }
+  if (url == GURL("https://edge.microsoft.com/extensionwebstorebase/v1/crx")) {
+    return "edge";
+  }
+  return {};
+}
+}  // namespace
+
+static std::vector<std::string> JNI_ExtensionUtilBridge_UpdateSources(JNIEnv* env, Profile* profile) {
+  std::vector<std::string> rows;
+  if (!profile || profile->IsOffTheRecord() || !profile->IsRegularProfile()) {
+    return rows;
+  }
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  if (!registry) {
+    return rows;
+  }
+  for (const auto& item : registry->GenerateInstalledExtensionsSet()) {
+    auto store = StoreFor(profile, *item);
+    if (!store.empty() && (registry->enabled_extensions().Contains(item->id()) ||
+                           registry->disabled_extensions().Contains(item->id()))) {
+      rows.insert(rows.end(), {item->id(), item->VersionString(), store, item->name()});
+    }
+  }
+  return rows;
+}
+
+static bool JNI_ExtensionUtilBridge_RequestUpdate(JNIEnv* env, Profile* profile,
+    const std::string& id, const std::string& version, const std::string& store,
+    base::OnceCallback<void(const base::android::JavaRef<jobject>&)> done) {
+  if (!profile || profile->IsOffTheRecord() || !profile->IsRegularProfile() || store.empty()) {
+    return false;
+  }
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  const auto* item = registry ? registry->GetInstalledExtension(id) : nullptr;
+  if (!item || item->VersionString() != version || StoreFor(profile, *item) != store) {
+    return false;
+  }
+  auto* updater = extensions::ExtensionUpdater::Get(profile);
+  if (!updater || !updater->enabled()) {
+    return false;
+  }
+  extensions::ExtensionUpdater::CheckParams params;
+  params.ids.push_back(id);
+  params.install_immediately = true;
+  params.fetch_priority = extensions::DownloadFetchPriority::kForeground;
+  params.callback = base::BindOnce(
+      [](base::WeakPtr<Profile> owner, std::string key,
+         base::OnceCallback<void(const base::android::JavaRef<jobject>&)> callback) {
+        auto* current = owner ? extensions::ExtensionRegistry::Get(owner.get()) : nullptr;
+        const auto* installed = current ? current->GetInstalledExtension(key) : nullptr;
+        std::move(callback).Run(base::android::ConvertUTF8ToJavaString(
+            base::android::AttachCurrentThread(), installed ? installed->VersionString() : ""));
+      }, profile->GetWeakPtr(), id, std::move(done));
+  updater->CheckNow(std::move(params));
+  return true;
+}
+
+namespace {
+class RainiumHistory final : public history::HistoryServiceObserver {
+ public:
+  RainiumHistory(history::HistoryService* service, const base::android::JavaRef<jobject>& target)
+      : target_(target) {
+    observation_.Observe(service);
+  }
+
+  void HistoryServiceBeingDeleted(history::HistoryService*) override {
+    pending_.TryCancelAll();
+    observation_.Reset();
+  }
+
+  void OnURLVisited(history::HistoryService*, const history::VisitedURLInfo& visit) override {
+    // Committed navigations already have their own title and document callbacks.
+    const auto& row = visit.url_row;
+    if (visit.local_navigation_id || row.hidden() || !row.url().SchemeIsHTTPOrHTTPS() ||
+        visit.response_code_category == history::VisitResponseCodeCategory::k404) {
+      return;
+    }
+    extensions::Java_ExtensionUtilBridge_visitAdded(base::android::AttachCurrentThread(), target_,
+        row.url().spec(), row.title(), row.last_visit().InMillisecondsSinceUnixEpoch());
+  }
+
+  void OnHistoryDeletions(history::HistoryService*, const history::DeletionInfo& info) override {
+    if (info.is_from_expiration()) {
+      return;
+    }
+    pending_.TryCancelAll();
+    std::vector<std::string> urls;
+    int64_t start = 0;
+    int64_t end = std::numeric_limits<int64_t>::max();
+    if (!info.IsAllHistory()) {
+      if (info.time_range().IsValid()) {
+        if (!info.time_range().begin().is_null())
+          start = info.time_range().begin().InMillisecondsSinceUnixEpoch();
+        if (!info.time_range().end().is_null())
+          end = info.time_range().end().InMillisecondsSinceUnixEpoch();
+        if (info.restrict_urls()) {
+          for (const auto& url : *info.restrict_urls()) {
+            urls.push_back(url.spec());
+          }
+          if (urls.empty()) {
+            return;
+          }
+        }
+      } else {
+        for (const auto& row : info.deleted_rows()) {
+          urls.push_back(row.url().spec());
+        }
+        if (urls.empty()) {
+          return;
+        }
+      }
+    }
+    extensions::Java_ExtensionUtilBridge_visitsRemoved(
+        base::android::AttachCurrentThread(), target_, urls, start, end);
+  }
+
+  void Forget(const std::vector<std::string>& values) {
+    if (!observation_.IsObserving()) {
+      return;
+    }
+    pending_.TryCancelAll();
+    std::vector<GURL> urls;
+    for (const auto& value : values) {
+      GURL url(value);
+      if (url.is_valid() && url.SchemeIsHTTPOrHTTPS()) {
+        urls.push_back(url);
+      }
+    }
+    if (!urls.empty()) {
+      observation_.GetSource()->DeleteURLs(urls);
+    }
+  }
+
+  void Import(const std::vector<std::string>& values, const std::vector<std::u16string>& titles,
+              const std::vector<int64_t>& times, base::OnceClosure finished) {
+    if (!observation_.IsObserving() || values.size() != titles.size() ||
+        values.size() != times.size() || values.empty()) {
+      return;
+    }
+    std::vector<GURL> urls;
+    history::URLRows rows;
+    for (size_t i = 0; i < values.size(); ++i) {
+      GURL url(values[i]);
+      if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() || url.has_username() ||
+          url.has_password() || times[i] <= 0) {
+        continue;
+      }
+      urls.push_back(url);
+      auto& row = rows.emplace_back(url);
+      row.set_title(titles[i]);
+      row.set_visit_count(1);
+      row.set_last_visit(base::Time::FromMillisecondsSinceUnixEpoch(times[i]));
+    }
+    if (urls.empty()) {
+      std::move(finished).Run();
+      return;
+    }
+    observation_.GetSource()->QueryUrlIds(urls,
+        base::BindOnce(&RainiumHistory::ImportMissing, weak_.GetWeakPtr(), std::move(rows),
+                       std::move(finished)), &pending_);
+  }
+
+ private:
+  void ImportMissing(history::URLRows rows, base::OnceClosure finished,
+                     std::optional<std::vector<history::URLID>> ids) {
+    if (!observation_.IsObserving() || !ids || ids->size() != rows.size()) {
+      return;
+    }
+    history::URLRows missing;
+    for (size_t i = 0; i < rows.size(); ++i) {
+      if (!(*ids)[i]) {
+        missing.push_back(std::move(rows[i]));
+      }
+    }
+    if (!missing.empty()) {
+      observation_.GetSource()->AddPagesWithDetails(missing, history::SOURCE_EXTENSION);
+    }
+    std::move(finished).Run();
+  }
+  base::android::ScopedJavaGlobalRef<jobject> target_;
+  base::ScopedObservation<history::HistoryService, history::HistoryServiceObserver> observation_{this};
+  base::CancelableTaskTracker pending_;
+  base::WeakPtrFactory<RainiumHistory> weak_{this};
+};
+}  // namespace
+
+static int64_t JNI_ExtensionUtilBridge_WatchHistory(JNIEnv* env, Profile* profile,
+    const base::android::JavaRef<jobject>& observer) {
+  if (!profile || !profile->IsRegularProfile() || profile->IsOffTheRecord()) {
+    return 0;
+  }
+  auto* history = HistoryServiceFactory::GetForProfile(profile, ServiceAccessType::IMPLICIT_ACCESS);
+  return history ? reinterpret_cast<int64_t>(new RainiumHistory(history, observer)) : 0;
+}
+
+static void JNI_ExtensionUtilBridge_StopWatching(JNIEnv* env, int64_t token) {
+  delete reinterpret_cast<RainiumHistory*>(token);
+}
+
+static void JNI_ExtensionUtilBridge_ForgetVisits(JNIEnv* env, int64_t token,
+    const std::vector<std::string>& urls) {
+  if (token) {
+    reinterpret_cast<RainiumHistory*>(token)->Forget(urls);
+  }
+}
+
+static void JNI_ExtensionUtilBridge_ImportVisits(JNIEnv* env, int64_t token,
+    const std::vector<std::string>& urls, const std::vector<std::u16string>& titles,
+    const std::vector<int64_t>& times, base::OnceClosure finished) {
+  if (token) {
+    reinterpret_cast<RainiumHistory*>(token)->Import(urls, titles, times, std::move(finished));
+  }
+}

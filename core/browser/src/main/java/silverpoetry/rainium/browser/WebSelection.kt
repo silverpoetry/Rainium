@@ -10,7 +10,7 @@ class WebSelection(
     private val delegate: Delegate,
     private val close: Runnable,
 ) {
-    enum class Action { COPY, CUT, PASTE, ALL, SEARCH, SAVE_IMAGE, COPY_IMAGE_LINK, OPEN_LINK, COPY_LINK, SHARE_LINK, SAVE_LINK }
+    enum class Action { COPY, LINK_OPTIONS, CUT, PASTE, PASTE_PLAIN, ALL, SEARCH, SHARE, SAVE_IMAGE, COPY_IMAGE_LINK, OPEN_LINK, COPY_LINK, SHARE_LINK, SAVE_LINK }
     fun interface Delegate {
         fun run(action: Action, search: java.util.function.Consumer<String>): Boolean
     }

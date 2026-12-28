@@ -65,7 +65,9 @@ internal fun HomeEditHeader(commands: HomeEditCommands, modifier: Modifier, top:
         FloatingSurface(modifier, colors.surface) {
             Row(Modifier.height(48.dp).padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("移动壁纸", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
+                Icon(Icons.Outlined.CropFree, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("拖动调整", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 TextButton(onClick = { session.framing = preview.copy(horizontal = 50, vertical = 50) }) {
                     Text("居中", maxLines = 1)
@@ -136,7 +138,7 @@ internal fun HomeEditor(commands: HomeEditCommands, kind: ToolbarKind) {
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                     HomeTool("组件", Icons.Outlined.Widgets, showIcons, showText, session, HomeSheet.BLOCKS)
                     HomeTool("网站", Icons.Outlined.Language, showIcons, showText, session, HomeSheet.SITES)
-                    HomeTool("外观", Icons.Outlined.Palette, showIcons, showText, session, HomeSheet.STYLE)
+                    HomeTool("壁纸", Icons.Outlined.Wallpaper, showIcons, showText, session, HomeSheet.WALLPAPER)
                 }
             }
         }

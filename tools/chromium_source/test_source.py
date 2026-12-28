@@ -11,6 +11,28 @@ from package_ui import archive, resources, gn_targets
 
 
 class SourceTests(unittest.TestCase):
+    def test_engine_version_uses_numeric_chromium_milestone(self):
+        pinned = "MAJOR=159\nMINOR=0\nBUILD=8154\nPATCH=112\n"
+        self.assertEqual(apply_source.engine_version(pinned), "159.0.8154.112")
+        with self.assertRaises(ValueError):
+            apply_source.engine_version(pinned.replace("112", "112-preview.5"))
+
+    def test_app_version_is_independent_of_chromium(self):
+        from package_ui import android_release
+        release = android_release().decode()
+        self.assertRegex(release, r'version_name = "\d+\.\d+\.\d+(?:-preview\.\d+)?(?:\+\d+)?"')
+        self.assertGreater(int(release.split('"')[-2]), 815411274)
+        target = '  chrome_public_apk_or_module_tmpl("chrome_public_apk") {\n    target_type = "android_apk"'
+        self.assertIn(release, apply_source.patch_delivery(target, release=release))
+
+    def test_store_checks_preserve_explicit_and_policy_updates(self):
+        marker = "    // Note: If an extension is both installed and pending, but can't use"
+        patched = apply_source.patch_auto_updates(marker)
+        for condition in ("is_full_check &&", "DownloadFetchPriority::kBackground", "!pending_info",
+                          "!is_corrupt_reinstall", "ManifestLocation::kInternal", "IsUpdateUrlOverridden"):
+            self.assertIn(condition, patched)
+        self.assertTrue(patched.endswith(marker))
+
     def test_local_home_uses_the_generic_new_tab_confirmation(self):
         prompt = apply_source.patch_ntp_prompt(
             "default_ntp_is_secondary && GoogleIsDefaultSearchProvider(profile);\n"
@@ -37,7 +59,13 @@ class SourceTests(unittest.TestCase):
         manifest = json.loads((paper / "manifest.json").read_bytes())
         self.assertEqual(set(manifest["permissions"]), {"activeTab", "scripting", "storage"})
         self.assertFalse({"host_permissions", "content_scripts", "update_url"} & manifest.keys())
-        self.assertIn("chrome.action.onClicked", (paper / "worker.js").read_text(encoding="utf-8"))
+        worker = (paper / "worker.js").read_text(encoding="utf-8")
+        self.assertIn("chrome.action.onClicked", worker)
+        self.assertIn("files: ['readability.js', 'article.js', 'reading.js']", worker)
+        files = set(BUILTINS["paper"][1])
+        self.assertEqual(files, {p.name for p in paper.iterdir() if p.is_file()} - {"README.md"})
+        self.assertIn("readability_license.txt", files)
+        self.assertIn(b"END OF TERMS AND CONDITIONS", (paper / "readability_license.txt").read_bytes())
 
     def test_extension_receipt_and_uninstall_follow_preference_updates(self):
         from package_ui import bundled_actions
@@ -71,6 +99,48 @@ class SourceTests(unittest.TestCase):
             self.assertNotIn(api, source)
         self.assertIn("layer.close()", source)
         self.assertIn("layer.bind", source)
+
+    def test_long_press_menus_keep_browser_commands_only(self):
+        model = """void ExtensionMenuModel::PopulateModel() {
+  context_menu_helpers::PopulateExtensionItems(browser_context_, *params_, matcher_);
+  matcher_.AppendExtensionItems(key, label, &index, false);
+}
+
+bool ExtensionMenuModel::HasVisibleItems() const { return false; }"""
+        blocked = apply_source.patch_extension_menu(model)
+        self.assertNotIn("PopulateExtensionItems(", blocked)
+        self.assertNotIn("AppendExtensionItems(", blocked)
+        self.assertIn("HasVisibleItems()", blocked)
+        self.assertNotIn("Clear()", blocked)
+        java = apply_source.patch_extension_util(
+            "import org.chromium.base.ContentUriUtils;\n    @NativeMethods\n    interface Natives {")
+        self.assertNotIn("selectionItems(", java)
+        for file in ("PageSelection.java", "PageDelegates.java", "library.cc.in"):
+            source = Path(__file__).with_name(file).read_text(encoding="utf-8")
+            self.assertNotIn("selectionItems(", source)
+            self.assertNotIn("ExtensionMenuModel", source)
+            self.assertNotIn("getMenuModelBridge()", source)
+
+    def test_touch_handle_is_not_a_new_link_press(self):
+        link = """  if (!RuntimeEnabledFeatures::LongPressLinkSelectTextEnabled() &&
+      hit_test_result.IsLiveLink()) {"""
+        self.assertIn("InnerNode()->IsTextNode()", apply_source.patch_link_selection(link))
+        self.assertIn("kTouchHandle", apply_source.patch_handle_menu("  if (result.IsSelected(location) ||"))
+        controller = """#include "content/public/browser/context_menu_params.h"
+  rwhva_ = new_rwhva;
+    ui::SelectionEventType event,
+    const gfx::RectF& selection_rect) {
+bool SelectionPopupController::ShowSelectionMenu(
+  const bool from_touch =
+  if (!params.is_editable && params.selection_text.empty()) {
+    return false;
+  }"""
+        selected = apply_source.patch_selection_native(controller)
+        self.assertIn("params.source_type != ui::mojom::MenuSourceType::kTouchHandle", selected)
+        self.assertIn("SELECTION_HANDLE_DRAG_STARTED", selected)
+        self.assertIn("AsRenderFrameHostIfValid()", selected)
+        self.assertIn("link.selection_text.clear()", selected)
+        self.assertIn("std::move(selection_link_).Run()", selected)
 
     def test_signed_store_installs_use_the_native_prompt_and_registry(self):
         java = apply_source.patch_extension_util(
@@ -135,7 +205,8 @@ class SourceTests(unittest.TestCase):
                 apply_source.patch_content_view(drift)
 
     def test_independent_entry_points_reject_unknown_sources(self):
-        for name in ("first_run", "native_page", "notifications", "startup", "promo", "toolbar",
+        for name in ("link_selection", "handle_menu", "extension_menu", "selection_header", "selection_native",
+                     "selection_api", "selection_impl", "first_run", "native_page", "notifications", "startup", "promo", "toolbar",
                      "download_message", "js_dialog", "js_tab", "context_menu", "hub_layout", "phone_layout",
                      "status", "navigation", "lifecycle", "embedded_manifest", "page_actions", "media_save"):
             with self.subTest(name=name), self.assertRaises(ValueError):

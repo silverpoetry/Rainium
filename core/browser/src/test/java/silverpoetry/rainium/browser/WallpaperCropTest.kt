@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WallpaperCropTest {
-    private val start = HomeStyle(horizontal = 40, vertical = 60)
+    private val start = WallpaperStyle(horizontal = 40, vertical = 60)
 
     @Test fun landscapeCanOnlyMoveHorizontally() {
         val crop = WallpaperCrop(400, 800, 1200, 600)

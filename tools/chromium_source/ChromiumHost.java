@@ -75,6 +75,13 @@ public final class ChromiumHost implements SourceTabs {
     private @Nullable SourceViewport mViewport;
     private @Nullable TabModelSelectorTabObserver mObserver;
     private @Nullable GestureListenerManager mGestures;
+    private @Nullable PageSelection mSelection;
+    private void bindSelection(@Nullable Tab tab, @Nullable WebContents page) {
+        if (mSelection != null && mSelection.matches(tab, page)) return;
+        if (mSelection != null) mSelection.release();
+        mSelection = tab != null && page != null && mViewport != null
+                ? new PageSelection(tab, page, mViewport) : null;
+    }
     private boolean mActive = true;
     private boolean mPosted;
     private ScrollTracking mTracking = ScrollTracking.OFF;
@@ -270,6 +277,7 @@ public final class ChromiumHost implements SourceTabs {
 
     @Override
     public void detach() {
+        bindSelection(null, null);
         setActive(false);
         mPort.fullscreenObserver(mFullscreen, false);
         mSelector.removeObserverFromAllModels(mModels);
@@ -371,6 +379,7 @@ public final class ChromiumHost implements SourceTabs {
         if (!mActive || mViewport == null || mActivity.isFinishing() || mActivity.isDestroyed()) return;
         Tab tab = current();
         if (tab == null) {
+            bindSelection(null, null);
             bindGestures(null);
             mMedia.observe(null);
             finishFind();
@@ -383,12 +392,14 @@ public final class ChromiumHost implements SourceTabs {
         if (page != null && page.isDestroyed()) page = null;
         boolean web = page != null && !homeTab(tab);
         mPort.present(web ? tab : null);
+        bindSelection(tab, web ? page : null);
         bindGestures(web && mTracking != ScrollTracking.OFF ? page : null);
         mMedia.observe(web ? page : null);
         if (mFinding != null && (tab != mFinding || page != mFindPage)) finishFind();
         if (mTask != null && mExtensions == null && !tab.isOffTheRecord()) {
             var profile = tab.getProfile();
             if (ExtensionUi.isEnabled(profile)) {
+                mWindow.bindLibrary(new SourceLibrary(profile));
                 var window = mPort.window();
                 mExtensions = (SourceExtensions) mTask.addFeature(
                         new ChromeAndroidTaskFeatureKey(SourceExtensions.class, profile, window),
@@ -721,6 +732,10 @@ public final class ChromiumHost implements SourceTabs {
 
     @Override public @Nullable Bitmap actionIcon(String id) {
         return mExtensions == null ? null : mExtensions.icon(id);
+    }
+
+    boolean extensionShortcut(WebContents page, android.view.KeyEvent event) {
+        return mExtensions != null && page == currentPage() && mExtensions.shortcut(page, event);
     }
 
     @Override public boolean invoke(String id) {

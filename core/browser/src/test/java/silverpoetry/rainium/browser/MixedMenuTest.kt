@@ -29,6 +29,32 @@ class MixedMenuTest {
         }).menuExtensions.size)
     }
 
+    @Test fun homeOmitsAutomaticAndPinnedActionsButKeepsTheExtensionsTool() {
+        val enabled = linkedSetOf(first.id, second.id)
+        for (kind in ToolbarKind.entries) {
+            val base = Toolbar.initial(kind)
+            val bar = base.toggleMenuExtension(first.id)
+            fun menu(home: Boolean) = bar.visibleMenu(home, BrowsingMode.REGULAR, true, true, enabled)
+            val web = menu(false)
+            assertEquals(listOf(first, second), web.filterIsInstance<Addon>())
+            assertEquals(base.visibleMenu(true, BrowsingMode.REGULAR, true, true, emptySet()), menu(true))
+            assertTrue(Tool(EXTENSIONS) in menu(true))
+            assertEquals(web, menu(false))
+        }
+    }
+
+    @Test fun homeReorderPreservesPageActionPositionsAndOptOuts() {
+        val grid = listOf(Tool(BOOKMARKS), first, Tool(REFRESH), Tool(EXTENSIONS))
+        val bar = toolbar.withMenu(grid).copy(hiddenMenuExtensions = setOf(second.id))
+        val ids = setOf(first.id, second.id)
+        val home = bar.visibleMenu(true, BrowsingMode.REGULAR, false, false, ids)
+        assertEquals(listOf(Tool(BOOKMARKS), Tool(EXTENSIONS)), home)
+        val edited = bar.withDisplayedMenu(home, home.reversed())
+        assertEquals(listOf(Tool(EXTENSIONS), first, Tool(REFRESH), Tool(BOOKMARKS)),
+            edited.visibleMenu(false, BrowsingMode.REGULAR, false, false, ids))
+        assertEquals(bar.hiddenMenuExtensions, edited.hiddenMenuExtensions)
+    }
+
     @Test fun reorderAndRemovalPreserveRelativePositions() {
         val previous = toolbar.copy(menuExtensions = listOf(first.id, second.id))
         assertEquals(listOf(first, second), previous.menu.takeLast(2))
@@ -50,7 +76,7 @@ class MixedMenuTest {
         val bar = toolbar.withMenu(grid)
         val both = setOf(first.id, second.id)
         assertEquals(grid, bar.visibleMenu(false, BrowsingMode.REGULAR, true, true, both))
-        assertEquals(listOf(first, second, Tool(BOOKMARKS)),
+        assertEquals(listOf(Tool(BOOKMARKS)),
             bar.visibleMenu(true, BrowsingMode.REGULAR, false, false, both))
         assertEquals(grid - first, bar.visibleMenu(false, BrowsingMode.REGULAR, true, true, setOf(second.id)))
         assertEquals(listOf(Tool(REFRESH), Tool(SHARE)),

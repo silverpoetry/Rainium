@@ -31,13 +31,30 @@ class BrowserActions(
     internal val noticeResource: Int,
     internal val openCredits: () -> Boolean,
     internal val bookmarks: Bookmarks? = null,
-    internal val requestDefault: (() -> Unit)? = null,
     preferences: android.content.SharedPreferences? = null,
     internal val returnToCaller: () -> Boolean = { false },
     internal val transfer: ProfileTransfer? = null,
     internal val appDecisions: AppDecisions? = null,
     internal val showingPrompt: () -> Boolean = { false },
 ) {
+    val updates = ReleaseCheck(preferences)
+    val storeUpdates = StoreUpdates(preferences)
+    internal var showUpdates by mutableStateOf(false)
+    internal val regularPage get() = current().selected?.mode == BrowsingMode.REGULAR
+    internal fun releasePage(tag: String?): Boolean {
+        val url = tag?.let(RainiumRelease::page) ?: RainiumRelease.PAGE
+        if (!browser.navigate(url)) return false
+        if (tag != null) updates.dismiss(tag)
+        return true
+    }
+
+    internal var treeRevision by mutableIntStateOf(0)
+        private set
+    internal var visitsRevision by mutableIntStateOf(0)
+        private set
+    fun libraryChanged(books: Boolean) {
+        if (books) treeRevision++ else visitsRevision++
+    }
     internal var profileRevision by mutableIntStateOf(0)
         private set
     internal var changes: Set<BackupSection> = emptySet()

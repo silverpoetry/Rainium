@@ -1,14 +1,11 @@
 package silverpoetry.rainium.window
 
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import silverpoetry.rainium.design.browserVerticalScroll
-import silverpoetry.rainium.design.ActionStyle
-import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.ReorderSlots
-import silverpoetry.rainium.design.LocalMiuix
-import silverpoetry.rainium.design.MiuixPreferenceGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -19,10 +16,9 @@ import kotlinx.coroutines.withContext
 import silverpoetry.rainium.browser.*
 import silverpoetry.rainium.platform.HomeImages
 import silverpoetry.rainium.platform.ShortcutPicture
-import silverpoetry.rainium.platform.BingPictureSource
 import java.io.IOException
 
-internal enum class HomeSheet { BLOCKS, SITES, STYLE }
+internal enum class HomeSheet { BLOCKS, SITES, WALLPAPER, BING, CLOCK }
 
 internal class HomeEditSession(initial: HomeLayout) {
     // A pending touch may outlive the first drawing pass, never an editor.
@@ -30,10 +26,15 @@ internal class HomeEditSession(initial: HomeLayout) {
     var toolsReady by mutableStateOf(true)
     var draft by mutableStateOf(initial)
         private set
-    var replacement by mutableStateOf<android.graphics.Bitmap?>(null)
+    var editingPrivate by mutableStateOf(false)
+    // Keep the selected day while framing. Drop thumbnails on leaving the gallery.
+    var bing by mutableStateOf<BingSelection?>(null)
         private set
-    var framing by mutableStateOf<HomeStyle?>(null)
-    var framingImage by mutableStateOf<android.graphics.Bitmap?>(null)
+    val framingPrivate get() = framing != null && editingPrivate
+    var wallpapers by mutableStateOf<Map<String, Bitmap>>(emptyMap())
+        private set
+    var framing by mutableStateOf<WallpaperStyle?>(null)
+    var framingImage by mutableStateOf<Bitmap?>(null)
         private set
     var sheet by mutableStateOf<HomeSheet?>(null)
         private set
@@ -52,6 +53,7 @@ internal class HomeEditSession(initial: HomeLayout) {
     val pictures = mutableStateMapOf<String, ShortcutPicture>()
 
     fun show(sheet: HomeSheet?, group: String? = null) {
+        bing = if (sheet == HomeSheet.BING) bing ?: BingSelection() else null
         this.sheet = sheet
         folder = group?.takeIf { name ->
             sheet == HomeSheet.SITES && name.isNotEmpty() && draft.sites.any { it.folder == name }
@@ -80,22 +82,27 @@ internal class HomeEditSession(initial: HomeLayout) {
         }
     }
 
-    fun startFraming(style: HomeStyle = draft.style, image: android.graphics.Bitmap? = null) {
-        show(null)
+    fun image(style: WallpaperStyle): Bitmap? =
+        if (style == framing && framingImage != null) framingImage else style.picture?.let(wallpapers::get)
+
+    fun startFraming(style: WallpaperStyle, image: Bitmap? = null) {
+        sheet = null
+        folder = null
         framingImage = image
         framing = style
     }
 
     fun finishFraming(accept: Boolean) {
         val style = framing ?: return
-        if (accept) applyStyle(style, framingImage ?: replacement)
+        if (accept) applyWallpaper(style, framingImage)
         framing = null
         framingImage = null
+        show(if (!accept && bing != null) HomeSheet.BING else HomeSheet.WALLPAPER)
     }
 
     fun inspect(block: HomeBlock) {
         show(when (block) {
-            HomeBlock.CLOCK -> HomeSheet.STYLE
+            HomeBlock.CLOCK -> HomeSheet.CLOCK
             HomeBlock.SITES -> HomeSheet.SITES
             HomeBlock.SEARCH -> HomeSheet.BLOCKS
         })
@@ -129,14 +136,17 @@ internal class HomeEditSession(initial: HomeLayout) {
         failed = false
     }
 
-    fun applyStyle(next: HomeStyle, bitmap: android.graphics.Bitmap?) {
-        if (next.picture != draft.style.picture) {
-            // Keep at most one imported full-size bitmap alive.
-            if (replacement != null) history.clear()
-            else history.add(draft)
-            replacement = bitmap
-            draft = draft.copy(style = next)
-        } else update(draft.copy(style = next))
+    fun applyWallpaper(next: WallpaperStyle, bitmap: Bitmap? = null) {
+        val style = draft.style.withWallpaper(editingPrivate, next)
+        // Retain at most one full-sized import per mode. Never discard an
+        // unsaved picture for the other mode, including on cancel or undo.
+        val displaced = wallpapers.keys - style.wallpaperKeys
+        if (bitmap != null) wallpapers = wallpapers + (requireNotNull(next.picture) to bitmap)
+        update(draft.copy(style = style))
+        if (displaced.isNotEmpty()) {
+            history.removeAll { old -> old.style.wallpaperKeys.any { it in displaced } }
+            wallpapers = wallpapers - displaced
+        }
     }
 
     fun undo() {
@@ -146,7 +156,7 @@ internal class HomeEditSession(initial: HomeLayout) {
         fun apply() {
             if (draft != current || history.lastOrNull() != previous) return
             history.removeAt(history.lastIndex)
-            if (previous.style.picture != draft.style.picture) replacement = null
+            wallpapers = wallpapers.filterKeys { it in previous.style.wallpaperKeys }
             draft = previous
             failed = false
         }
@@ -179,12 +189,12 @@ internal fun rememberHomeEditCommands(
             if (!session.canAdjust) return@save
             val draft = session.draft
             session.busy = true
-            val bitmap = session.replacement
+            val wallpapers = session.wallpapers
             val keys = draft.pictureKeys
             val pictures = session.pictures.filterKeys { it in keys }
             scope.launch {
                 try {
-                    withContext(Dispatchers.IO) { store.write(draft, bitmap, pictures) }
+                    withContext(Dispatchers.IO) { store.write(draft, wallpapers, pictures) }
                     saved(draft)
                 } catch (_: IOException) {
                     session.failed = true
@@ -199,11 +209,10 @@ internal fun rememberHomeEditCommands(
 /** The editor's sheets must be siblings of the browser column. A full-screen sheet
  * inside the bottom toolbar consumes the toolbar's height and collapses the webpage. */
 @Composable
-internal fun HomeEditorOverlay(session: HomeEditSession, kind: ToolbarKind) {
+internal fun HomeEditorOverlay(session: HomeEditSession, kind: ToolbarKind, store: HomeImages) {
     when (session.sheet) {
         HomeSheet.SITES -> EditHomeSites(session)
-        HomeSheet.BLOCKS -> EditHomeOptions(session, kind, components = true)
-        HomeSheet.STYLE -> EditHomeOptions(session, kind, components = false)
+        HomeSheet.BLOCKS, HomeSheet.CLOCK, HomeSheet.WALLPAPER, HomeSheet.BING -> HomeOptions(session, kind, store)
         null -> Unit
     }
     // Editing an item keeps the underlying sheet, folder and scroll position alive.
@@ -214,42 +223,42 @@ internal fun HomeEditorOverlay(session: HomeEditSession, kind: ToolbarKind) {
     }
 }
 
-@Composable
-internal fun HomeToolGroup(content: @Composable ColumnScope.() -> Unit) {
-    if (LocalMiuix.current) MiuixPreferenceGroup(null, content = content)
-    else Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), content = content)
-    }
+private val HomeSheet.title get() = when (this) {
+    HomeSheet.BLOCKS -> "主页组件"
+    HomeSheet.CLOCK -> "时钟"
+    HomeSheet.WALLPAPER -> "壁纸"
+    HomeSheet.BING -> "必应壁纸"
+    HomeSheet.SITES -> "快捷网站"
 }
 
 @Composable
-private fun EditHomeOptions(session: HomeEditSession, kind: ToolbarKind, components: Boolean) {
-    val draft = session.draft
+private fun HomeOptions(session: HomeEditSession, kind: ToolbarKind, store: HomeImages) {
+    val page = session.sheet ?: return
     val enabled = session.canAdjust && session.editing == null
-    val title = if (components) "主页组件" else "壁纸与时钟"
-    val pictures = androidx.compose.ui.platform.LocalContext.current.applicationContext as? BingPictureSource
+    val pictures = page == HomeSheet.WALLPAPER || page == HomeSheet.BING
     fun dismiss() { if (enabled) session.show(null) }
-    AdaptivePanel(title, ::dismiss, gestures = enabled) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-            HomeToolHeader(title, ::dismiss, enabled)
-            if (components) Column(Modifier.browserVerticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                HomeToolGroup {
-                    draft.order.forEach { block ->
-                        val visible = block !in draft.hidden
-                        if (block == HomeBlock.SITES && draft.sites.isEmpty()) {
-                            SettingLink("快捷网站", "添加网站", R.drawable.ic_page, enabled) { session.editing = -1 }
-                        } else SettingsToggle(block.label, null, visible, enabled) {
-                            if (it != visible) session.update(draft.toggle(block))
-                        }
+    fun back() { if (enabled) session.show(HomeSheet.WALLPAPER) }
+    AdaptivePanel(page.title, ::dismiss, gestures = enabled, wideWidth = if (pictures) 552.dp else 412.dp) {
+        // A glass sheet renders in its own composition. Resolve the header, Back
+        // and the content together here, without capturing the previous destination.
+        val current = session.sheet ?: return@AdaptivePanel
+        val inGallery = current == HomeSheet.BING
+        BackHandler(enabled = inGallery) { back() }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            EditorHeader(current.title, enabled, if (inGallery) ::back else null, LocalPanelClose.current ?: ::dismiss)
+            key(current) {
+                Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    when (current) {
+                        HomeSheet.CLOCK -> ClockPanel(session)
+                        HomeSheet.BLOCKS -> EditHomeBlocks(session, kind)
+                        HomeSheet.WALLPAPER -> WallpaperPanel(session, store)
+                        HomeSheet.BING -> session.bing?.let { BingPanel(session, it) }
+                        HomeSheet.SITES -> Unit
                     }
                 }
-                if (kind in draft.anchors) {
-                    BrowserButton(style = ActionStyle.Tonal, onClick = { session.resetPlacement(kind) }, enabled = enabled,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("恢复默认位置") }
-                }
-            } else StylePanel(draft.style, pictures, session.busy, { session.busy = it },
-                { session.applyStyle(it, session.replacement) }, session::applyStyle, session.failed, session::startFraming)
+            }
         }
     }
 }

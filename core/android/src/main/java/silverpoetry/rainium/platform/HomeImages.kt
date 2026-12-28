@@ -6,21 +6,20 @@ import silverpoetry.rainium.browser.HomeSite
 import silverpoetry.rainium.browser.PinResult
 import silverpoetry.rainium.browser.ShortcutIcon
 import silverpoetry.rainium.browser.HomeStore
-import silverpoetry.rainium.browser.HomeStyle
+import silverpoetry.rainium.browser.WallpaperStyle
 import silverpoetry.rainium.browser.IconOrigin
 import silverpoetry.rainium.browser.WallpaperSize
 
-/** File-backed preferences and the replacement image must commit as one unit. Images remain
+/** File-backed preferences and replacement images must commit as one unit. Images remain
  * scoped to the Android owner and must never be embedded in the persisted layout. */
 interface HomeImages : HomeStore {
-    fun write(layout: HomeLayout, replacement: Bitmap?)
-    fun write(layout: HomeLayout, replacement: Bitmap?, shortcuts: Map<String, ShortcutPicture>)
+    fun write(layout: HomeLayout, wallpapers: Map<String, Bitmap>, shortcuts: Map<String, ShortcutPicture>)
     fun pin(site: HomeSite, image: ShortcutPicture?): PinResult
     /** Call on the IO dispatcher. Pictures are bound only to shortcuts, never to the entire origin. */
     fun shortcut(icon: ShortcutIcon.Picture): ShortcutPicture?
-    fun picture(style: HomeStyle, target: WallpaperSize? = null): Bitmap?
+    fun picture(style: WallpaperStyle, target: WallpaperSize? = null, cacheForDisplay: Boolean = true): Bitmap?
     /** A non-blocking lookup. Never performs I/O or waits for a decode. */
-    fun preview(style: HomeStyle, target: WallpaperSize): Bitmap?
+    fun preview(style: WallpaperStyle, target: WallpaperSize): Bitmap?
     fun releasePreview()
 }
 
@@ -37,7 +36,3 @@ interface SiteIcons {
 
 /** Explicit import only. The caller owns the preview until a successful save. */
 data class WallpaperImage(val bitmap: Bitmap, val credit: String = "")
-
-fun interface BingPictureSource {
-    fun fetchToday(): WallpaperImage
-}

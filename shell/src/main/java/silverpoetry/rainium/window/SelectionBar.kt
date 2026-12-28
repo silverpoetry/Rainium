@@ -79,6 +79,7 @@ internal fun SelectionBar(
         } else {
             Row(Modifier.browserHorizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
                 for (action in selection.actions) {
+                    if (action == Action.SHARE && !canShare) continue
                     TextButton(onClick = { selection.perform(action, search) }) {
                         Text(action.label, maxLines = 1,
                             color = if (LocalMiuix.current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary)
@@ -97,6 +98,7 @@ internal fun SelectionBar(
 
 private val Action.label: String get() = when (this) {
     Action.COPY -> "复制"
+    Action.LINK_OPTIONS -> "链接"
     Action.COPY_LINK -> "复制链接"
     Action.COPY_IMAGE_LINK -> "复制图片地址"
     Action.OPEN_LINK -> "在新标签页中打开"
@@ -105,6 +107,8 @@ private val Action.label: String get() = when (this) {
     Action.SAVE_IMAGE -> "保存图片"
     Action.CUT -> "剪切"
     Action.PASTE -> "粘贴"
+    Action.PASTE_PLAIN -> "粘贴为纯文本"
+    Action.SHARE -> "分享"
     Action.ALL -> "全选"
     Action.SEARCH -> "搜索"
 }

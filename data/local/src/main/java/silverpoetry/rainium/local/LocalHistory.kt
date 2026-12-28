@@ -28,6 +28,8 @@ class LocalHistory(context: Context, presentation: Boolean) : VisitHistory {
     }
 
     private var closed = false
+    @Volatile var onImport: Runnable? = null
+    @Volatile var onRemove: ((List<String>) -> Unit)? = null
 
     private fun enqueue(block: (SQLiteDatabase) -> Unit) {
         io.execute {
@@ -50,7 +52,25 @@ class LocalHistory(context: Context, presentation: Boolean) : VisitHistory {
         }
     }
 
-    override fun record(visit: Visit) = enqueue { db ->
+    // A profile-local receipt. This table is never included in a portable history export.
+    private fun SQLiteDatabase.ensureSeedTable() {
+        execSQL("CREATE TABLE IF NOT EXISTS chromium_seeded(version INTEGER PRIMARY KEY)")
+    }
+
+    suspend fun engineSeeded(): Boolean = readWrite { db ->
+        db.ensureSeedTable()
+        db.rawQuery("SELECT 1 FROM chromium_seeded WHERE version=1", null).use { it.moveToFirst() }
+    }
+
+    suspend fun setEngineSeeded(seeded: Boolean) = readWrite { db ->
+        db.ensureSeedTable()
+        db.execSQL(if (seeded) "INSERT OR IGNORE INTO chromium_seeded VALUES(1)"
+            else "DELETE FROM chromium_seeded WHERE version=1")
+    }
+
+    override fun record(visit: Visit) = enqueue { db -> append(db, visit) }
+
+    private fun append(db: SQLiteDatabase, visit: Visit) {
         db.beginTransaction()
         try {
             val values = ContentValues().apply {
@@ -95,16 +115,55 @@ class LocalHistory(context: Context, presentation: Boolean) : VisitHistory {
     }
 
     override suspend fun remove(id: String) {
-        readWrite { it.delete("visits", "id=?", arrayOf(id)) }
+        removeMany(setOf(id))
     }
 
     override suspend fun removeMany(ids: Set<String>) {
         readWrite { db ->
             db.beginTransaction()
             try {
-                ids.forEach { db.delete("visits", "id=?", arrayOf(it)) }
+                val urls = mutableListOf<String>()
+                ids.chunked(400).forEach { batch ->
+                    val keys = batch.toTypedArray()
+                    val match = "id IN (" + batch.joinToString(",") { "?" } + ")"
+                    db.rawQuery("SELECT url FROM visits WHERE " + match, keys).use { rows ->
+                        while (rows.moveToNext()) urls.add(rows.getString(0))
+                    }
+                    db.delete("visits", match, keys)
+                }
                 db.setTransactionSuccessful()
+                urls
             } finally { db.endTransaction() }
+        }.also { if (it.isNotEmpty()) onRemove?.invoke(it) }
+    }
+
+    /** Chromium uses half-open time ranges. An empty URL list is a time-only deletion. */
+    fun removeFromEngine(urls: List<String>, start: Long, end: Long, done: Runnable) = enqueue { db ->
+        val times = arrayOf(start.toString(), end.toString())
+        val range = "visited >= ? AND visited < ?"
+        db.beginTransaction()
+        try {
+            if (urls.isEmpty()) db.delete("visits", range, times)
+            else urls.map { it.substringBefore('#') }.chunked(400).forEach { batch ->
+                val match = batch.joinToString(",") { "?" }
+                db.delete("visits", range + " AND url IN ($match)", times + batch)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        done.run()
+    }
+
+    fun addFromEngine(url: String, title: String, time: Long, done: Runnable) {
+        val row = Visit.create(url, silverpoetry.rainium.browser.BrowsingMode.REGULAR) ?: return
+        if (time <= 0L || row.origin == null) return
+        enqueue { db ->
+            val exists = db.rawQuery("SELECT visited FROM visits WHERE url=?", arrayOf(row.url)).use {
+                it.moveToFirst() && it.getLong(0) >= time
+            }
+            if (!exists) {
+                append(db, row.copy(title = title.take(512), time = time))
+                done.run()
+            }
         }
     }
 

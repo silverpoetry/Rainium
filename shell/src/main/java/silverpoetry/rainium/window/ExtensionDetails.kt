@@ -4,7 +4,7 @@ import silverpoetry.rainium.browser.ExtensionReview
 
 private val permissionNames = mapOf(
     "storage" to "保存扩展数据",
-    "contextMenus" to "添加右键和长按菜单",
+    "contextMenus" to "注册扩展菜单项，浏览器长按菜单不显示",
     "offscreen" to "运行不可见的扩展页面",
     "sidePanel" to "请求桌面侧栏，当前内核不支持",
     "declarativeNetRequestWithHostAccess" to "按规则修改获准网站的请求",

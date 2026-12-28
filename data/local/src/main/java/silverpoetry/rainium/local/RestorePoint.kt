@@ -28,15 +28,15 @@ internal class RestorePoint(
     }
 
     /** Persist only the affected files and the known, non-sensitive preference keys. */
-    fun capture(token: String, data: ProfilePayload, sections: Set<BackupSection>, newPicture: String?) {
+    fun capture(token: String, data: ProfilePayload, sections: Set<BackupSection>, newPictures: Set<String>) {
         check(!pending(root))
         val affected = linkedSetOf<String>()
         if (BackupSection.HOME in sections) {
             affected.add("home-layout.json")
             val home = FileHome(root).read()
-            home.style.picture?.let { affected.add("wallpapers/$it.jpg") }
+            home.style.wallpaperKeys.forEach { affected.add("wallpapers/$it.jpg") }
             for (key in home.pictureKeys + data.home?.pictureKeys.orEmpty()) affected.add("shortcut-icons/$key.png")
-            newPicture?.let { affected.add("wallpapers/$it.jpg") }
+            newPictures.forEach { affected.add("wallpapers/$it.jpg") }
         }
         if (BackupSection.TOOLBARS in sections) {
             ToolbarKind.entries.forEach { FileToolbar(root).read(it) }

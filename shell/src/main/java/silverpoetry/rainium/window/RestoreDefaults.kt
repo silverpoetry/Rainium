@@ -22,8 +22,9 @@ private val ResetGroup.description get() = when (this) {
     ResetGroup.VIDEO -> "播放器与媒体" to "恢复播放、手势、后台播放和媒体卡片选项"
     ResetGroup.PHONE -> "手机工具栏与菜单" to "恢复按钮和布局，取消该布局中固定的扩展"
     ResetGroup.TABLET -> "平板工具栏与菜单" to "恢复平板按钮和布局，不影响手机布局"
-    ResetGroup.HOME -> "主页组件" to "还原组件顺序、位置和显示状态，保留网站和文件夹"
-    ResetGroup.WALLPAPER -> "主页外观" to "移除浏览器内的自定壁纸副本，恢复时钟和样式。保留相册原图"
+    ResetGroup.HOME -> "主页组件" to "恢复组件顺序、位置、间距和显示状态，保留网站和文件夹"
+    ResetGroup.CLOCK -> "时钟" to "恢复时钟字体和大小"
+    ResetGroup.WALLPAPER -> "壁纸" to "恢复普通和无痕主页的默认壁纸，保留相册原图"
     ResetGroup.SEARCH -> "搜索选项" to "恢复 Google 和默认顺序，关闭在线联想，保留自定义引擎"
     ResetGroup.DOWNLOAD -> "下载位置" to "恢复 Download 目录，清除已记住的文件夹路径，保留下载文件"
 }

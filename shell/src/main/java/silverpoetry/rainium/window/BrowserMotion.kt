@@ -17,7 +17,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.nav.runtime.NavProgrammaticEasing
 import top.yukonga.miuix.kmp.nav.transition.NavMotion
 import top.yukonga.miuix.kmp.nav.transition.NavSettleSpec
 
@@ -54,8 +53,8 @@ internal object BrowserMotion {
     private val programmatic = NavMotion.Default.programmatic as NavSettleSpec.Tween
     val duration = programmatic.durationMillis
     // Browser overlays span the entire window. Align the last pixel without reimplementing the curve.
-    private val end = NavProgrammaticEasing.transform(1f)
-    val easing = Easing { NavProgrammaticEasing.transform(it) / end }
+    private val end = programmatic.easing.transform(1f)
+    val easing = Easing { programmatic.easing.transform(it) / end }
     const val dim = .5f
     fun overview(open: Boolean) = tween<Float>(if (open) 275 else 225, easing = easing)
     fun <T> step() = tween<T>(duration, easing = easing)

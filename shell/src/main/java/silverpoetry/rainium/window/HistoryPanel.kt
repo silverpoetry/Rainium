@@ -128,8 +128,9 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
     val pane = actions.library.visits
     val query = pane.query
     var revision by remember { mutableIntStateOf(0) }
+    val visitsRevision = actions.visitsRevision
     val count = pane.limit
-    var loaded by remember(store, query, revision, count, profile.revision) { mutableStateOf<VisitPage?>(null) }
+    var loaded by remember(store, query, revision, count, profile.revision, visitsRevision) { mutableStateOf<VisitPage?>(null) }
     var result by remember(store, query) { mutableStateOf<HistoryContent?>(null) }
     val visible = result
     val page = visible?.page
@@ -155,7 +156,7 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
             } catch (_: android.database.SQLException) { failed = true }
         }
     }
-    LaunchedEffect(store, query, revision, count, profile.revision, bySite) {
+    LaunchedEffect(store, query, revision, count, profile.revision, bySite, visitsRevision) {
         try {
             val rows = loaded ?: run {
                 if (query.isNotBlank()) delay(150)

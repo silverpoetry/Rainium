@@ -5,6 +5,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
+import silverpoetry.rainium.design.FloatingIcon
+import silverpoetry.rainium.design.FloatingSurface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,27 +21,20 @@ internal fun HomeEditActions(
     height: Dp, enabled: Boolean, done: String, cancel: () -> Unit, apply: () -> Unit,
     tools: @Composable RowScope.(iconsOnly: Boolean) -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
-        BoxWithConstraints(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 6.dp)) {
-            val label = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.fontSize.toDp() * 2 }
-            val cell = maxOf(48.dp, label + 10.dp)
-            val button = maxOf(76.dp, label + 30.dp)
-            val compact = maxWidth < cell * 4 + button
-            val iconsOnly = compact && maxWidth < 96.dp + cell * 3
-            val noPadding = PaddingValues(0.dp)
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                if (compact) {
-                    IconButton(onClick = cancel, enabled = enabled) { Icon(Icons.Outlined.Close, "取消") }
-                } else {
-                    TextButton(onClick = cancel, enabled = enabled, modifier = Modifier.width(cell),
-                        contentPadding = noPadding) { Text("取消", maxLines = 1) }
+        BoxWithConstraints(Modifier.widthIn(max = 564.dp).fillMaxWidth().padding(horizontal = 10.dp)) {
+            val compact = maxWidth < 320.dp || LocalDensity.current.fontScale > 1.25f
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FloatingIcon(cancel, enabled = enabled) { Icon(Icons.Outlined.Close, "取消") }
+                FloatingSurface(Modifier.weight(1f).height(48.dp), colors.surface) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) { tools(compact) }
                 }
-                tools(iconsOnly)
-                if (compact) {
-                    IconButton(onClick = apply, enabled = enabled) { Icon(Icons.Outlined.Check, done) }
-                } else {
-                    Button(onClick = apply, enabled = enabled, modifier = Modifier.width(button),
-                        contentPadding = noPadding) { Text(done, maxLines = 1) }
+                FilledIconButton(apply, Modifier.size(48.dp), enabled = enabled) {
+                    Icon(Icons.Outlined.Check, done)
                 }
             }
         }

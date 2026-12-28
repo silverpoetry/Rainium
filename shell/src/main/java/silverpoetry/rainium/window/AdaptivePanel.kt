@@ -32,10 +32,11 @@ internal val LocalPanelClose = compositionLocalOf<(() -> Unit)?> { null }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AdaptivePanel(title: String, dismiss: () -> Unit, collection: Boolean = false,
-    gestures: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    gestures: Boolean = true, wideWidth: androidx.compose.ui.unit.Dp = 412.dp,
+    content: @Composable ColumnScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 640.dp && maxHeight >= 480.dp
-        val width = if (collection) (maxWidth * .46f).coerceIn(420.dp, 560.dp) else 412.dp
+        val width = if (collection) (maxWidth * .46f).coerceIn(420.dp, 560.dp) else wideWidth
         if (!wide || LocalMiuix.current) {
             val density = LocalDensity.current
             val top = with(density) { WindowInsets.safeDrawing.getTop(this).toDp() }

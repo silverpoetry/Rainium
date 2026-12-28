@@ -40,12 +40,12 @@ class FileHome(private val root: File) : HomeImages {
     private class Slot(val entry: Preview? = null)
     private val cache = AtomicReference(Slot())
 
-    override fun preview(style: HomeStyle, target: WallpaperSize): Bitmap? =
+    override fun preview(style: WallpaperStyle, target: WallpaperSize): Bitmap? =
         cache.get().entry?.takeIf { it.key == style.picture && it.size == target && !it.bitmap.isRecycled }?.bitmap
 
     override fun releasePreview() { cache.set(Slot()) }
 
-    override fun picture(style: HomeStyle, target: WallpaperSize?): Bitmap? = synchronized(lock) {
+    override fun picture(style: WallpaperStyle, target: WallpaperSize?, cacheForDisplay: Boolean): Bitmap? = synchronized(lock) {
         val key = style.picture ?: return null
         val path = File(photos, "$key.jpg")
         if (path.length() !in 1..16_777_216L) return null
@@ -60,7 +60,7 @@ class FileHome(private val root: File) : HomeImages {
         } catch (_: SecurityException) {
             return null
         }
-        if (target != null) cache.compareAndSet(before, Slot(Preview(key, target, bitmap)))
+        if (cacheForDisplay && target != null) cache.compareAndSet(before, Slot(Preview(key, target, bitmap)))
         bitmap
     }
 
@@ -76,60 +76,59 @@ class FileHome(private val root: File) : HomeImages {
             updated == current -> PinResult(current, PinResult.Status.EXISTING)
             else -> {
                 val pictures = if (image == null) emptyMap() else mapOf(image.icon.key to image)
-                write(updated, null, pictures)
+                write(updated, emptyMap(), pictures)
                 PinResult(updated, PinResult.Status.ADDED)
             }
         }
     }
 
-    /** Keep user links, their folders and order. The wallpaper is an independent choice. */
-    internal fun reset(wallpaper: Boolean) = synchronized(lock) {
-        val existing = read()
-        val restored = if (wallpaper) existing.copy(style = HomeStyle())
-            else HomeLayout(sites = existing.sites, style = existing.style)
+    internal fun reset(group: ResetGroup) = synchronized(lock) {
+        val restored = read().resetHomeGroup(group)
         write(restored)
         check(read() == restored)
     }
 
-    override fun write(layout: HomeLayout) = write(layout, null)
+    override fun write(layout: HomeLayout) = write(layout, emptyMap(), emptyMap())
 
-    override fun write(layout: HomeLayout, replacement: Bitmap?) = write(layout, replacement, emptyMap())
-
-    override fun write(layout: HomeLayout, replacement: Bitmap?, shortcuts: Map<String, ShortcutPicture>): Unit =
+    override fun write(layout: HomeLayout, wallpapers: Map<String, Bitmap>, shortcuts: Map<String, ShortcutPicture>): Unit =
         synchronized(lock) {
             val previous = read() // Refuse to overwrite a newer or damaged file.
-            artwork.publish(layout, previous, shortcuts) { persist(layout, replacement) }
+            artwork.publish(layout, previous, shortcuts) { persist(layout, wallpapers) }
         }
 
-    private fun persist(layout: HomeLayout, replacement: Bitmap?) {
-        val style = layout.style
+    private fun persist(layout: HomeLayout, replacements: Map<String, Bitmap>) {
+        val keep = layout.style.wallpaperKeys
         val json = LayoutCodec.home(layout)
-        val image = style.picture?.let { File(photos, "$it.jpg") }
-        if (replacement != null) {
-            if (image == null || image.exists() || replacement.isRecycled || replacement.width > 3072 ||
-                replacement.height > 3072 || replacement.width.toLong() * replacement.height > 5_000_000L) {
-                throw IOException("Invalid wallpaper replacement")
-            }
-            val target = AtomicFile(image)
-            val stream = target.startWrite()
-            try {
-                if (!replacement.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, stream)) throw IOException()
-                stream.fd.sync()
-                target.finishWrite(stream)
-            } catch (error: Exception) {
-                target.failWrite(stream)
-                if (error is IOException) throw error
-                throw IOException("Cannot encode wallpaper", error)
-            }
-        }
+        val created = mutableListOf<File>()
         try {
+            for ((key, bitmap) in replacements) {
+                if (key !in keep || bitmap.isRecycled || bitmap.width > 3072 ||
+                    bitmap.height > 3072 || bitmap.width.toLong() * bitmap.height > 5_000_000L) {
+                    throw IOException("Invalid wallpaper replacement")
+                }
+                val image = File(photos, "$key.jpg")
+                if (image.exists()) throw IOException("Wallpaper key already exists")
+                val target = AtomicFile(image)
+                val stream = target.startWrite()
+                created.add(image)
+                try {
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 92, stream)) throw IOException()
+                    stream.fd.sync()
+                    target.finishWrite(stream)
+                } catch (error: Exception) {
+                    target.failWrite(stream)
+                    throw error
+                }
+            }
             writePreferences(json)
-        } catch (error: IOException) {
-            if (replacement != null) image?.delete()
-            throw error
+        } catch (error: Exception) {
+            created.forEach { it.delete() }
+            if (error is IOException) throw error
+            throw IOException("Cannot save wallpapers", error)
         }
-        if (cache.get().entry?.key != style.picture || replacement != null) releasePreview()
-        photos.listFiles()?.filter { it != image && it.name.matches(IMAGE_KEY) }?.forEach { it.delete() }
+        if (cache.get().entry?.key !in keep) releasePreview()
+        photos.listFiles()?.filter { it.name.matches(IMAGE_KEY) && it.nameWithoutExtension !in keep }
+            ?.forEach { it.delete() }
     }
 
     private fun writePreferences(json: JSONObject) {

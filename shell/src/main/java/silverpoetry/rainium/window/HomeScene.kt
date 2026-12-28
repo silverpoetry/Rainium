@@ -25,17 +25,17 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import silverpoetry.rainium.browser.HomeStyle
+import silverpoetry.rainium.browser.WallpaperStyle
 import kotlin.math.roundToInt
 
 /** A gesture must never filter a full-size display surface. Prepare the small,
  * local wallpaper once per editor. The only per-frame work is a texture blend. */
 @Composable
-internal fun HomeScene(editor: HomeEditSession?, style: HomeStyle, picture: Bitmap?, privateMode: Boolean) {
+internal fun HomeScene(editor: HomeEditSession?, style: WallpaperStyle, picture: Bitmap?, privateMode: Boolean) {
     val size = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current.density
     val direction = LocalLayoutDirection.current
-    val source = remember(size, style.horizontal, style.vertical, style.shade, picture, privateMode, density, direction) {
+    val source = remember(size, style, picture, privateMode, density, direction) {
         mutableStateOf<ImageBitmap?>(null)
     }
     val editing = editor != null && editor.framing == null
@@ -57,7 +57,7 @@ internal fun HomeScene(editor: HomeEditSession?, style: HomeStyle, picture: Bitm
     val opaque = image != null && editor?.framing == null && (picture == null || !picture.hasAlpha())
     Box(Modifier.fillMaxSize().drawWithContent {
         if (!opaque || !covered) drawContent()
-    }) { HomeBackdrop(editor?.framing ?: style, picture, privateMode) }
+    }) { HomeBackdrop(style, picture, privateMode) }
     if (image == null || editor?.framing != null) return
     Canvas(Modifier.fillMaxSize()) {
         val focus = amount.value.coerceIn(0f, 1f)
@@ -72,7 +72,7 @@ internal fun HomeScene(editor: HomeEditSession?, style: HomeStyle, picture: Bitm
 }
 
 internal fun softWallpaper(
-    window: IntSize, style: HomeStyle, photo: Bitmap?, privateMode: Boolean, density: Float, direction: LayoutDirection,
+    window: IntSize, style: WallpaperStyle, photo: Bitmap?, privateMode: Boolean, density: Float, direction: LayoutDirection,
 ): ImageBitmap? {
     if (photo != null && (photo.isRecycled || photo.config == Bitmap.Config.HARDWARE)) return null
     val ratio = minOf(.38f / density, 336f / maxOf(window.width, window.height))
@@ -82,7 +82,7 @@ internal fun softWallpaper(
     val local = density * ratio
     if (photo == null) {
         CanvasDrawScope().draw(Density(local), direction, androidx.compose.ui.graphics.Canvas(result.asImageBitmap()),
-            Size(width.toFloat(), height.toFloat())) { drawRain(privateMode) }
+            Size(width.toFloat(), height.toFloat())) { drawWallpaper(style.artwork, privateMode) }
     } else {
         val factor = maxOf(width.toFloat() / photo.width, height.toFloat() / photo.height)
         val horizontal = if (direction == LayoutDirection.Ltr) style.horizontal else 100 - style.horizontal

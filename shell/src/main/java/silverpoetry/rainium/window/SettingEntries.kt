@@ -1,7 +1,6 @@
 package silverpoetry.rainium.window
 
 import top.yukonga.miuix.kmp.nav.core.NavKey
-
 import silverpoetry.rainium.design.R as Icons
 
 /** Settings search and both playback entry points use the same labels and preference keys. */
@@ -11,6 +10,7 @@ internal enum class SettingPage(val title: String, val summary: String, val icon
         "工具栏与菜单 编辑菜单 位置 自定义 风格 外观 主题 样式 Material MIUIX 小米 悬浮底栏 紧凑 平板模式 顶栏 手机 导航 卡片 标签页 扩展 滚动 收起 自动隐藏 长按"),
     DATA("隐私与数据", "网站权限、打开其他应用、数据清理与备份", R.drawable.ic_history,
         "历史记录 最近关闭 清理 缓存 浏览记录 Cookie 登录状态 网站权限 权限设置 外部应用 打开App 跳转 链接 记住 授权 拦截 通知 摄像头 相机 麦克风 位置 定位 传感器 剪贴板 恢复默认设置 重置 网站存储 空间用量 导出 导入 恢复 书签 资料 备份 迁移"),
+    UPDATES("检查更新", "Rainium 与已安装扩展", R.drawable.ic_refresh, "升级 自动检查更新 自动更新 扩展更新 新版本 GitHub"),
     LICENSES("开源许可", "Chromium、界面和媒体组件", R.drawable.ic_page,
         "关于 授权 第三方 声明 版权 credits license MIUIX AndroidX Media3"),
     VIDEO("视频播放", "网页视频工具、后台播放、保持亮屏", R.drawable.ic_playback, "智能播放器 独立播放 Rainium"),

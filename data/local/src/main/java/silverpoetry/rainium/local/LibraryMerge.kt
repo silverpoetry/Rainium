@@ -44,7 +44,7 @@ internal class LibraryMerge(private val db: SQLiteDatabase) {
     }
 
     fun apply(historyPath: File, data: ProfilePayload, selected: Set<BackupSection>, point: RestorePoint,
-              picture: String?, saveFiles: () -> Unit): TransferSummary {
+              pictures: Set<String>, saveFiles: () -> Unit): TransferSummary {
         val history = BackupSection.HISTORY in selected
         val parts = data.describe().filter { it.section in selected }.associateBy { it.section }.toMutableMap()
         val token = UUID.randomUUID().toString()
@@ -54,7 +54,7 @@ internal class LibraryMerge(private val db: SQLiteDatabase) {
             db.execSQL("ATTACH DATABASE ? AS profile_log", arrayOf(historyPath.absolutePath))
         }
         try {
-            point.capture(token, data, selected, picture)
+            point.capture(token, data, selected, pictures)
             db.beginTransaction()
             try {
                 if (BackupSection.BOOKMARKS in selected) {

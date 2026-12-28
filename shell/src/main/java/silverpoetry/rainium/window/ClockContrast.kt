@@ -5,7 +5,7 @@ import androidx.core.graphics.get
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import silverpoetry.rainium.browser.HomeStyle
+import silverpoetry.rainium.browser.WallpaperStyle
 import silverpoetry.rainium.browser.WallpaperCrop
 
 internal enum class ClockContrast(val ink: Color) {
@@ -13,7 +13,7 @@ internal enum class ClockContrast(val ink: Color) {
 }
 
 /** Sample only the clock area in the rendered crop, including the user's shade. */
-internal fun clockContrast(bitmap: Bitmap?, style: HomeStyle, viewport: Rect, clock: Rect): ClockContrast {
+internal fun clockContrast(bitmap: Bitmap?, style: WallpaperStyle, viewport: Rect, clock: Rect): ClockContrast {
     if (bitmap == null || viewport.isEmpty || clock.isEmpty) return ClockContrast.LIGHT
     val crop = WallpaperCrop(viewport.width.toInt(), viewport.height.toInt(), bitmap.width, bitmap.height)
     val left = clock.center.x - viewport.left + crop.overflowX * style.horizontal / 100f

@@ -38,7 +38,7 @@ private val BackupSection.title: String get() = when (this) {
 private val BackupSection.hint: String get() = when (this) {
     BackupSection.BOOKMARKS -> "保留网址、标题和分组"
     BackupSection.HISTORY -> "只包含普通标签的浏览记录"
-    BackupSection.HOME -> "快捷网站、组件位置、样式和壁纸"
+    BackupSection.HOME -> "快捷网站、组件位置、时钟、普通和无痕壁纸"
     BackupSection.TOOLBARS -> "手机与平板布局、长按操作、扩展固定位置"
     BackupSection.SEARCH -> "模板、图标和默认引擎，不含联网联想开关"
     BackupSection.OPTIONS -> "标签样式、电脑模式、播放和手势设置"
@@ -48,7 +48,7 @@ private fun BackupPart.description(): String = when (section) {
     BackupSection.BOOKMARKS, BackupSection.HISTORY ->
         listOfNotNull("新增 " + added + " 条", ("保留本机同网址 " + existing + " 条").takeIf { existing > 0 },
             ("已达容量上限，跳过 " + noSpace + " 条").takeIf { noSpace > 0 }).joinToString("，")
-    BackupSection.HOME -> "替换布局及 " + count + " 个快捷网站" + if (details.isNotEmpty()) "，含壁纸" else ""
+    BackupSection.HOME -> "替换布局及 " + count + " 个快捷网站" + if (details.isNotEmpty()) "，" + details.joinToString("，") else ""
     BackupSection.TOOLBARS -> "替换手机和平板布局" + if (details.isNotEmpty()) "，含 " + details.size + " 个固定扩展位置" else ""
     BackupSection.SEARCH -> "替换为 " + count + " 个引擎，关闭联网联想。默认搜索将使用 " + details.joinToString("、")
     BackupSection.OPTIONS -> "替换 " + count + " 项偏好，包括网页与播放设置"

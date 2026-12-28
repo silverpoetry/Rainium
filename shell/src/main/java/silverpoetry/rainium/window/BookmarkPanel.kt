@@ -45,6 +45,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
     val pane = actions.library.books
     val query = pane.query
     var revision by remember { mutableIntStateOf(0) }
+    val treeRevision = actions.treeRevision
     var selected by remember { mutableStateOf<SavedBookmark?>(null) }
     var adding by remember { mutableStateOf<Bookmark?>(null) }
     var openFailed by remember { mutableStateOf(false) }
@@ -55,7 +56,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
     }
     val order = pane.order
     val folder = pane.folder
-    val loaded = remember(store, pane, folder, query, revision) { mutableStateOf<BookmarkPage?>(null) }
+    val loaded = remember(store, pane, folder, query, revision, treeRevision) { mutableStateOf<BookmarkPage?>(null) }
     var folders by remember { mutableStateOf(emptyList<String>()) }
     var menu by remember { mutableStateOf(false) }
     var mode by ui.selecting
@@ -96,7 +97,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
             finally { busy = false }
         }
     }
-    LaunchedEffect(revision) {
+    LaunchedEffect(revision, treeRevision) {
         try {
             folders = store.folders()
             if (pane.folder !in folders) pane.filter(null)
@@ -154,7 +155,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
         if (folders.isNotEmpty()) BookmarkCategories(pane, folders)
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = preferenceGutter)) {
             if (openFailed) Text("部分网址无法打开", color = MaterialTheme.colorScheme.error)
-            key(pane, query, revision, folder) {
+            key(pane, query, revision, folder, treeRevision) {
                 val underCategories = folders.isNotEmpty() && !openFailed
                 BookmarkRows(store, pane, loaded, dockSpace, underCategories, if (mode) picked.keys else null, ::toggle, homePins,
                     { if (open(it)) dismiss() else openFailed = true }, { selected = it })

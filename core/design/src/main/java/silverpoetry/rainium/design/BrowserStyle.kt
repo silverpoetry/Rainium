@@ -34,6 +34,15 @@ val LocalMiuix = staticCompositionLocalOf { false }
  * tabs, navigation stack and any open editor belong to the browser. */
 @Composable
 fun BrowserStyle(miuix: Boolean, privateColors: ColorScheme?, popupBlur: Boolean = true, content: @Composable () -> Unit) {
+    BrowserPalette(miuix, privateColors) {
+        BrowserOverlayHost(popupBlur) { CommandMenuHost(popupBlur, content) }
+    }
+}
+
+/** A local preview needs the same glass material and text colors as the real tab,
+ * without another window, overlay host, or command menu. */
+@Composable
+fun BrowserPalette(miuix: Boolean, privateColors: ColorScheme?, content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme() || privateColors != null
     val original = MaterialTheme.colorScheme
     val palette = remember(dark, privateColors) {
@@ -65,9 +74,7 @@ fun BrowserStyle(miuix: Boolean, privateColors: ColorScheme?, popupBlur: Boolean
                     labelLarge = type.body1, labelMedium = type.body2, labelSmall = type.footnote1,
                 )
             }
-            MaterialTheme(colorScheme = scheme, typography = typography) {
-                BrowserOverlayHost(popupBlur) { CommandMenuHost(popupBlur, content) }
-            }
+            MaterialTheme(colorScheme = scheme, typography = typography, content = content)
         }
     }
 }

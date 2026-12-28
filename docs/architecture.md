@@ -33,7 +33,7 @@ flowchart TD
 
 ### 扩展和媒体
 
-[扩展接入](../tools/chromium_source/SourceExtensions.java) 使用 Chromium 扩展任务、工具栏和弹窗。窗口注册由任务生命周期管理，扩展权限由 Chromium 决定。[纸间](../examples/paper)的阅读视图和排版设置完全在扩展侧实现。
+[扩展接入](../tools/chromium_source/SourceExtensions.java) 使用 Chromium 扩展任务、工具栏和弹窗。窗口注册由任务生命周期管理，扩展权限由 Chromium 决定。[纸间](../examples/paper)的阅读视图和排版设置完全在扩展侧实现。扩展按需加载本地 Readability 与提取脚本。优先采用明确标注的正文区，再对结构复杂的文章做候选区评分。输出只重建允许的文本和结构元素，图片在用户点按后加载。
 
 [网页视频](../engine/chromium/src/main/java/silverpoetry/rainium/chromium/SourceMedia.kt) 在隔离环境中识别视频，仅在满足条件时交给[独立播放器](../feature/player)。不能直接交接的媒体有不同限制，见[使用指南](features.md#智能播放器)。
 

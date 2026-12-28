@@ -27,16 +27,16 @@ internal fun WindowState.extensionOfferPage(): Boolean =
 /** A browser-owned action, independent of the store's Edge-only install button.
  * Neither a navigation nor a script on the page can authorize a download. */
 @Composable
-internal fun EdgeDownload(browser: BrowserViewport, state: WindowState, modifier: Modifier) {
-    if (Build.VERSION.SDK_INT < 29 || !state.extensionOfferPage()) return
+internal fun EdgeDownload(browser: BrowserViewport, state: WindowState, catalog: StoreCatalog?, modifier: Modifier) {
+    if (Build.VERSION.SDK_INT < 29 || !state.extensionOfferPage() || catalog == null) return
     val product = remember(state.address) { EdgeProduct.fromPage(state.address) } ?: return
     key(state.selected, state.documentEpoch, product.id) {
-        EdgeProductAction(browser, product, modifier)
+        EdgeProductAction(browser, product, catalog, modifier)
     }
 }
 
 @Composable
-private fun EdgeProductAction(browser: BrowserViewport, product: EdgeProduct, modifier: Modifier) {
+private fun EdgeProductAction(browser: BrowserViewport, product: EdgeProduct, catalog: StoreCatalog, modifier: Modifier) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
@@ -58,9 +58,8 @@ private fun EdgeProductAction(browser: BrowserViewport, product: EdgeProduct, mo
         job = scope.launch {
             val result = CompletableDeferred<String>()
             try {
+                val version = catalog.productVersion()
                 withContext(Dispatchers.IO) {
-                    val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
-                        ?: throw IOException()
                     val file = File.createTempFile("edge-", ".crx", context.cacheDir)
                     var handedOff = false
                     try {

@@ -102,6 +102,11 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
         return mBridge.getIcon(id, mPage, 24, 24, mActivity.getResources().getDisplayMetrics().density);
     }
 
+    boolean shortcut(WebContents page, KeyEvent event) {
+        return !mRemoved && mPopup == null && mPage == page && !page.isDestroyed()
+                && mBridge.handleKeyDownEvent(event);
+    }
+
     boolean invoke(String id, @Nullable WebContents page) {
         if (mRemoved || page == null || page != mPage || mBridge.getAction(id, page) == null) return false;
         hideActivePopup();

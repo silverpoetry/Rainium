@@ -19,6 +19,9 @@ class LocalBookmarks(context: Context, root: File) : Bookmarks {
     }
 
     private var closed = false
+    @Volatile var onEdit: Runnable? = null
+    private suspend fun <T> mutate(block: (SQLiteDatabase) -> T): T =
+        access { db -> block(db).also { onEdit?.run() } }
     /** The archive coordinator shares this serialized connection so a bookmark edit
      * cannot interleave between conflict detection and the import commit. */
     internal suspend fun <T> access(block: (SQLiteDatabase) -> T): T = suspendCoroutine { continuation ->
@@ -70,7 +73,7 @@ class LocalBookmarks(context: Context, root: File) : Bookmarks {
         }
     }
 
-    override suspend fun save(previous: SavedBookmark?, value: Bookmark): BookmarkResult = access { db ->
+    override suspend fun save(previous: SavedBookmark?, value: Bookmark): BookmarkResult = mutate { db ->
         val values = ContentValues().apply {
             put("url", value.url)
             put("title", value.title)
@@ -79,14 +82,14 @@ class LocalBookmarks(context: Context, root: File) : Bookmarks {
         }
         try {
             if (previous == null) db.insertOrThrow("bookmarks", null, values)
-            else if (db.update("bookmarks", values, MATCH, previous.args()) == 0) return@access BookmarkResult.STALE
+            else if (db.update("bookmarks", values, MATCH, previous.args()) == 0) return@mutate BookmarkResult.STALE
             BookmarkResult.SAVED
         } catch (_: SQLiteConstraintException) {
             BookmarkResult.DUPLICATE
         }
     }
 
-    override suspend fun remove(previous: SavedBookmark): Boolean = access {
+    override suspend fun remove(previous: SavedBookmark): Boolean = mutate {
         it.delete("bookmarks", MATCH, previous.args()) == 1
     }
 
@@ -140,7 +143,7 @@ class LocalBookmarks(context: Context, root: File) : Bookmarks {
         } finally { endTransaction() }
     }
 
-    override suspend fun change(rows: List<SavedBookmark>, destination: String?) = access { db ->
+    override suspend fun change(rows: List<SavedBookmark>, destination: String?) = mutate { db ->
         db.atomic {
             rows.all { row ->
                 if (destination == null) db.delete("bookmarks", MATCH, row.args()) == 1
@@ -156,7 +159,7 @@ class LocalBookmarks(context: Context, root: File) : Bookmarks {
         }
     }
 
-    override suspend fun restore(rows: List<SavedBookmark>) = access { db ->
+    override suspend fun restore(rows: List<SavedBookmark>) = mutate { db ->
         db.atomic {
             rows.all { row ->
                 db.insertOrThrow("bookmarks", null, row.value.fields().apply {
@@ -174,7 +177,7 @@ class LocalBookmarks(context: Context, root: File) : Bookmarks {
         put("revision", 1L)
     }
 
-    override suspend fun importNew(items: List<Bookmark>) = access { db ->
+    override suspend fun importNew(items: List<Bookmark>) = mutate { db ->
         var inserted = 0
         if (!db.atomic {
             for (item in items) {

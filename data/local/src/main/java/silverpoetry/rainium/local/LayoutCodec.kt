@@ -8,7 +8,7 @@ import silverpoetry.rainium.browser.*
 internal object LayoutCodec {
     fun home(json: JSONObject): HomeLayout {
         val version = json.getInt("version")
-        require(version in 1..5)
+        require(version in 1..6)
         val positions = if (version < 3) emptyMap() else {
             val byDevice = json.getJSONObject("anchors")
             byDevice.keys().asSequence().associate { device ->
@@ -19,9 +19,11 @@ internal object LayoutCodec {
             }
         }
         val style = if (version == 1) HomeStyle() else with(json.getJSONObject("style")) {
-            HomeStyle(getString("picture").ifEmpty { null }, getString("credit"),
-                getInt("x"), getInt("y"), getInt("shade"), ClockFace.valueOf(getString("face")),
-                getInt("clockSize"), getInt("spacing"))
+            fun JSONObject.wallpaper() = WallpaperStyle(getString("picture").ifEmpty { null }, getString("credit"),
+                getInt("x"), getInt("y"), getInt("shade"),
+                if (version < 6) WallpaperSet.DUSK else WallpaperSet.valueOf(getString("artwork")))
+            HomeStyle(wallpaper(), if (version < 6) WallpaperStyle() else getJSONObject("incognito").wallpaper(),
+                ClockFace.valueOf(getString("face")), getInt("clockSize"), getInt("spacing"))
         }
         fun blocks(key: String): List<HomeBlock> {
             val array = json.getJSONArray(key)
@@ -50,7 +52,15 @@ internal object LayoutCodec {
             points.forEach { (block, y) -> entries.put(block.name, y) }
             anchors.put(kind.name, entries)
         }
-        val version = if (layout.sites.all { it.icon == ShortcutIcon.Automatic }) 4 else 5
+        val version = when {
+            style.regular.artwork != WallpaperSet.DUSK || style.incognito != WallpaperStyle() -> 6
+            layout.sites.any { it.icon != ShortcutIcon.Automatic } -> 5
+            else -> 4
+        }
+        fun WallpaperStyle.json() = JSONObject().put("picture", picture.orEmpty()).put("credit", credit)
+            .put("x", horizontal).put("y", vertical).put("shade", shade).apply {
+                if (version >= 6) put("artwork", artwork.name)
+            }
         val sites = layout.sites.map { site ->
             JSONObject().put("name", site.name).put("url", site.url).put("folder", site.folder).apply {
                 if (version >= 5) when (val icon = site.icon) {
@@ -61,8 +71,9 @@ internal object LayoutCodec {
             }
         }
         return JSONObject().put("version", version).put("anchors", anchors)
-            .put("style", JSONObject().put("picture", style.picture.orEmpty()).put("credit", style.credit)
-                .put("x", style.horizontal).put("y", style.vertical).put("shade", style.shade)
+            .put("style", style.regular.json().apply {
+                if (version >= 6) put("incognito", style.incognito.json())
+            }
                 .put("face", style.face.name).put("clockSize", style.clockSize).put("spacing", style.spacing))
             .put("order", JSONArray(layout.order.map { it.name }))
             .put("hidden", JSONArray(layout.hidden.map { it.name }))

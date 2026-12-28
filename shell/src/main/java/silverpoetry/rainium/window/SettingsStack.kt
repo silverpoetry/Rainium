@@ -22,7 +22,7 @@ import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 internal data object SettingsIndexKey : NavKey
 
 /** The saved category and privacy page are the only route state. MIUIX owns the
- * transition, its predictive gesture and the lifecycle of the two visible entries. */
+ * transition, the position and lifecycle of the two visible entries. */
 @Composable
 internal inline fun <reified T : NavKey> SettingsStack(
     path: T?, modifier: Modifier = Modifier,
@@ -34,8 +34,17 @@ internal inline fun <reified T : NavKey> SettingsStack(
         MaterialSettingsStack(path, modifier, index, detail)
         return
     }
-    val stack = remember(path) {
+    val stack = remember {
         if (path == null) navBackStackOf(SettingsIndexKey) else navBackStackOf(SettingsIndexKey, path)
+    }
+    // Retain the same MIUIX stack across a pop immediately followed by a push.
+    // Saved selection owns the destination, including when a tablet changes layout.
+    SideEffect {
+        when {
+            path == null && stack.size > 1 -> stack.removeAt(stack.lastIndex)
+            path != null && stack.size == 1 -> stack.add(path)
+            path != null && stack.last() != path -> stack[stack.lastIndex] = path
+        }
     }
     val currentIndex by rememberUpdatedState(index)
     val currentDetail by rememberUpdatedState(detail)

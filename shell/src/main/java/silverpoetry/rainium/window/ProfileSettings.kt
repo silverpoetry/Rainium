@@ -1,9 +1,9 @@
 package silverpoetry.rainium.window
 
+import top.yukonga.miuix.kmp.nav.core.NavKey
 import silverpoetry.rainium.design.browserVerticalScroll
 import silverpoetry.rainium.design.scrollSemantics
 import androidx.compose.foundation.lazy.rememberLazyListState
-import top.yukonga.miuix.kmp.nav.core.NavKey
 
 import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.LocalMiuix

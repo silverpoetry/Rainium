@@ -60,5 +60,9 @@ internal fun Modifier.movingHome(card: HomeCard?, progress: State<Float>, previe
                 }) { this@onDrawWithContent.drawContent() }
             }
         }
-    }.graphicsLayer {}
+    }.graphicsLayer {
+        // Cache the unchanged live home during zoom. Scaling every blur and
+        // wallpaper path on each frame stalls the first gesture on a cold GPU.
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+    }
 }

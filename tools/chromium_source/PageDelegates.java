@@ -95,7 +95,9 @@ final class PageDelegates implements TabDelegateFactory {
     /** Retain the native allow-list and callbacks, minus commands requiring a second window UI. */
     private static final class PageMenu implements ContextMenuPopulator {
         private final ContextMenuPopulator mOriginal;
-        PageMenu(ContextMenuPopulator original) { mOriginal = original; }
+        PageMenu(ContextMenuPopulator original) {
+            mOriginal = original;
+        }
 
         private boolean supported(int id) {
             return id == R.id.contextmenu_open_in_new_tab

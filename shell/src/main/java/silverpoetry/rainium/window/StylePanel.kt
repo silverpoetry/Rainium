@@ -1,46 +1,65 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.browserVerticalScroll
-import silverpoetry.rainium.design.BrowserProgress
-import silverpoetry.rainium.design.CategoryChip
-import android.graphics.Bitmap
-import silverpoetry.rainium.design.LocalMiuix
-import silverpoetry.rainium.design.MiuixChoice
-import silverpoetry.rainium.design.PreferenceSlider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
 import silverpoetry.rainium.browser.*
+import silverpoetry.rainium.design.ActionStyle
+import silverpoetry.rainium.design.BrowserButton
+import silverpoetry.rainium.design.BrowserProgress
+import silverpoetry.rainium.platform.HomeImages
 import silverpoetry.rainium.platform.WallpaperImage
-import silverpoetry.rainium.platform.BingPictureSource
 import silverpoetry.rainium.platform.decodeWallpaper
 import java.io.IOException
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
-import kotlin.math.roundToInt
+
+internal fun HomeEditSession.frameImport(image: WallpaperImage) {
+    val old = draft.style.wallpaper(editingPrivate)
+    startFraming(WallpaperStyle(picture = UUID.randomUUID().toString().replace("-", ""),
+        credit = image.credit, shade = old.shade), image.bitmap)
+}
 
 @Composable
-internal fun StylePanel(style: HomeStyle, bing: BingPictureSource?, busy: Boolean,
-    setBusy: (Boolean) -> Unit, change: (HomeStyle) -> Unit, replace: (HomeStyle, Bitmap?) -> Unit, failed: Boolean,
-    frame: (HomeStyle, Bitmap?) -> Unit) {
+internal fun WallpaperPanel(session: HomeEditSession, store: HomeImages) {
+    val current = session.draft.style.wallpaper(session.editingPrivate)
+    val busy = session.busy
+    val failed = session.failed
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf("") }
     fun loadPicture(message: String, load: () -> WallpaperImage) {
-        if (busy) return
-        setBusy(true)
+        if (session.busy) return
+        session.busy = true
         error = ""
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { load() }
-                frame(style.copy(picture = UUID.randomUUID().toString().replace("-", ""),
-                    credit = result.credit, horizontal = 50, vertical = 50), result.bitmap)
+                session.frameImport(result)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: IOException) {
@@ -50,7 +69,7 @@ internal fun StylePanel(style: HomeStyle, bing: BingPictureSource?, busy: Boolea
             } catch (_: IllegalArgumentException) {
                 error = "无法使用这张图片"
             } finally {
-                setBusy(false)
+                session.busy = false
             }
         }
     }
@@ -65,61 +84,84 @@ internal fun StylePanel(style: HomeStyle, bing: BingPictureSource?, busy: Boolea
         }
     }
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (busy) BrowserProgress(Modifier.fillMaxWidth())
-        if (failed || error.isNotEmpty()) Text(if (failed) "保存失败，请重试" else error,
-            modifier = Modifier.padding(horizontal = 12.dp), color = colors.error)
-        HomeToolGroup {
-            SettingLink("本地图片", "", R.drawable.ic_page, enabled = !busy) {
-                try { picker.launch(arrayOf("image/*")) }
-                catch (_: android.content.ActivityNotFoundException) { error = "没有可用的图片选择器" }
-            }
-            if (bing != null) SettingLink("必应今日", style.credit, R.drawable.ic_site, enabled = !busy) {
-                loadPicture("暂时无法获取必应壁纸，原壁纸已保留") { bing.fetchToday() }
-            }
-            if (style.picture != null) {
-                SettingLink("调整壁纸位置和明暗", "", R.drawable.ic_toolbar, enabled = !busy) { frame(style, null) }
-                TextButton(onClick = {
-                    replace(style.copy(picture = null, credit = ""), null)
-                    error = ""
-                }, enabled = !busy, modifier = Modifier.padding(start = 4.dp)) { Text("恢复默认壁纸") }
+    if (busy) BrowserProgress(Modifier.fillMaxWidth())
+    if (failed || error.isNotEmpty()) Text(if (failed) "保存失败，请重试" else error,
+        modifier = Modifier.padding(horizontal = 12.dp), color = colors.error)
+    WallpaperGallery(session, store, clearError = { error = "" },
+        openBing = { session.show(HomeSheet.BING) },
+        openPicker = {
+            try { picker.launch(arrayOf("image/*")) }
+            catch (_: android.content.ActivityNotFoundException) { error = "没有可用的图片选择器" }
+        })
+    if (current.picture != null) {
+        @Composable fun Adjust(modifier: Modifier) {
+            BrowserButton({ session.startFraming(current) }, modifier, enabled = !busy, style = ActionStyle.Tonal) {
+                Icon(Icons.Outlined.Tune, null, Modifier.size(19.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("调整位置与明暗")
             }
         }
-        HomeToolGroup {
-            val faces = ClockFace.entries
-            val names = faces.map { face ->
-                when (face) {
-                    ClockFace.MODERN -> "现代"
-                    ClockFace.SERIF -> "衬线"
-                    ClockFace.MONO -> "等宽"
+        @Composable fun Credit(modifier: Modifier) {
+            Text(current.credit, modifier.padding(horizontal = 8.dp), color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall)
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 440.dp && current.credit.isNotBlank()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Credit(Modifier.weight(1f))
+                    Adjust(Modifier)
                 }
-            }
-            if (LocalMiuix.current) MiuixChoice("时钟字体", names, faces.indexOf(style.face), enabled = !busy) {
-                change(style.copy(face = faces[it]))
-            } else Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
-                Text("时钟字体", color = colors.primary, style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    names.forEachIndexed { index, label ->
-                        val face = faces[index]
-                        CategoryChip(label, style.face == face, enabled = !busy) { change(style.copy(face = face)) }
-                    }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Adjust(Modifier.fillMaxWidth())
+                    if (current.credit.isNotBlank()) Credit(Modifier)
                 }
-            }
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-                Adjust("时钟大小", style.clockSize, 40..84, !busy) { change(style.copy(clockSize = it)) }
-                Adjust("组件间距", style.spacing, 8..52, !busy) { change(style.copy(spacing = it)) }
             }
         }
     }
 }
 
+internal val ClockFace.family: FontFamily get() = when (this) {
+    ClockFace.MODERN -> FontFamily.SansSerif
+    ClockFace.SERIF -> FontFamily.Serif
+    ClockFace.MONO -> FontFamily.Monospace
+}
+
+private val ClockFace.label: String get() = when (this) {
+    ClockFace.MODERN -> "现代"
+    ClockFace.SERIF -> "衬线"
+    ClockFace.MONO -> "等宽"
+}
+
 @Composable
-private fun Adjust(label: String, value: Int, limits: IntRange, enabled: Boolean, update: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(value.toString(), color = MaterialTheme.colorScheme.primary)
+internal fun ClockPanel(session: HomeEditSession) {
+    val style = session.draft.style
+    val colors = MaterialTheme.colorScheme
+    val time = remember { LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)) }
+    val shape = RoundedCornerShape(18.dp)
+    val scale = LocalDensity.current.fontScale
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (face in ClockFace.entries) {
+            val selected = face == style.face
+            val fill = if (selected) colors.primaryContainer else colors.surfaceContainerLowest.copy(alpha = .73f)
+            val ink = if (selected) colors.primary else colors.onSurface
+            BoxWithConstraints(Modifier.weight(1f).height((78 + 22 * scale).dp).clip(shape).background(fill)
+                .then(if (selected) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+                .selectable(selected, enabled = !session.busy, role = Role.RadioButton) {
+                    session.update(session.draft.copy(style = style.copy(face = face)))
+                }.padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+                val size = (maxWidth.value / 3.25f).coerceIn(12f, 30f) / scale
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(time, Modifier.clearAndSetSemantics {}, color = ink, fontFamily = face.family, fontSize = size.sp,
+                        fontWeight = if (face == ClockFace.MODERN) FontWeight.Medium else FontWeight.Normal,
+                        lineHeight = (size * 1.16f).sp, letterSpacing = 0.sp, maxLines = 1)
+                    Text(face.label, color = if (selected) colors.primary else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
-    PreferenceSlider(value.toFloat(), { update(it.roundToInt()) },
-        range = limits.first.toFloat()..limits.last.toFloat(), enabled = enabled)
+    HomeAdjustment("时钟大小", style.clockSize, 40..84, !session.busy) {
+        session.update(session.draft.copy(style = style.copy(clockSize = it)))
+    }
 }

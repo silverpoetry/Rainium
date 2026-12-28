@@ -29,13 +29,24 @@ class TransferZipTest {
 
     @Test fun noForeignFilesTraversalPartialPairsOrBombs() {
         for (name in listOf("../bookmarks.db", "secret.json", "/home.json", "cookies", "downloads",
-            "toolbar-tablet.json", "wallpaper.jpg", "icon-11111111-2222-3333-4444-555555555555.png")) {
+            "toolbar-tablet.json", "wallpaper.jpg", "wallpaper-private.jpg", "icon-11111111-2222-3333-4444-555555555555.png")) {
             reject(zip("profile.txt", name))
         }
         reject(zip("profile.txt", "options.json", data = ByteArray(2_000_000)))
         reject(zip("bookmarks.jsonl"))
         reject(zip("profile.txt"))
         reject(zip("profile.txt", "home.json").dropLast(10).toByteArray())
+    }
+
+    @Test fun twoWallpapersKeepSeparateNamesAndBytes() {
+        val sections = mapOf("home.json" to "{}".toByteArray(),
+            "wallpaper.jpg" to byteArrayOf(5, 6), "wallpaper-private.jpg" to byteArrayOf(7, 8))
+        val buffer = ByteArrayOutputStream()
+        TransferZip.write(buffer, sections)
+        val data = TransferZip.read(buffer.toByteArray().inputStream(), folder.root)
+        assertEquals(sections.keys, data.keys)
+        sections.forEach { (entry, bytes) -> assertArrayEquals(bytes, data.getValue(entry)) }
+        assertTrue(folder.root.listFiles()!!.isEmpty())
     }
 
     @Test fun roundTripLeavesNoStagingFile() {

@@ -132,9 +132,25 @@ class SourceViewport(
     fun closeExtensionsMenu() { if (!closed) dismissExtensions?.invoke() }
     fun mediaChanged() = media.detect()
 
+    fun selection(owner: Int, request: WebSelection): Boolean {
+        if (closed || !active || state.home || state.webChoice != null || state.repost != null ||
+            state.extensionPanel != null || owner !in ids || state.selected != ids[owner]) return false
+        state = state.copy(webSelection = request)
+        publish(state)
+        return true
+    }
+
+    fun hideSelection(request: WebSelection) {
+        if (!closed && state.webSelection === request) {
+            state = state.copy(webSelection = null)
+            publish(state)
+        }
+    }
+
     fun menu(owner: Int, request: WebChoice): Boolean {
         if (closed || !active || state.webChoice != null || state.repost != null ||
             state.selected != ids[owner] || owner !in ids) return false
+        state.webSelection?.dismiss()
         state = state.copy(webChoice = request)
         publish(state)
         return true
@@ -150,6 +166,7 @@ class SourceViewport(
     fun prompt(owner: Int, request: BrowserPrompt): Boolean {
         if (closed || !active || state.repost != null || state.selected != ids[owner] || owner !in ids) return false
         state.webChoice?.cancel()
+        state.webSelection?.dismiss()
         state = state.copy(repost = request)
         publish(state)
         return true
@@ -184,6 +201,7 @@ class SourceViewport(
     override fun close() {
         if (closed) return
         closed = true
+        state.webSelection?.dismiss()
         homeTransition.cancel()
         state.repost?.answer(null, false)
         state.webChoice?.cancel()
@@ -242,6 +260,7 @@ class SourceViewport(
         if (state.selected != selected) state.repost?.answer(null, false)
         val sameDocument = state.documentEpoch == epoch && state.selected == selected && !current.home
         if (!sameDocument) {
+            state.webSelection?.dismiss()
             coverColor.reset()
             pinnedColor.reset()
             firstEdges = null
@@ -252,6 +271,7 @@ class SourceViewport(
         val keepHome = homeTransition.cover(key, state, selected,
             web = document.isNotEmpty() && security != 5 && !fullscreen, loading = loading)
         val next = WindowState(
+            webSelection = state.webSelection.takeIf { sameDocument },
             repost = state.repost, webChoice = state.webChoice,
             extensionActions = buttons, extensionActionsReady = true, extensionPanel = panel,
             video = media.current,
@@ -372,6 +392,7 @@ class SourceViewport(
     }
     override fun move(id: TabId, position: Int) = key(id)?.let { tabs.move(it, position) } == true
     override fun back(): Boolean {
+        state.webSelection?.let { it.dismiss(); return true }
         state.webChoice?.let { it.cancel(); return true }
         state.repost?.let { it.answer(null, false); return true }
         if (state.extensionPanel != null) {
@@ -399,6 +420,7 @@ class SourceViewport(
         if (closed || active == visible) return
         active = visible
         if (!visible) {
+            state.webSelection?.dismiss()
             firstEdges = null
             homeTransition.cancel()
         }

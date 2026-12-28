@@ -54,6 +54,12 @@ def verify(folder, tag, commit):
     badging = subprocess.check_output(["aapt2", "dump", "badging", str(apk)], encoding="utf-8", errors="replace")
     require(f"name='{PACKAGE}'" in badging.splitlines()[0] and "application-debuggable" not in badging,
             "Unexpected Android package")
+    # The first five previews used the same upstream build number. Subsequent
+    # published APKs must carry their own tag and cannot be local (+N) builds.
+    if not re.fullmatch(r"v0\.1\.0-preview\.[1-5]", tag):
+        code = re.search(r"versionCode='(\d+)'", badging.splitlines()[0])
+        require(code and int(code[1]) > 815411274 and f"versionName='{tag[1:]}'" in badging.splitlines()[0],
+                "APK version does not match the release")
     with ZipFile(apk) as archive:
         require(len(archive.namelist()) == len(set(archive.namelist())), "Duplicate entry")
         libraries = {f: sha256(archive.read(f)).hexdigest() for f in archive.namelist() if f.endswith(".so")}

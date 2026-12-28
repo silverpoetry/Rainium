@@ -27,13 +27,15 @@ internal data class ProfilePayload @JvmOverloads constructor(
     val icons: Map<String, ByteArray> = emptyMap(),
     val options: Map<BrowserOption, Boolean>? = null,
     val shortcuts: Map<String, ShortcutPicture> = emptyMap(),
+    val privateWallpaper: ByteArray? = null,
 ) {
     fun describe(): List<BackupPart> = buildList {
         bookmarks?.let { add(BackupPart(BackupSection.BOOKMARKS, it.size)) }
         history?.let { add(BackupPart(BackupSection.HISTORY, it.size)) }
         home?.let { add(BackupPart(BackupSection.HOME, it.sites.size,
             details = buildList {
-                if (wallpaper != null) add("含壁纸")
+                if (wallpaper != null) add("含普通壁纸")
+                if (privateWallpaper != null) add("含无痕壁纸")
                 if (shortcuts.isNotEmpty()) add("自定义图标 " + shortcuts.size)
             })) }
         bars?.let { all ->
@@ -63,6 +65,7 @@ internal data class ProfilePayload @JvmOverloads constructor(
         }
         home?.let { put("home.json", LayoutCodec.home(it).bytes()) }
         if (wallpaper != null) put("wallpaper.jpg", wallpaper)
+        if (privateWallpaper != null) put("wallpaper-private.jpg", privateWallpaper)
         require(shortcuts.keys == home?.pictureKeys.orEmpty())
         shortcuts.forEach { (id, icon) -> put("shortcut-$id.png", icon.bytes()) }
         bars?.forEach { put(toolbarName(it.kind), LayoutCodec.toolbar(it).bytes()) }
@@ -186,7 +189,9 @@ internal data class ProfilePayload @JvmOverloads constructor(
                 ShortcutPicture.decode(key, pictures.getValue("shortcut-$key.png"))
             }
             val photo = entries["wallpaper.jpg"]?.image("image/jpeg", 3072)
-            require((home?.style?.picture != null) == (photo != null))
+            val night = entries["wallpaper-private.jpg"]?.image("image/jpeg", 3072)
+            require((home?.style?.regular?.picture != null) == (photo != null))
+            require((home?.style?.incognito?.picture != null) == (night != null))
             val bars = if (entries.containsKey(toolbarName(ToolbarKind.PHONE))) ToolbarKind.entries.map {
                 LayoutCodec.toolbar(requireNotNull(entry(toolbarName(it))), it)
             } else null
@@ -205,7 +210,7 @@ internal data class ProfilePayload @JvmOverloads constructor(
                 id to image.image("image/png", 512)
             }.toMap()
             val options = entries["options.json"]?.let(::readOptions)?.also { require(it.isNotEmpty()) }
-            return ProfilePayload(bookmarks, history, home, photo, bars, search, icons, options, shortcuts)
+            return ProfilePayload(bookmarks, history, home, photo, bars, search, icons, options, shortcuts, night)
         }
     }
 }

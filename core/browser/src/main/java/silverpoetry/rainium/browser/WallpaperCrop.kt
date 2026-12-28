@@ -10,7 +10,7 @@ class WallpaperCrop(width: Int, height: Int, imageWidth: Int, imageHeight: Int) 
     val overflowX = (imageWidth * scale).roundToInt() - width
     val overflowY = (imageHeight * scale).roundToInt() - height
 
-    fun pan(start: HomeStyle, dx: Float, dy: Float) = start.copy(
+    fun pan(start: WallpaperStyle, dx: Float, dy: Float) = start.copy(
         horizontal = shift(start.horizontal, dx, overflowX),
         vertical = shift(start.vertical, dy, overflowY),
     )

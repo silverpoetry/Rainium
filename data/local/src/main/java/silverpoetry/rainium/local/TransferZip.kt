@@ -23,7 +23,7 @@ internal object TransferZip {
         "bookmarks.jsonl", "history.jsonl" -> 10 * MB
         "options.json", "toolbar-phone.json", "toolbar-tablet.json" -> 8192
         "home.json" -> 512 * 1024
-        "wallpaper.jpg" -> 9 * MB
+        "wallpaper.jpg", "wallpaper-private.jpg" -> 9 * MB
         "search.json" -> 2 * MB
         else -> when {
             icon.matches(name) -> 128 * 1024
@@ -39,7 +39,7 @@ internal object TransferZip {
             if (size !in 1..limit(key).toLong()) throw IOException("Invalid section size")
         }
         if (("toolbar-phone.json" in sizes) != ("toolbar-tablet.json" in sizes) ||
-            (("wallpaper.jpg" in sizes || sizes.keys.any(shortcut::matches)) && "home.json" !in sizes) ||
+            (("wallpaper.jpg" in sizes || "wallpaper-private.jpg" in sizes || sizes.keys.any(shortcut::matches)) && "home.json" !in sizes) ||
             (sizes.keys.any { it.startsWith("icon-") } && "search.json" !in sizes))
             throw IOException("Incomplete archive")
     }

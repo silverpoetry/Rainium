@@ -15,6 +15,11 @@ Rainium 原创部分使用 [MITNC-1.0](LICENSE)。本项目的许可不改变第
 - 构建会核对界面追加的依赖文件摘要，从实际构件提取声明。相同文本合并展示，保留来源。对应正文随 APK 提供，在「设置 → 开源许可」中查看。
 - [Gradle Wrapper](https://github.com/gradle/gradle) 随仓库提供，沿用上游 Apache-2.0 许可。版本及下载摘要见 [gradle-wrapper.properties](gradle/wrapper/gradle-wrapper.properties)。
 
+## 纸间
+
+- [Readability.js](examples/paper/readability.js) 原样来自 [Mozilla Readability 0.6.0](https://www.npmjs.com/package/@mozilla/readability/v/0.6.0)。Copyright (c) 2010 Arc90 Inc，保留上游 [Apache-2.0 许可与声明](examples/paper/readability_license.txt)。
+- 该文件的 SHA-256 为 `34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174`。包内的正文识别和排版脚本离线运行。
+
 ## 图形与品牌
 
 搜索提供商标识仅用于识别服务，出处见[素材清单](feature/search/ASSETS.md)。Rainium 的[图标](design/brand/rainium.svg)、示例网页和演示插图用于本项目展示。各第三方名称及商标归相应权利人所有。

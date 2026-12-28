@@ -11,7 +11,9 @@
 
 Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromium 扩展、智能播放器和悬浮工具栏** 放在一起，保留国内浏览器常用的单手操作。首页只放时钟、搜索框和你添加的网站，默认没有资讯流。
 
-**[下载 Android 预览版 · ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.5/Rainium-v0.1.0-preview.5-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.5)　[更新日志](CHANGELOG.md)
+<a id="download"></a>
+
+**[下载最新版 · Android ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.6/Rainium-v0.1.0-preview.6-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.6)　[更新日志](CHANGELOG.md)
 
 ## 在手机上
 
@@ -39,7 +41,7 @@ Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromi
 
 **[智能播放器](docs/features.md#智能播放器)**　先在网页中播放视频，再点浮动工具条上的「播放器」。同页有多个视频时可从「本页视频」选择。支持倍速、滑动调节、画中画及适用场景下的后台播放。网站鉴权、受保护媒体和部分直播流可能仍需网页原生播放器。
 
-普通主页的「暮雨」和无痕主页的「夜航」由同一套[矢量绘制代码](shell/src/main/java/silverpoetry/rainium/window/RainArtwork.kt)按窗口尺寸绘制。
+普通主页的「暮雨」和无痕主页的「夜航」由同一套[矢量绘制代码](shell/src/main/java/silverpoetry/rainium/window/RainArtwork.kt)按窗口尺寸绘制。点主页上的铅笔 → 壁纸，可以分别预览和更换两种壁纸，也可以选用远山、必应壁纸或本机图片。要调整时钟字体和大小，直接点普通主页上的时钟。
 
 手机竖屏和平板横屏均直接截自实体设备。截图保留应用的原始分辨率，普通页面从系统状态栏下沿开始，全屏播放器展示完整屏幕。主页的网站和图标仅为截图示例，安装后由你自行添加。文章和无声短片由本地演示站点提供，阅读页面由内置扩展「纸间」生成。
 

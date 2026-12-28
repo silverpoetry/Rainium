@@ -44,7 +44,10 @@ class BrowserBuildTests(unittest.TestCase):
                     file.parent.mkdir(parents=True, exist_ok=True)
                     file.write_bytes(b"fixture")
 
-                output.return_value = f"package: name='{browser.PACKAGES[variant]}'"
+                from package_ui import release_version
+                name, code = release_version()
+                output.return_value = (f"package: name='{browser.PACKAGES[variant]}' "
+                                       f"versionCode='{code}' versionName='{name}'")
                 with patch.object(browser, "compile_apk", compile_apk):
                     browser.build(variant, 2)
                 self.assertEqual(calls[-3:], ["verify_notices.py", "native_inventory.py", "apksigner"])

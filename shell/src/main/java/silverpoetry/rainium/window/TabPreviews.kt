@@ -91,7 +91,13 @@ internal class TabPreviews {
         val rect = viewport
         if (source != PreviewOwner.from(state) || rect.width < 1 || rect.height < 1) return
         if (warm && source.tab.id in frames) return
-        val budget = if (warm) 144_000f else 1_600_000f
+        // The home transition uses the live layer at display resolution.
+        // Its snapshot is only ever drawn at resting card size.
+        val budget = when {
+            warm -> 144_000f
+            source.home -> 640_000f
+            else -> 1_600_000f
+        }
         val scale = minOf(1f, sqrt(budget / (rect.width * rect.height)))
         val width = (rect.width * scale).roundToInt().coerceAtLeast(1)
         val height = (rect.height * scale).roundToInt().coerceAtLeast(1)
@@ -145,6 +151,7 @@ internal class TabPreviews {
         while (next.isNotEmpty() && (next.size >= 8 || bytes + pixels.allocationByteCount > 32 * 1024 * 1024)) {
             bytes -= checkNotNull(next.remove(next.keys.first())).bytes
         }
+        pixels.prepareToDraw()
         next[id] = Frame(source, pixels.asImageBitmap())
         frames = next
     }

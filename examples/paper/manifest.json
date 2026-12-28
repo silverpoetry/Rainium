@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "纸间",
   "description": "专注阅读网页正文或选中文字，自选字号、字形、行距和纸色。",
-  "version": "2.0.3",
+  "version": "2.1.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApGFcmZAaac798c6idex/qD6UI+X5xunZYem0RhTSrzr7MDrqi2KittH9ZNhBUlqC8uMYWVH5UAGCVlXpW+QPlajnts9k2MRYrQ2WOKsQLdMY40V3+tAN28wyINPuy8tPOFO2YxzBDN4NFSC8C6cexPjRYQLc0cC2V/1w5tdzJGRnGJgRARg9T+qyogCtoJI8pFFrfJQ2H1Zh1ynmj/lkyNDUuxSDVHKiUdpSJhZbXncz42L6zKbCvMwJ/qJaZrZcaqjZTj6kS2XbD56+GK2oRkl0nAFj0WOoYXaumMMax+pXwqHzKaCsB49a5uhoW7UiIlwb1BZX+jgNfcSbe1NFiwIDAQAB",
   "permissions": [
     "activeTab",

@@ -14,7 +14,7 @@ import silverpoetry.rainium.platform.BrowserViewport
 internal class BrowserProfile(context: Context, root: File, presentation: Boolean, session: BrowserViewport,
     localIcon: (String, Consumer<Bitmap?>) -> Unit) {
     private val app = context.applicationContext
-    private val log = LocalHistory(app, presentation)
+    val log = LocalHistory(app, presentation)
     val books = LocalBookmarks(app, root)
     val transfer = LocalProfileTransfer(app, root, books, log, context.browserOptions)
 

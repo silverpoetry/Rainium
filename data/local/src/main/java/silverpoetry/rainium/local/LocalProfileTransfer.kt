@@ -40,8 +40,7 @@ class LocalProfileTransfer(
                 bars.write(initial)
                 check(bars.read(kind) == initial)
             }
-            ResetGroup.HOME -> home.reset(wallpaper = false)
-            ResetGroup.WALLPAPER -> home.reset(wallpaper = true)
+            ResetGroup.HOME, ResetGroup.CLOCK, ResetGroup.WALLPAPER -> home.reset(group)
             ResetGroup.SEARCH -> {
                 val defaults = silverpoetry.rainium.search.SearchCatalog()
                 val remaining = catalog.read().engines.filterNot { it.builtIn }
@@ -71,7 +70,7 @@ class LocalProfileTransfer(
     override suspend fun export(choices: Set<BackupSection>, output: OutputStream): TransferSummary {
         require(choices.isNotEmpty())
         val layout = if (BackupSection.HOME in choices) home.read() else null
-        val image = layout?.style?.picture?.let {
+        fun wallpaper(style: WallpaperStyle?) = style?.picture?.let {
             val file = File(root, "wallpapers/$it.jpg")
             if (!file.isFile || file.length() !in 1..9*1024*1024L) throw IOException("Missing wallpaper")
             file.readBytes()
@@ -85,7 +84,8 @@ class LocalProfileTransfer(
         val snapshot = ProfilePayload(
             bookmarks = if (BackupSection.BOOKMARKS in choices) savedBookmarks() else null,
             history = if (BackupSection.HISTORY in choices) history.completeHistory() else null,
-            home = layout, wallpaper = image,
+            home = layout, wallpaper = wallpaper(layout?.style?.regular),
+            privateWallpaper = wallpaper(layout?.style?.incognito),
             shortcuts = layout?.pictureKeys.orEmpty().associateWith { key ->
                 home.shortcut(ShortcutIcon.Picture(key)) ?: throw IOException("Missing shortcut picture")
             },
@@ -119,20 +119,29 @@ class LocalProfileTransfer(
                 require(selected.isNotEmpty() && preview.sections.containsAll(selected))
                 check(inProgress.compareAndSet(false, true)) { "This import has already been submitted" }
                 // Validate and decode in the IO dispatcher before taking the SQLite writer lock.
-                val photo = snapshot.wallpaper?.takeIf { BackupSection.HOME in selected }?.let(::decodeWallpaper)
-                val picture = if (photo == null) null else UUID.randomUUID().toString().replace("-", "")
+                val photos = mutableMapOf<String, android.graphics.Bitmap>()
+                fun imported(style: WallpaperStyle, bytes: ByteArray?): WallpaperStyle {
+                    if (bytes == null) return style
+                    val key = UUID.randomUUID().toString().replace("-", "")
+                    photos[key] = decodeWallpaper(bytes)
+                    return style.copy(picture = key)
+                }
                 try {
+                    val layout = snapshot.home?.takeIf { BackupSection.HOME in selected }?.let { source ->
+                        source.copy(style = source.style.copy(
+                            regular = imported(source.style.regular, snapshot.wallpaper),
+                            incognito = imported(source.style.incognito, snapshot.privateWallpaper)))
+                    }
                     return bookmarks.access { db ->
                         if (BackupSection.HOME in selected && home.read() != originalHome ||
                             BackupSection.TOOLBARS in selected && ToolbarKind.entries.map(bars::read) != originalBars ||
                             BackupSection.SEARCH in selected && catalog.read() != originalSearch ||
                             BackupSection.OPTIONS in selected && readOptions() != originalOptions)
                             throw ProfileChangedException()
-                        LibraryMerge(db).apply(history.path, snapshot, selected, recovery, picture) {
+                        LibraryMerge(db).apply(history.path, snapshot, selected, recovery, photos.keys) {
                             if (BackupSection.HOME in selected) {
-                                val imported = requireNotNull(snapshot.home)
-                                val layout = imported.copy(style = imported.style.copy(picture = picture))
-                                home.write(layout, photo, snapshot.shortcuts)
+                                requireNotNull(layout)
+                                home.write(layout, photos, snapshot.shortcuts)
                                 check(home.read() == layout)
                             }
                             if (BackupSection.TOOLBARS in selected) requireNotNull(snapshot.bars).forEach {
@@ -142,8 +151,11 @@ class LocalProfileTransfer(
                             if (BackupSection.SEARCH in selected) saveSearch(snapshot)
                             if (BackupSection.OPTIONS in selected) recovery.commitOptions(requireNotNull(snapshot.options))
                         }
+                    }.also {
+                        if (BackupSection.BOOKMARKS in selected) bookmarks.onEdit?.run()
+                        if (BackupSection.HISTORY in selected) history.onImport?.run()
                     }
-                } finally { photo?.recycle() }
+                } finally { photos.values.forEach { it.recycle() } }
             }
         }
     }

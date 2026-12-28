@@ -204,6 +204,24 @@ def patch_js_tab(text):
 EXTENSION_UTIL = "chrome/browser/ui/android/extensions/java/src/org/chromium/chrome/browser/ui/extensions/ExtensionUtilBridge.java"
 EXTENSION_NATIVE = "chrome/browser/ui/android/extensions/extension_util_bridge.cc"
 EXTENSION_PREFS = "extensions/browser/extension_prefs.cc"
+EXTENSION_UPDATER = "chrome/browser/extensions/updater/extension_updater.cc"
+
+
+def patch_auto_updates(text):
+    # The window checks installed store items without downloading CRXs. Keep the
+    # native installer for explicit requests, policy, repair and component work.
+    key = "    // Note: If an extension is both installed and pending, but can't use"
+    return once(text, key, """    if (is_full_check && params.fetch_priority == DownloadFetchPriority::kBackground &&
+        extension && !pending_info && !is_corrupt_reinstall &&
+        extension->location() == mojom::ManifestLocation::kInternal &&
+        extension->is_extension() &&
+        !ExtensionManagementFactory::GetForBrowserContext(profile_)->IsUpdateUrlOverridden(id)) {
+      continue;
+    }
+
+""" + key)
+
+
 
 
 NTP_PROMPT = "chrome/browser/ui/extensions/settings_overridden_params_providers.cc"
@@ -255,7 +273,50 @@ def patch_extension_util(text):
     text = once(text, "import org.chromium.base.ContentUriUtils;",
                 "import org.chromium.base.Callback;\nimport org.chromium.base.ContentUriUtils;")
     key = "    @NativeMethods\n    interface Natives {"
-    return once(text, key, """    public static void ensureBundledActions(Profile profile) {
+    return once(text, key, """    public static List<String> updateSources(Profile profile) {
+        return ExtensionUtilBridgeJni.get().updateSources(profile);
+    }
+
+    public static boolean requestUpdate(Profile profile, String id, String version,
+            String store, Callback<String> done) {
+        return ExtensionUtilBridgeJni.get().requestUpdate(profile, id, version, store, done);
+    }
+
+    public interface LibraryObserver {
+        void added(String url, String title, long time);
+        void removed(List<String> urls, long start, long end);
+    }
+
+    @CalledByNative
+    private static void visitAdded(LibraryObserver observer, @JniType("std::string") String url,
+            @JniType("std::u16string") String title, long time) {
+        observer.added(url, title, time);
+    }
+
+    @CalledByNative
+    private static void visitsRemoved(LibraryObserver observer,
+            @JniType("std::vector<std::string>") List<String> urls, long start, long end) {
+        observer.removed(urls, start, end);
+    }
+
+    public static long watchHistory(Profile profile, LibraryObserver observer) {
+        return ExtensionUtilBridgeJni.get().watchHistory(profile, observer);
+    }
+
+    public static void stopWatching(long token) {
+        ExtensionUtilBridgeJni.get().stopWatching(token);
+    }
+
+    public static void forgetVisits(long token, List<String> urls) {
+        ExtensionUtilBridgeJni.get().forgetVisits(token, urls);
+    }
+
+    public static void importVisits(long token, List<String> urls, List<String> titles, long[] times,
+            Runnable finished) {
+        ExtensionUtilBridgeJni.get().importVisits(token, urls, titles, times, finished);
+    }
+
+    public static void ensureBundledActions(Profile profile) {
         ExtensionUtilBridgeJni.get().ensureBundledActions(profile);
     }
 
@@ -273,6 +334,18 @@ def patch_extension_util(text):
     }
 
 """ + key + """
+        @JniType("std::vector<std::string>") List<String> updateSources(
+                @JniType("Profile*") Profile profile);
+        boolean requestUpdate(@JniType("Profile*") Profile profile, @JniType("std::string") String id,
+                @JniType("std::string") String version, @JniType("std::string") String store,
+                @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
+                        Callback<String> done);
+        long watchHistory(@JniType("Profile*") Profile profile, LibraryObserver observer);
+        void stopWatching(long token);
+        void forgetVisits(long token, @JniType("std::vector<std::string>") List<String> urls);
+        void importVisits(long token, @JniType("std::vector<std::string>") List<String> urls,
+                @JniType("std::vector<std::u16string>") List<String> titles,
+                @JniType("std::vector<int64_t>") long[] times, @JniType("base::OnceClosure") Runnable finished);
         void ensureBundledActions(@JniType("Profile*") Profile profile);
 
         @JniType("std::string") String newTabOverride(@JniType("Profile*") Profile profile);
@@ -1212,6 +1285,139 @@ def patch_media_save(text):
        base::android::device_info::is_desktop()));""")
 
 
+# The renderer owns hit testing and selection. Leave image links and CSS
+# selection restrictions to Blink, including cancellable selectstart events.
+LINK_SELECTION = "third_party/blink/renderer/core/editing/selection_controller.cc"
+HANDLE_MENU = "third_party/blink/renderer/core/page/context_menu_controller.cc"
+SELECTION_HEADER = "content/browser/android/selection/selection_popup_controller.h"
+SELECTION_NATIVE = "content/browser/android/selection/selection_popup_controller.cc"
+SELECTION_API = "content/public/android/java/src/org/chromium/content_public/browser/SelectionPopupController.java"
+SELECTION_IMPL = "content/public/android/java/src/org/chromium/content/browser/selection/SelectionPopupControllerImpl.java"
+EXTENSION_MENU = "chrome/browser/extensions/extension_menu_model_android.cc"
+
+
+def patch_link_selection(text):
+    return once(text, """  if (!RuntimeEnabledFeatures::LongPressLinkSelectTextEnabled() &&
+      hit_test_result.IsLiveLink()) {""", """  if (!RuntimeEnabledFeatures::LongPressLinkSelectTextEnabled() &&
+      hit_test_result.IsLiveLink() &&
+      (!hit_test_result.InnerNode() || !hit_test_result.InnerNode()->IsTextNode())) {""")
+
+
+def patch_handle_menu(text):
+    # The handle's contact point can land on the adjacent link, or in the gap
+    # between two lines. Use the actual selection in this frame, not that point.
+    key = "  if (result.IsSelected(location) ||"
+    return once(text, key, key + """
+      source_type == ui::mojom::blink::MenuSourceType::kTouchHandle ||""")
+
+
+def patch_extension_menu(text):
+    # Keep chrome.contextMenus registration compatible. Neither frame menus
+    # (including the selection dropdown) nor the tab strip consume registrations.
+    start = "void ExtensionMenuModel::PopulateModel() {"
+    end = "bool ExtensionMenuModel::HasVisibleItems() const {"
+    if text.count(start) != 1 or text.count(end) != 1 or text.index(start) >= text.index(end):
+        raise ValueError("Unexpected Android extension menu model")
+    return text[:text.index(start)] + start + """
+  // Rainium owns long-press actions. Preserve items already supplied by the
+  // browser, e.g. by ChromeSelectionDropdownMenuModel, without adding extensions.
+}
+
+""" + text[text.index(end):]
+
+
+def patch_selection_header(text):
+    text = once(text, '#include "base/memory/raw_ptr.h"',
+                '#include "base/functional/callback.h"\n#include "base/memory/raw_ptr.h"')
+    key = "  void SetTextHandlesTemporarilyHidden(JNIEnv* env, bool hidden);"
+    text = once(text, key, key + "\n  bool HandleSelectionLink(JNIEnv* env, bool open);")
+    key = "  std::unique_ptr<ui::MenuModel> extra_items_menu_model_;"
+    return once(text, key, key + "\n  base::OnceClosure selection_link_;")
+
+
+def patch_selection_native(text):
+    key = '#include "content/public/browser/context_menu_params.h"'
+    text = once(text, key, key + '\n#include "base/functional/bind.h"'
+                '\n#include "content/public/browser/weak_document_ptr.h"')
+    key = "  rwhva_ = new_rwhva;"
+    text = once(text, key, "  selection_link_.Reset();\n" + key)
+    key = """    ui::SelectionEventType event,
+    const gfx::RectF& selection_rect) {"""
+    text = once(text, key, key + """
+  if (event == ui::SELECTION_HANDLES_CLEARED ||
+      event == ui::SELECTION_HANDLE_DRAG_STARTED) {
+    selection_link_.Reset();
+  }""")
+    key = "bool SelectionPopupController::ShowSelectionMenu("
+    text = once(text, key, """bool SelectionPopupController::HandleSelectionLink(JNIEnv* env, bool open) {
+  if (!selection_link_) {
+    return false;
+  }
+  if (open) {
+    std::move(selection_link_).Run();
+  }
+  return true;
+}
+
+""" + key)
+    key = "  const bool from_touch ="
+    text = once(text, key, """  selection_link_.Reset();
+  const bool from_touch =
+      params.source_type == ui::mojom::MenuSourceType::kLongTap ||""")
+    key = """  if (!params.is_editable && params.selection_text.empty()) {
+    return false;
+  }"""
+    return once(text, key, """  if (!params.is_editable && params.selection_text.empty()) {
+    // Adjusting a handle must never fall through to a page/link sheet.
+    return params.source_type == ui::mojom::MenuSourceType::kTouchHandle;
+  }
+
+  if (from_touch && params.source_type != ui::mojom::MenuSourceType::kTouchHandle &&
+      !params.is_editable && params.link_url.is_valid() &&
+      params.media_type == blink::mojom::ContextMenuDataMediaType::kNone) {
+    // Reuse Chromium's validated link action path only on an explicit press
+    // of the Link button. Do not retain selection text or repeat a hit test.
+    ContextMenuParams link(params);
+    link.selection_text.clear();
+    selection_link_ = base::BindOnce(
+        [](WeakDocumentPtr document, const ContextMenuParams& target) {
+          auto* frame = document.AsRenderFrameHostIfValid();
+          if (!frame || !frame->IsActive() || !frame->IsRenderFrameLive()) {
+            return;
+          }
+          auto* contents = static_cast<WebContentsImpl*>(
+              WebContents::FromRenderFrameHost(frame));
+          if (contents && !contents->IsBeingDestroyed() &&
+              !contents->IsShowingContextMenu() && contents->GetDelegateView()) {
+            contents->GetDelegateView()->ShowContextMenu(*frame, target);
+          }
+        },
+        render_frame_host->GetWeakDocumentPtr(), std::move(link));
+  }""")
+
+
+def patch_selection_api(text):
+    key = "    default void setUseWindowReadbackView(boolean useWindow) {}"
+    return once(text, key, key + """
+
+    /** Query or consume the link under the initial touch, scoped to this selection. */
+    default boolean handleSelectionLink(boolean open) { return false; }""")
+
+
+def patch_selection_impl(text):
+    key = "    @NativeMethods\n    interface Natives {"
+    return once(text, key, """    @Override
+    public boolean handleSelectionLink(boolean open) {
+        return mNativeSelectionPopupController != 0 && hasSelection()
+                && SelectionPopupControllerImplJni.get()
+                        .handleSelectionLink(mNativeSelectionPopupController, open);
+    }
+
+""" + key + """
+        boolean handleSelectionLink(long nativeSelectionPopupController, boolean open);
+""")
+
+
 def patch_page_actions(text):
     # The independent activity never runs the upstream onboarding screens.
     # Do not set first-run, consent, account, incognito or download preferences.
@@ -1230,11 +1436,12 @@ def patch_context_menu(text):
     private boolean presentActions(WebContents page, ContextMenuParams params, List<ModelList> items,
             Callback<Integer> click, Runnable shown, Runnable closed) {
         if (!(mActivity instanceof org.chromium.chrome.browser.ChromeTabbedActivity activity)
-                || ContextMenuUtils.isMouseOrHighlightPopup(params) || params.isPage()) return false;
+                || ContextMenuUtils.isMouseOrHighlightPopup(params)) return false;
         var host = activity.rainiumHost();
         if (host == null) return false;
         var rows = new ArrayList<silverpoetry.rainium.browser.WebChoice.Row>();
-        List<Integer> ids = new ArrayList<>();
+        List<Runnable> commands = new ArrayList<>();
+        if (params.isPage()) return false;
         for (ModelList group : items) {
             for (ListItem item : group) {
                 if (item.type == org.chromium.ui.listmenu.ListItemType.DIVIDER) continue;
@@ -1246,7 +1453,7 @@ def patch_context_menu(text):
                 if (id == R.id.contextmenu_save_image) label = "保存图片";
                 rows.add(new silverpoetry.rainium.browser.WebChoice.Row(label.toString(), false,
                         item.model.get(org.chromium.ui.listmenu.ListMenuItemProperties.ENABLED), false));
-                ids.add(id);
+                commands.add(click.bind(id));
             }
         }
         if (rows.isEmpty()) return false;
@@ -1257,7 +1464,7 @@ def patch_context_menu(text):
             mDismissActions = null;
             try {
                 if (selected != null && !activity.isFinishing() && !activity.isDestroyed()) {
-                    click.onResult(ids.get(selected));
+                    commands.get(selected).run();
                 }
             } finally {
                 closed.run();
@@ -1331,11 +1538,25 @@ def patch_locale_targets(build, template):
     )
 
 
-def patch_delivery(text, extract=True):
+ENGINE_NATIVE = "base/version_info/version_info.cc"
+ENGINE_JAVA = "base/version_info/android/java/src/org/chromium/base/version_info/VersionInfo.java"
+
+
+def engine_version(text):
+    # Android normally uses the host APK version even for base::Version, UA,
+    # extension compatibility and field trials. Those require the engine milestone.
+    values = dict(line.split("=", 1) for line in text.splitlines() if line)
+    parts = [values[key] for key in ("MAJOR", "MINOR", "BUILD", "PATCH")]
+    if not all(value.isascii() and value.isdigit() for value in parts):
+        raise ValueError("Invalid Chromium version")
+    return ".".join(parts)
+
+
+def patch_delivery(text, extract=True, release=""):
     # GN signs the installable APK. Leave directly accessed resource packs alone.
     start = '  chrome_public_apk_or_module_tmpl("chrome_public_apk") {\n    target_type = "android_apk"'
     packaging = '\n    library_always_compress = [ ".so" ]' if extract else ""
-    return once(text, start, start + packaging + '\n    uncompress_dex = false')
+    return once(text, start, start + release + packaging + '\n    uncompress_dex = false')
 
 
 def patch_embedded_manifest(text, extract=True):
@@ -1505,6 +1726,13 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[HUB_LAYOUT] = "3e64ff2a855a1f9e9664d4918d3cd0e526239b4a7b4454a419d7345f1e5f0d07"
     lab.PINS[MEDIA_SAVE] = "cf91a6df7a5a443641236872f2cd208f082dc21dc104cd768b2bcdc87ed58095"
     lab.PINS[PAGE_ACTIONS] = "89c1a4c08cf5c5c3a2479505acde7c98ce4d2ddb82bd795d488911d8fa7a73d8"
+    lab.PINS[LINK_SELECTION] = "2e0355c55cfa9f5710dd919d83b5fd7fd01b290f24c12bb087b6dcbd86b581c2"
+    lab.PINS[HANDLE_MENU] = "1368871f2054299718075fa42c7f9e9773ad101939c9ac0475ca4cac0871bbe6"
+    lab.PINS[SELECTION_HEADER] = "708e88cdc4b6d4a24d13427fe705ec783ac1c5552793769565c08f7edfc9b88f"
+    lab.PINS[SELECTION_NATIVE] = "9d9d2963febb9b7cb3fd6004353ae741175122008a557e0821ac414f05fe91a6"
+    lab.PINS[SELECTION_API] = "9d4662aeac03f87adf0d5bb6d920b9f0e25808dd580920fe7301966822beee48"
+    lab.PINS[SELECTION_IMPL] = "4a7e2c2fb895783efa3c0f93f5a094a01b6bd299a57c6abe7de4c9ddba1eb4d2"
+    lab.PINS[EXTENSION_MENU] = "da3c3a409793edf15bf3af59b65ade6e86949a3382896ddb44a4aa208114b8f0"
     lab.PINS[CONTEXT_MENU] = "bc6c33c9676d2c521dc7f942144c0f61940f1aa512ee91e0fdae3edfefabab48"
     lab.PINS[STATUS] = "f7c4ecff260af3df9822f56bf9dcf8f1a4fa2c59fc6c417efb22dfda9d874620"
     lab.PINS[NAVIGATION] = "909a0a4fc9716a6e9c7c0761c238dfdc4604e1318491e80e003d766e587ce335"
@@ -1535,6 +1763,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
             "193e6a0d88cd505eb683cba41d4509785e235310560d52b23c8bf394e0430972",
     })
     lab.PINS[EXTENSION_UTIL] = "d9da904d88ff7d780d3e7e0e9826ca4033c389129b61b859ac235c43e77f1d04"
+    lab.PINS[EXTENSION_UPDATER] = "82c7e4aa919b689c8b3963a15a4406942b338d29fd86bf433ec929bc2564e512"
     lab.PINS[EXTENSION_PREFS] = "8d36e7cd00d6ca4770a47b83a8f2300f5d57d9dcc715379910c849d757877a25"
     lab.PINS[EXTENSION_NATIVE] = "eb5b7fdde2fdf4fbbdc1b484fa20d72c4c643a5cd649055d2437751e6141dbe9"
     lab.PINS[NTP_PROMPT] = "2276edadd1e0f7b16235d2a6702954aa688b30441e820253b4f28a9e1a09cbd9"
@@ -1542,6 +1771,9 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[BUNDLE_API] = "c051be4ab8f3859412b83b6fd5ac7af021933cbb5971c51a4d976b6c7c0c063f"
     lab.PINS[BUNDLE_LOCATION] = "f62a09358425989953b7121886dbc5418b99816104ce555a6bcb9dc0f23453d5"
     lab.PINS[BLINK_EDGE_IMPL] = BLINK_EDGE_SHA256
+    lab.PINS[ENGINE_NATIVE] = "bd67a7af2ccfd8a96eea631d143c743fa8ef9fa61e0441617242b03c4749cdf5"
+    lab.PINS[ENGINE_JAVA] = "1e8b1832a06501c2a2cf3e709ca1ab96c0bf3473483663ed2440aa3c55bc167f"
+    lab.PINS["chrome/VERSION"] = "6997f8b8c040ba10376f534d95ce9f7cad47c2abf4da75e7131df9a5d537db18"
     base = {name: lab.upstream(name) for name in lab.PINS}
     expected = {}
     if previous:
@@ -1573,8 +1805,9 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     anchor = '  android_library("chrome_java") {\n    deps = ['
     gn = once(base[BUILD], anchor, changes[folder / "targets.gn"].decode() + "\n" + anchor +
               '\n      ":rainium_java",\n      ":rainium_icons_java",\n      "//third_party/android_deps:kotlin_stdlib_java",')
+    release = changes.pop(folder / "release.gn").decode()
     if embedded:
-        gn = patch_delivery(gn, extract)
+        gn = patch_delivery(gn, extract, release)
     template = base[APK_TEMPLATE]
     if localized:
         gn, template = patch_locale_targets(gn, template)
@@ -1604,6 +1837,13 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
                            else base[MEDIA_SAVE]).encode(),
         Path(PAGE_ACTIONS): (patch_page_actions(base[PAGE_ACTIONS]) if embedded
                              else base[PAGE_ACTIONS]).encode(),
+        Path(LINK_SELECTION): patch_link_selection(base[LINK_SELECTION]).encode(),
+        Path(HANDLE_MENU): patch_handle_menu(base[HANDLE_MENU]).encode(),
+        Path(SELECTION_HEADER): patch_selection_header(base[SELECTION_HEADER]).encode(),
+        Path(SELECTION_NATIVE): patch_selection_native(base[SELECTION_NATIVE]).encode(),
+        Path(SELECTION_API): patch_selection_api(base[SELECTION_API]).encode(),
+        Path(SELECTION_IMPL): patch_selection_impl(base[SELECTION_IMPL]).encode(),
+        Path(EXTENSION_MENU): patch_extension_menu(base[EXTENSION_MENU]).encode(),
         Path(CONTEXT_MENU): patch_context_menu(base[CONTEXT_MENU]).encode(),
         Path(STATUS): patch_status(base[STATUS]).encode(),
         Path(NAVIGATION): patch_navigation(base[NAVIGATION]).encode(),
@@ -1617,6 +1857,8 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(BUNDLE_LOCATION): patch_bundle_location(base[BUNDLE_LOCATION]).encode(),
         Path(EXTENSION_UTIL): patch_extension_util(base[EXTENSION_UTIL]).encode(),
         Path(EXTENSION_PREFS): patch_extension_prefs(base[EXTENSION_PREFS]).encode(),
+        Path(EXTENSION_UPDATER): (patch_auto_updates(base[EXTENSION_UPDATER]) if embedded
+                                  else base[EXTENSION_UPDATER]).encode(),
         Path(EXTENSION_NATIVE): once(
             patch_extension_native(base[EXTENSION_NATIVE]), "DEFINE_JNI(ExtensionUtilBridge)",
             changes.pop(folder / "builtins.inc").decode() + "\nDEFINE_JNI(ExtensionUtilBridge)").encode(),
@@ -1671,6 +1913,13 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
          patch_layer_tree),
     ):
         changes[Path(path)] = (patch(base[path]) if embedded else base[path]).encode()
+    engine = engine_version(base["chrome/VERSION"])
+    native = once(base[ENGINE_NATIVE], "return base::android::apk_info::package_version_name();",
+                  f'return "{engine}";')
+    java = once(base[ENGINE_JAVA], "import org.chromium.base.ApkInfo;\n", "")
+    java = once(java, "return ApkInfo.getPackageVersionName();", f'return "{engine}";')
+    changes[Path(ENGINE_NATIVE)] = (native if embedded else base[ENGINE_NATIVE]).encode()
+    changes[Path(ENGINE_JAVA)] = (java if embedded else base[ENGINE_JAVA]).encode()
     changes[Path(BLINK_EDGE_HEADER)] = BLINK_EDGE_API.encode()
     for path, patch in (
         (BLINK_EDGE_IMPL, patch_blink_edges),

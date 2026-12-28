@@ -5,11 +5,28 @@ import org.junit.Test
 import silverpoetry.rainium.browser.HomeBlock.*
 
 class HomeLayoutTest {
+    @Test fun resetHomeGroupsIndependently() {
+        val layout = HomeLayout(
+            style = HomeStyle(regular = WallpaperStyle(picture = "a".repeat(32)),
+                incognito = WallpaperStyle(artwork = WallpaperSet.MOUNTAINS),
+                face = ClockFace.MONO, clockSize = 83, spacing = 12),
+            hidden = setOf(HomeBlock.SITES),
+        )
+        val defaults = HomeStyle()
+        val clock = layout.resetHomeGroup(ResetGroup.CLOCK)
+        assertEquals(layout.copy(style = layout.style.copy(face = defaults.face, clockSize = defaults.clockSize)), clock)
+        val wallpaper = layout.resetHomeGroup(ResetGroup.WALLPAPER)
+        assertEquals(layout.copy(style = layout.style.copy(regular = defaults.regular, incognito = defaults.incognito)), wallpaper)
+        val widgets = layout.resetHomeGroup(ResetGroup.HOME)
+        assertEquals(HomeLayout(style = layout.style.copy(spacing = defaults.spacing)), widgets)
+        assertEquals(HomeLayout(), clock.resetHomeGroup(ResetGroup.WALLPAPER).resetHomeGroup(ResetGroup.HOME))
+    }
+
     @Test fun wallpaperKeyIsNeverAnArbitraryPath() {
-        assertThrows(IllegalArgumentException::class.java) { HomeStyle(picture = "../history") }
-        assertThrows(IllegalArgumentException::class.java) { HomeStyle(horizontal = 101) }
-        assertThrows(IllegalArgumentException::class.java) { HomeStyle(shade = -1) }
-        val styled = HomeLayout(style = HomeStyle(picture = "f".repeat(32), face = ClockFace.MONO))
+        assertThrows(IllegalArgumentException::class.java) { WallpaperStyle(picture = "../history") }
+        assertThrows(IllegalArgumentException::class.java) { WallpaperStyle(horizontal = 101) }
+        assertThrows(IllegalArgumentException::class.java) { WallpaperStyle(shade = -1) }
+        val styled = HomeLayout(style = HomeStyle(regular = WallpaperStyle(picture = "f".repeat(32)), face = ClockFace.MONO))
         assertEquals(styled.style, styled.moveBlock(0, 1).toggle(SEARCH).style)
     }
 

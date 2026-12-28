@@ -24,7 +24,8 @@ class NoticeTests(unittest.TestCase):
                 (root / name).write_bytes((ui.ROOT / name).read_bytes())
             jar = root / "shell/build/code.jar"
             jar.parent.mkdir(parents=True)
-            names = ("SourceWindow", "RainiumWindowKt", "window/BrowserScreenKt",
+            names = ("SourceWindow", "ProfileLibrary", "LibraryEngine", "LibraryEvents",
+                     "RainiumWindowKt", "window/BrowserScreenKt",
                      "window/LocalHomeKt", "window/BrowserActions", "chromium/SourceViewport",
                      "chromium/ScrollTracking", "chromium/VideoOutput")
             jar.write_bytes(ui.archive({ui.PREFIX + part + ".class": b"" for part in names}))

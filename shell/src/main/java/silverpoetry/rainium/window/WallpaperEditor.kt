@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Brightness6
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,12 +24,14 @@ internal fun WallpaperControls(session: HomeEditSession, height: androidx.compos
     BackHandler { session.finishFraming(false) }
     HomeEditActions(height, true, "完成", { session.finishFraming(false) },
         { session.finishFraming(true) }) { icons ->
-        if (!icons) Text("压暗", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        if (!icons) Icon(Icons.Outlined.Brightness6, null, Modifier.size(19.dp))
         PreferenceSlider(style.shade.toFloat(), { session.framing = style.copy(shade = it.roundToInt()) },
-            modifier = Modifier.weight(1f).semantics { contentDescription = "壁纸压暗程度" },
+            modifier = Modifier.weight(1f).semantics {
+                contentDescription = "壁纸压暗程度"
+                stateDescription = style.shade.toString() + "%"
+            },
             range = 0f..80f)
-        Text("${style.shade}%", style = MaterialTheme.typography.labelMedium, maxLines = 1,
-            modifier = Modifier.padding(end = 8.dp))
+        Text(style.shade.toString() + "%", style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
 }
 

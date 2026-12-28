@@ -11,6 +11,10 @@ import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.snapshotFlow
 import silverpoetry.rainium.window.FirstLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +71,6 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         diagnostics = { source.load("chrome://version/") },
         noticeResource = notices,
         openCredits = { source.load("chrome://credits/") },
-        requestDefault = ::chooseDefault,
         returnToCaller = ::leaveExternal,
         bookmarks = profile.books, preferences = preferences,
         transfer = profile.transfer, appDecisions = LocalAppDecisions(host.applicationContext),
@@ -85,6 +88,33 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
             }
         }
         session.start()
+        host.lifecycleScope.launch {
+            host.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                launch {
+                    snapshotFlow {
+                        commands.storeUpdates.automatic && commands.storeUpdates.catalog != null &&
+                            state.selected?.mode == BrowsingMode.REGULAR
+                    }.collectLatest { enabled ->
+                        if (!enabled) return@collectLatest
+                        delay(18_000)
+                        commands.storeUpdates.restore()
+                        while (true) {
+                            commands.storeUpdates.check(manual = false)
+                            delay(3_600_000)
+                        }
+                    }
+                }
+                snapshotFlow { commands.updates.automatic && state.selected?.mode == BrowsingMode.REGULAR }
+                    .collectLatest { enabled ->
+                        if (!enabled) return@collectLatest
+                        delay(15_000)
+                        while (true) {
+                            commands.updates.check(manual = false)
+                            delay(3_600_000)
+                        }
+                    }
+            }
+        }
     }
 
     companion object {
@@ -95,6 +125,12 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         }
     }
 
+    private var library: ProfileLibrary? = null
+    fun bindLibrary(engine: LibraryEngine) {
+        library?.close()
+        library = ProfileLibrary(engine, profile, commands, host.lifecycleScope)
+    }
+
     fun editSharedText(text: String) = commands.editSharedText(text)
     fun dismissOverlays() = commands.dismiss()
 
@@ -102,20 +138,6 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         if (commands.hasForegroundPanel() || state.fullscreen || state.webChoice != null ||
             state.repost != null || state.extensionPanel != null || state.documentCanGoBack) return false
         return source.leaveExternal()
-    }
-
-    private fun chooseDefault() {
-        val intent = if (Build.VERSION.SDK_INT >= 29) {
-            val roles = host.getSystemService(android.app.role.RoleManager::class.java)
-            val role = android.app.role.RoleManager.ROLE_BROWSER
-            if (roles != null && roles.isRoleAvailable(role) && !roles.isRoleHeld(role))
-                roles.createRequestRoleIntent(role) else null
-        } else null
-        try {
-            host.startActivity(intent ?: android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
-        } catch (_: android.content.ActivityNotFoundException) {
-            android.widget.Toast.makeText(host, "请在系统设置中选择默认浏览器", android.widget.Toast.LENGTH_SHORT).show()
-        }
     }
 
     private fun present(next: WindowState) {
@@ -150,6 +172,8 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     fun stopped() = session.stopped()
 
     override fun close() {
+        library?.close()
+        library = null
         session.close()
         session.historyStore?.close()
         profile.books.close()

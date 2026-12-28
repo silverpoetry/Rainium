@@ -224,10 +224,8 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
         }
     }
     BackHandler { back() }
-    if (!ready) {
-        Box(Modifier.fillMaxSize().blockMovingTouches(true))
-        return
-    }
+    // Measure the still-invisible grid while PixelCopy is in flight. Its first
+    // placement and the capture must both finish before the shared transition.
     val term = query.trim()
     val entries = remember(state.tabs, mode, term, state.titles, state.origins) {
         state.tabs.filter { tab -> tab.mode == mode && (term.isEmpty() ||
@@ -252,7 +250,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
             confirmClose(ids)
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().then(if (ready) Modifier else Modifier.clearAndSetSemantics {})) {
         val bitmap = if (zoom && mode == BrowsingMode.REGULAR) active?.let { previews[it] } else null
         // A web surface needs a mask during the handoff. The local home already
         // fills the window. A second paper layer would flash through its fading card.
@@ -358,36 +356,54 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                             if (entries.isEmpty()) Text(if (query.isBlank()) "暂无标签页" else "没有匹配的标签页",
                                 Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
                             key(mode, list, cols, query) {
-                                val index = entries.indexOf(state.selected).coerceAtLeast(0)
-                                val grid = rememberLazyGridState(index / cols * cols)
-                                LazyVerticalGrid(GridCells.Fixed(cols), state = grid,
-                                    modifier = Modifier.fillMaxSize().scrollSemantics(grid)
-                                        .onGloballyPositioned { gridBounds = it.boundsInRoot() },
-                                    contentPadding = PaddingValues(start = TabGridSize.edge.dp, end = TabGridSize.edge.dp,
-                                        top = topSpace, bottom = bottomSpace),
-                                    horizontalArrangement = Arrangement.spacedBy(TabGridSize.spacing.dp),
-                                    verticalArrangement = Arrangement.spacedBy(if (list) 4.dp else TabGridSize.edge.dp)) {
-                                    items(entries, key = { it.id.value }, contentType = { list }) { tab ->
-                                        val name = state.titles[tab.id].orEmpty().ifBlank { "新标签页" }
-                                        val current = if (selecting) tab.id in chosen else tab == state.selected || tab.id in state.highlighted
-                                        val frame = previews[tab.id].takeIf { mode == BrowsingMode.REGULAR }
-                                        val geometry = remember(tab.id, list) { TabCardGeometry() }
-                                        DisposableEffect(tab.id, geometry) {
-                                            targets[tab.id] = geometry
-                                            onDispose { targets.remove(tab.id, geometry) }
+                                val cell: @Composable (TabInfo, Modifier) -> Unit = { tab, item ->
+                                    val name = state.titles[tab.id].orEmpty().ifBlank { "新标签页" }
+                                    val current = if (selecting) tab.id in chosen else tab == state.selected || tab.id in state.highlighted
+                                    val frame = previews[tab.id].takeIf { mode == BrowsingMode.REGULAR }
+                                    val geometry = remember(tab.id, list) { TabCardGeometry() }
+                                    DisposableEffect(tab.id, geometry) {
+                                        targets[tab.id] = geometry
+                                        onDispose { targets.remove(tab.id, geometry) }
+                                    }
+                                    val covered = zoom && tab.id == active
+                                    SwipeTab(
+                                        modifier = item
+                                            .graphicsLayer { alpha = if (covered) 0f else 1f },
+                                        enabled = !busy && !selecting && closing == null && tab.id !in state.pinned,
+                                        close = { actions.dismissBySwipe(tab) }
+                                    ) {
+                                        OverviewCard(state, tab, name, current, mode, list, busy, frame, sizing.previewRatio,
+                                            selecting = selecting, toggle = { toggle(tab.id) },
+                                            close = { actions.closeTabs(setOf(tab.id)) }, moving = covered,
+                                            geometry = geometry,
+                                            leave = { if (selecting) toggle(tab.id) else leave(tab) })
+                                    }
+                                }
+                                val field = Modifier.fillMaxSize().onGloballyPositioned { gridBounds = it.boundsInRoot() }
+                                val padding = PaddingValues(start = TabGridSize.edge.dp, end = TabGridSize.edge.dp,
+                                    top = topSpace, bottom = bottomSpace)
+                                // The first window normally has just one card. Avoid bootstrapping
+                                // lazy layout and its prefetch/scroll machinery for a single fixed row.
+                                // Keep the full grid when a gesture removes a card from a larger group.
+                                val singleCard = remember { entries.size == 1 }
+                                if (singleCard && !list && entries.size == 1 &&
+                                    maxHeight >= topSpace + bottomSpace + 308.dp && scale <= 1.25f) {
+                                    Row(field.padding(padding), horizontalArrangement = Arrangement.spacedBy(TabGridSize.spacing.dp)) {
+                                        repeat(cols) { i ->
+                                            val tab = entries.getOrNull(i)
+                                            if (tab == null) Spacer(Modifier.weight(1f))
+                                            else key(tab.id) { cell(tab, Modifier.weight(1f)) }
                                         }
-                                        val covered = zoom && tab.id == active
-                                        SwipeTab(
-                                            modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
-                                                .graphicsLayer { alpha = if (covered) 0f else 1f },
-                                            enabled = !busy && !selecting && closing == null && tab.id !in state.pinned,
-                                            close = { actions.dismissBySwipe(tab) }
-                                        ) {
-                                            OverviewCard(state, tab, name, current, mode, list, busy, frame, sizing.previewRatio,
-                                                selecting = selecting, toggle = { toggle(tab.id) },
-                                                close = { actions.closeTabs(setOf(tab.id)) }, moving = covered,
-                                                geometry = geometry,
-                                                leave = { if (selecting) toggle(tab.id) else leave(tab) })
+                                    }
+                                } else {
+                                    val index = entries.indexOf(state.selected).coerceAtLeast(0)
+                                    val grid = rememberLazyGridState(index / cols * cols)
+                                    LazyVerticalGrid(GridCells.Fixed(cols), state = grid,
+                                        modifier = field.scrollSemantics(grid), contentPadding = padding,
+                                        horizontalArrangement = Arrangement.spacedBy(TabGridSize.spacing.dp),
+                                        verticalArrangement = Arrangement.spacedBy(if (list) 4.dp else TabGridSize.edge.dp)) {
+                                        items(entries, key = { it.id.value }, contentType = { list }) { tab ->
+                                            cell(tab, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null))
                                         }
                                     }
                                 }

@@ -95,10 +95,11 @@ def collect(log, index):
         raise ValueError(modules ^ MODULES)
     app = ROOT / "app/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes"
     for p in (app / PREFIX).glob("*.class"):
-        if (p.stem.split("$")[0] in {"BrowserProfile", "SourceWindow", "SourceLaunch", "RainiumWindowKt"} or
+        if (p.stem.split("$")[0] in {"BrowserProfile", "SourceWindow", "SourceLaunch", "RainiumWindowKt",
+                                     "ProfileLibrary", "LibraryEvents", "LibraryEngine"} or
                 p.stem in {"ComposableSingletons$SourceWindowKt", "ComposableSingletons$RainiumWindowKt"}):
             classes[p.relative_to(app).as_posix()] = p.read_bytes()
-    for part in ["SourceWindow", "RainiumWindowKt", "window/BrowserScreenKt",
+    for part in ["SourceWindow", "ProfileLibrary", "LibraryEngine", "LibraryEvents", "RainiumWindowKt", "window/BrowserScreenKt",
                  "window/LocalHomeKt", "window/BrowserActions", "chromium/SourceViewport", "chromium/VideoOutput", "chromium/ScrollTracking"]:
         if PREFIX + part + ".class" not in classes:
             raise ValueError("Missing UI input " + part)
@@ -225,7 +226,10 @@ def release_notices(dependencies):
 # Only these reviewed MV3 sources may be provisioned by the browser. The key
 # is public, used to fix the extension id, never a signing credential.
 BUILTINS = {
-    "paper": ("cobhmbjknmmgmoeifjbjpcgenbgmcgle", ("manifest.json", "paper.png", "reading.js", "worker.js")),
+    "paper": ("cobhmbjknmmgmoeifjbjpcgenbgmcgle", (
+        "manifest.json", "paper.png", "worker.js", "article.js", "reading.js",
+        "readability.js", "readability_license.txt",
+    )),
 }
 
 
@@ -247,7 +251,7 @@ def bundled_actions():
         table = "kFiles" + str(len(rows))
         files.append(f"constexpr BundledFile {table}[] = {{")
         for entry in entries:
-            if not re.fullmatch(r"[a-z0-9_]+[.](?:js|json|png|css|html)", entry):
+            if entry != "readability_license.txt" and not re.fullmatch(r"[a-z0-9_]+[.](?:js|json|png|css|html)", entry):
                 raise ValueError(entry)
             data = base64.b64encode((folder / entry).read_bytes()).decode()
             files.append(f'  {{"{entry}", "{data}"}},')
@@ -268,12 +272,29 @@ def bundled_identities():
     return (" ||\n         ".join(rows) or "false").encode()
 
 
+def release_version():
+    release = (ROOT / "core/browser/src/main/java" / PREFIX / "browser/RainiumRelease.kt").read_text("utf-8")
+    tag = re.search(r'const val BASE = "v(\d+\.\d+\.\d+(?:-preview\.\d+)?)"', release)
+    suffix = re.search(r'const val SUFFIX = "((?:\+\d+)?)"', release)
+    code = re.search(r'const val ANDROID_CODE = (\d+)\b', release)
+    if not tag or not suffix or not code or not 815411274 < int(code[1]) <= 2100000000:
+        raise ValueError("Invalid Rainium Android release")
+    return tag[1] + suffix[1], code[1]
+
+
+def android_release():
+    name, code = release_version()
+    return (f'\n    version_name = "{name}"'
+            f'\n    version_code = "{code}"').encode()
+
+
 def main(log, index, out):
     payload = collect(log, index)
-    payload["builtins.inc"] = bundled_actions()
+    payload["builtins.inc"] = bundled_actions() + b"\n" + (SOURCE / "library.cc.in").read_bytes()
     payload["builtin_identity.inc"] = bundled_identities()
     aliases = resources(payload)
     payload["targets.gn"] = gn_targets(payload, aliases)
+    payload["release.gn"] = android_release()
     for java in sorted(SOURCE.glob("*.java")):
         payload[java.name] = java.read_bytes()
     out.mkdir(exist_ok=True, parents=True)

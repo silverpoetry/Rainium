@@ -5,7 +5,7 @@ import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.MiuixPreferenceGroup
 import silverpoetry.rainium.design.BrowserSearchField
 import silverpoetry.rainium.design.BrowserDialog
-import android.app.role.RoleManager
+import kotlinx.coroutines.launch
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -58,6 +58,12 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
     edit: (Toolbar, ToolbarSection) -> Unit, close: () -> Unit,
     active: Boolean = true) {
     var selected by rememberSaveable { mutableStateOf<SettingPage?>(null) }
+    LaunchedEffect(actions.showUpdates) {
+        if (actions.showUpdates) {
+            selected = SettingPage.UPDATES
+            actions.showUpdates = false
+        }
+    }
     var query by rememberSaveable { mutableStateOf("") }
     var dataPage by rememberSaveable { mutableStateOf<DataPage?>(null) }
     val focus = LocalFocusManager.current
@@ -107,6 +113,59 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
     val detail: @Composable (SettingPage) -> Unit = { page ->
         if (page == SettingPage.LICENSES) {
             LicensePage(actions, if (split) null else ::back, close)
+        } else if (page == SettingPage.UPDATES) {
+            val updates = actions.updates
+            val scope = rememberCoroutineScope()
+            SettingsPageFrame(page.title, "返回设置", if (split) null else ::back,
+                scrollState = rememberScrollState(), glassEnabled = actions.options[Option.DOCK_BLUR]) {
+                Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = preferenceGutter)
+                    .padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    SettingsGroup("Rainium · " + silverpoetry.rainium.browser.RainiumRelease.DISPLAY) {
+                        SettingsToggle("自动检查更新", "普通浏览时每天向 GitHub 查询版本，安装前由你确认",
+                            updates.automatic, change = updates::enable)
+                        SettingLink("立即检查", updates.status, R.drawable.ic_refresh) {
+                            scope.launch { updates.check(manual = true) }
+                        }
+                        val tag = updates.upgrade
+                        SettingLink(if (tag == null) "查看发布记录" else "查看新版本",
+                            tag ?: "GitHub Releases", R.drawable.ic_page) {
+                            if (actions.releasePage(tag)) close()
+                        }
+                    }
+                    val store = actions.storeUpdates
+                    val regular = actions.regularPage
+                    SettingsGroup("已安装扩展") {
+                        SettingsToggle("自动检查扩展更新", "每天向对应商店查询扩展 ID 和版本，不会自动安装",
+                            store.automatic, change = store::enable)
+                        SettingLink("检查扩展更新", if (regular) store.status else "请切换到普通标签",
+                            R.drawable.ic_extensions) {
+                            if (regular) scope.launch { store.check(manual = true) }
+                        }
+                    }
+                    if (regular && store.available.isNotEmpty()) {
+                        var confirm by remember { mutableStateOf<silverpoetry.rainium.browser.StoreVersion?>(null) }
+                        SettingsGroup("可用更新") {
+                            store.available.forEach { (item, next) ->
+                                SettingLink(item.name, "${item.version} → $next", R.drawable.ic_extensions) {
+                                    if (!store.checking && store.installing == null) confirm = item
+                                }
+                            }
+                        }
+                        confirm?.let { item ->
+                            val source = if (item.store == "edge") "Edge 加载项" else "Chrome 应用商店"
+                            BrowserDialog(onDismissRequest = { confirm = null }, title = { Text("更新扩展？") },
+                                text = { Text("${item.name}\n$source · ${item.version} → ${store.available[item]}\n${item.id}") },
+                                dismissButton = { TextButton({ confirm = null }) { Text("取消") } },
+                                confirmButton = { TextButton({
+                                    confirm = null
+                                    scope.launch { store.install(item) }
+                                }) { Text("更新") } })
+                        }
+                    }
+                    Text("纸间随 Rainium 一起更新。本地加载且没有商店更新地址的扩展需要手动更新。",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         } else SettingsCategory(page, dataPage, { dataPage = it }, if (split) null else ::back,
             actions, catalog, window, bars[window.kind], writing, error, save, edit)
     }
@@ -194,10 +253,14 @@ private fun SettingsIndex(
                 }
             }
             if (screens.isEmpty() && !matchingInfo) Text("没有匹配的设置", Modifier.padding(16.dp), color = colors.onSurfaceVariant)
-            val (browser, playback) = screens.partition {
-                it == SettingPage.WEB || it == SettingPage.BARS || it == SettingPage.DATA || it == SettingPage.LICENSES
+            val sections = remember(screens) {
+                val (browser, playback) = screens.partition {
+                    it == SettingPage.WEB || it == SettingPage.BARS || it == SettingPage.DATA ||
+                        it == SettingPage.UPDATES || it == SettingPage.LICENSES
+                }
+                listOf("浏览器" to browser, "播放" to playback)
             }
-            for ((name, pages) in listOf("浏览器" to browser, "播放" to playback)) {
+            for ((name, pages) in sections) {
                 if (pages.isNotEmpty()) SettingsGroup(name) {
                     pages.forEach { page ->
                         val summary = if (page == SettingPage.BARS && query.isBlank()) {
@@ -250,9 +313,7 @@ private fun SettingsCategory(
                         SettingLink("搜索引擎", engine?.let { "默认使用$it" } ?: "搜索引擎和搜索联想",
                             Icons.drawable.ic_search) { actions.run(BrowserCommand.SEARCH_SETTINGS) }
                         PasswordSettings(actions)
-                        actions.requestDefault?.let { request ->
-                            SettingLink("默认浏览器", defaultStatus(), R.drawable.ic_page, action = request)
-                        }
+                        DefaultBrowserPreference()
                     }
                 }
                 if (current == SettingPage.VIDEO) {
@@ -276,28 +337,6 @@ private fun SettingsCategory(
             }
         }
     }
-}
-
-@Composable
-private fun defaultStatus(): String {
-    if (Build.VERSION.SDK_INT < 29) return "前往系统设置"
-    val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    fun browserRoleHeld() = context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_BROWSER) == true
-    var held by remember { mutableStateOf(false) }
-    var resumed by remember { mutableStateOf(false) }
-    DisposableEffect(lifecycle, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) resumed = true
-            if (event == Lifecycle.Event.ON_PAUSE) resumed = false
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
-    LaunchedEffect(resumed, context) {
-        if (resumed) held = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { browserRoleHeld() }
-    }
-    return if (held) "已设为默认浏览器" else "在系统中设置"
 }
 
 @Composable

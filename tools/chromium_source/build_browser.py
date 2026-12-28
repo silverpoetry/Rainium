@@ -130,6 +130,10 @@ def build(variant, jobs):
     badging = subprocess.check_output([sdk / "aapt2", "dump", "badging", APK], cwd=SRC, text=True)
     if f"name='{PACKAGES[variant]}'" not in badging.splitlines()[0]:
         raise SystemExit("Unexpected manifest package")
+    from package_ui import release_version
+    name, code = release_version()
+    if any(field not in badging.splitlines()[0] for field in (f"versionCode='{code}'", f"versionName='{name}'")):
+        raise SystemExit("Unexpected Rainium version")
     print(badging.splitlines()[0])
     print("Local build only. Sign separately before distribution.")
     print(digest(SRC / APK), SRC / APK)

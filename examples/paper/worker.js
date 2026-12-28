@@ -2,7 +2,7 @@
 chrome.action.onClicked.addListener(async tab => {
   if (!tab.id || tab.incognito) return
   try {
-    await chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['reading.js']})
+    await chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['readability.js', 'article.js', 'reading.js']})
   } catch {
     // A restricted browser surface or a navigation can revoke the grant.
     // Never retry on a different document.

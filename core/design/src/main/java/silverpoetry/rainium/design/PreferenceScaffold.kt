@@ -5,8 +5,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import androidx.compose.material3.MaterialTheme
@@ -50,9 +54,22 @@ fun PreferenceScaffold(
         val frame = Modifier.fillMaxSize().then(if (behavior == null) Modifier else
             Modifier.nestedScroll(behavior.nestedScrollConnection))
         if (scrollState != null && glassEnabled && supportsGlass()) {
-            val source = rememberGlassSource()
-            // The bar measures its own height. Keep the top inset inside the
-            // scrollable content so only this pane moves under the blur band.
+            // The settings canvas is surfaceContainerLow. Fade rows into that same
+            // color, including in dark mode. Only glass buttons sample the list.
+            val paper = MaterialTheme.colorScheme.surfaceContainerLow
+            val buttons = if (navigation != null || actions != null) {
+                rememberLayerBackdrop(backgroundColor = paper)
+            } else null
+            val fade = remember(paper) {
+                Brush.verticalGradient(
+                    0f to paper,
+                    .45f to paper.copy(alpha = .96f),
+                    .60f to paper.copy(alpha = .92f),
+                    .70f to paper.copy(alpha = .84f),
+                    .80f to paper.copy(alpha = .64f),
+                    1f to paper.copy(alpha = 0f),
+                )
+            }
             Scaffold(modifier = frame, containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 contentWindowInsets = WindowInsets(0),
@@ -61,14 +78,18 @@ fun PreferenceScaffold(
                         GlassTopAppBar(
                             title = title, expandable = large, scrollBehavior = behavior,
                             defaultWindowInsetsPadding = false,
-                            backdrop = source.layer, progressiveBlur = true,
+                            // Progressive blur bypasses the band's brush and smears
+                            // the departing section label across the header.
+                            backdrop = buttons, progressiveBlur = false,
+                            bandBrush = fade, bandOverhang = 22.dp,
                             isContentScrolled = scrollState.canScrollBackward,
                             navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
                         )
                     }
                 }
             ) { inset ->
-                Column(Modifier.fillMaxSize().glassSource(source).browserVerticalScroll(scrollState).padding(inset),
+                val capture = if (buttons == null) Modifier else Modifier.layerBackdrop(buttons)
+                Column(Modifier.fillMaxSize().then(capture).browserVerticalScroll(scrollState).padding(inset),
                     horizontalAlignment = Alignment.CenterHorizontally, content = content)
             }
             return@BoxWithConstraints
