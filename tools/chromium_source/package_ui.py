@@ -95,11 +95,11 @@ def collect(log, index):
         raise ValueError(modules ^ MODULES)
     app = ROOT / "app/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes"
     for p in (app / PREFIX).glob("*.class"):
-        if (p.stem.split("$")[0] in {"BrowserProfile", "SourceWindow", "SourceLaunch", "RainiumWindowKt",
+        if (p.stem.split("$")[0] in {"BrowserProfile", "AppLinkRouter", "SourceWindow", "SourceLaunch", "RainiumWindowKt",
                                      "ProfileLibrary", "LibraryEvents", "LibraryEngine"} or
                 p.stem in {"ComposableSingletons$SourceWindowKt", "ComposableSingletons$RainiumWindowKt"}):
             classes[p.relative_to(app).as_posix()] = p.read_bytes()
-    for part in ["SourceWindow", "ProfileLibrary", "LibraryEngine", "LibraryEvents", "RainiumWindowKt", "window/BrowserScreenKt",
+    for part in ["AppLinkRouter", "SourceWindow", "ProfileLibrary", "LibraryEngine", "LibraryEvents", "RainiumWindowKt", "window/BrowserScreenKt",
                  "window/LocalHomeKt", "window/BrowserActions", "chromium/SourceViewport", "chromium/VideoOutput", "chromium/ScrollTracking"]:
         if PREFIX + part + ".class" not in classes:
             raise ValueError("Missing UI input " + part)

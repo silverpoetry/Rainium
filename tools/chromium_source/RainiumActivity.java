@@ -71,7 +71,7 @@ import org.chromium.url.GURL;
 /** Rainium owns the window. Chromium supplies the profile, tabs and a content-only compositor. */
 public final class RainiumActivity extends ComponentActivity implements WindowPort,
         JavascriptModalDialog.Presenter, ActivityLifecycleDispatcherProvider, ModalDialogManagerHolder,
-        PlayerTransitionHost {
+        PlayerTransitionHost, org.chromium.ui.base.WindowAndroid.PageInputs {
     private final WindowPicture mPicture = new WindowPicture(this);
     @Override public WindowPicture getWindowPicture() { return mPicture; }
 
@@ -374,6 +374,25 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
 
     @Override public void presentFrame(WebContents page) {
         if (page == mAttached && mPane.isShown()) mWindow.onVisibilityChanged(true);
+    }
+
+    @Override public @Nullable Runnable chooseOptions(Object document, String[] labels, boolean[] headings,
+            boolean[] enabled, boolean multiple, int[] selected, java.util.function.Consumer<int @Nullable []> reply) {
+        var dialogs = mHost == null ? null : mHost.pageDialogs();
+        return dialogs == null || document != mAttached ? null
+                : dialogs.options(labels, headings, enabled, multiple, selected, reply);
+    }
+
+    @Override public @Nullable Runnable chooseTime(String kind, double value, double min, double max,
+            double step, double[] values, String[] labels, java.util.function.Consumer<@Nullable Double> reply) {
+        var dialogs = mHost == null ? null : mHost.pageDialogs();
+        return dialogs == null ? null : dialogs.time(kind, value, min, max, step, values, labels, reply);
+    }
+
+    @Override public @Nullable Runnable chooseColor(int initial, int[] colors, String[] labels,
+            java.util.function.IntConsumer reply) {
+        var dialogs = mHost == null ? null : mHost.pageDialogs();
+        return dialogs == null ? null : dialogs.color(initial, colors, labels, reply);
     }
 
     @Override public JavascriptModalDialog.@Nullable Presentation presentScriptDialog(

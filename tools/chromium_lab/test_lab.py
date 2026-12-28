@@ -65,6 +65,32 @@ class LabTests(unittest.TestCase):
             finally:
                 conn.close()
 
+    def test_web_app_and_control_fixtures(self):
+        with serve(18765) as (_, port):
+            conn = HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                for route, expected in {
+                    "apps": (f"http://localhost:{port}/lab/only", "rainiumcheck://", "intent://",
+                             "browser_fallback_url", 'target="_blank"', "setTimeout"),
+                    "only": ("Stayed on the web",),
+                    "inputs": ("<optgroup", "disabled", "multiple", "type=date", "type=time",
+                               "type=color", "method=post", "requestDevice", "prompt("),
+                }.items():
+                    conn.request("GET", "/lab/" + route)
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 200)
+                    body = response.read().decode()
+                    for value in expected:
+                        self.assertIn(value, body)
+                    self.assertNotIn(":PORT", body)
+                conn.request("GET", "/lab/login")
+                response = conn.getresponse()
+                self.assertEqual(response.status, 401)
+                self.assertEqual(response.getheader("WWW-Authenticate"), 'Basic realm="Rainium lab"')
+                response.read()
+            finally:
+                conn.close()
+
     def test_file_review_uses_inert_payload_and_distinct_dispositions(self):
         with serve(18765) as (site, port):
             conn = HTTPConnection("127.0.0.1", port, timeout=3)

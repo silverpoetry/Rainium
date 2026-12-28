@@ -66,6 +66,8 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         viewModelFactory { initializer { SearchModel(FileCatalog(root, silverpoetry.rainium.search.SearchCatalog(global = "bing")), FileEngineIcons(root)) } }
     }.value
     private val preferences = host.browserOptions
+    private val appDecisions = LocalAppDecisions(host.applicationContext)
+    val appLinks = AppLinkRouter(host, session, appDecisions)
     private val commands = BrowserActions(
         session, { state }, settings = null,
         diagnostics = { source.load("chrome://version/") },
@@ -73,7 +75,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         openCredits = { source.load("chrome://credits/") },
         returnToCaller = ::leaveExternal,
         bookmarks = profile.books, preferences = preferences,
-        transfer = profile.transfer, appDecisions = LocalAppDecisions(host.applicationContext),
+        transfer = profile.transfer, appDecisions = appDecisions,
     )
 
     init {
@@ -168,13 +170,17 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         frame.requestApplyInsets()
     }
 
-    fun setVisible(visible: Boolean) = session.setVisible(visible)
+    fun setVisible(visible: Boolean) {
+        if (!visible) appLinks.cancel()
+        session.setVisible(visible)
+    }
 
     fun stopped() = session.stopped()
 
     override fun close() {
         library?.close()
         library = null
+        appLinks.cancel()
         session.close()
         session.historyStore?.close()
         profile.books.close()

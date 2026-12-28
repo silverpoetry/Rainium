@@ -147,7 +147,7 @@ internal fun WebsiteChoices(page: DataPage, profile: BrowsingData, actions: Brow
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text(if (apps) "只有你主动点链接时才会打开应用。移除记录后，下次会重新询问。"
+                Text(if (apps) "网页链接默认在浏览器中打开。主动点击打开应用时才会询问，移除记录后恢复询问。无痕模式不使用这些记录。"
                     else "可重置单项或整个网站。浏览记录、登录状态和 Android 系统权限会保留。",
                     Modifier.padding(horizontal = 8.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }

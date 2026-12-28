@@ -45,6 +45,10 @@ flowchart TD
 
 网页的布局边界停在悬浮底栏上方。普通页面允许滚动内容绘制到工具栏背后。打开全屏对话框时，标签页的 CloseWatcher 通知触发边缘更新，Blink 在布局就绪后识别顶层对话框的边界和底色。命中覆盖全屏的普通固定层时，也会检查它自己的背景。浏览器把底色延伸到工具栏下方，展开或收起工具栏时保持同一视口高度。这个判断不依赖站点或扩展 ID。
 
+### 网页请求和对话框
+
+普通网页导航留在标签内。应用链接由 [PageNavigation](../tools/chromium_source/PageNavigation.java) 核对用户操作和来源，再交给 [AppLinkRouter](../app/src/main/java/silverpoetry/rainium/AppLinkRouter.kt) 选择应用。网页表单和设备选择共用当前标签的对话框。各类入口及测试方法见[网页交互检查表](native-ui.md)。
+
 ## 内置扩展
 
 [打包脚本](../tools/chromium_source/package_ui.py)中的 `BUILTINS` 列出每个已审查的目录、固定 ID 和文件清单。添加扩展时提供独立的 MV3 清单、公钥和操作入口。版本更新要提高 `version` 并保持原公钥。构建检查 ID、权限与文件清单，生成内置文件和来源标识。公钥只用于稳定 ID，文件随 Rainium 安装包一同签名。

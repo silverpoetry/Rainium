@@ -296,6 +296,57 @@ bool SelectionPopupController::ShowSelectionMenu(
         with self.assertRaises(ValueError):
             apply_source.patch_embedded_manifest(result)
 
+    def test_app_links_are_routed_after_navigation_checks(self):
+        before = """public class ExternalNavigationHandler implements ExternalNavigationHelper {
+        if (browserFallbackUrl.isEmpty()) {
+        if (resolvingInfos.get().isEmpty()) {
+            return handleUnresolvableIntent(
+        if (resolvesToNonExportedActivity(resolvingInfos.get())) return;
+        boolean intentHasExtras =
+                targetIntent.getExtras() != null && !targetIntent.getExtras().isEmpty();"""
+        patched = apply_source.patch_app_navigation(before)
+        self.assertIn("this instanceof AppLinkHandler || browserFallbackUrl.isEmpty()", patched)
+        self.assertLess(patched.index("navigationChainResult != NavigationChainResult.ALLOWED"),
+                        patched.index("return handleUnresolvableIntent("))
+        self.assertLess(patched.index("resolvesToNonExportedActivity"), patched.index("return handler.offerAppLink"))
+        self.assertIn("!isDigitalCredentialsIntent(", patched)
+        with self.assertRaises(ValueError):
+            apply_source.patch_app_navigation(before.replace("handleUnresolvableIntent", "changedUpstream"))
+        java = Path(__file__).with_name("PageNavigation.java").read_text(encoding="utf-8")
+        for gate in ('"https".equals(scheme)', '"http".equals(scheme)', '!params.hasUserGesture()',
+                     '!params.isMainFrame()', 'host.ownsAppLink(', 'initiator.equals(',
+                     'setShouldNotOverrideUrlLoadingOnCurrentRedirectChain()', 'mOwner.closePage(mTab)'):
+            self.assertIn(gate, java)
+        self.assertIn("new PageNavigation(", Path(__file__).with_name("PageDelegates.java").read_text(encoding="utf-8"))
+
+    def test_browser_windows_have_no_unreviewed_system_chooser(self):
+        # Explicit share/open-file actions use Android. Web navigation must not present
+        # an independent framework dialog or send a user to the activity picker.
+        from package_ui import ROOT
+        allowed = {"DownloadDetails.kt", "DownloadOpen.kt", "DownloadsPage.kt", "ShareLink.kt"}
+        paths = list(Path(__file__).parent.glob("*.java"))
+        for base in ("app", "shell", "feature", "core", "engine"):
+            for source in (ROOT / base).glob("**/src/main/java"):
+                if "build" not in source.relative_to(ROOT).parts:
+                    paths.extend(p for p in source.rglob("*") if p.suffix in (".kt", ".java"))
+        for path in paths:
+            src = path.read_text(encoding="utf-8")
+            self.assertNotRegex(src, r"ACTION_PICK_ACTIVITY|android\.intent\.action\.PICK_ACTIVITY|AlertDialog\.Builder\b", path)
+            if path.name not in allowed:
+                self.assertNotRegex(src, r"Intent\.createChooser\b|ACTION_CHOOSER\b", path)
+
+    def test_web_controls_use_the_window_callback(self):
+        patched = apply_source.patch_select_input("""        if (DeviceFormFactor.isNonMultiDisplayContextOnTablet(context)
+        mNativeSelectPopup = 0;""")
+        self.assertIn("host.chooseOptions(mWebContents", patched)
+        self.assertIn("mPopupView == this", patched)
+        self.assertIn("!headings[i] && popupItems.get(i).isEnabled()", patched)
+        self.assertIn("hideWithoutCancel()", patched)
+        dialogs = Path(__file__).with_name("PageDialogs.java").read_text(encoding="utf-8")
+        for method in ("BrowserPrompt.authenticate", "BrowserPrompt.repost", "BrowserPrompt.usb",
+                       "BrowserPrompt.picker", "continuePendingReload()", "cancelPendingReload()"):
+            self.assertIn(method, dialogs)
+
     def test_tabbed_new_tab_is_only_a_native_history_entry(self):
         source = "protected NativePage buildNewTabPage(Tab tab, String url) { return original(); }"
         result = apply_source.patch_native_page(source)

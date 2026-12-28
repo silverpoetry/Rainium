@@ -7,7 +7,7 @@ import silverpoetry.rainium.address.WebAddress
 data class AppLink(val origin: String, val scheme: String, val recipient: String) {
     init {
         require(WebAddress.parse(origin)?.origin == origin && origin.length <= 384)
-        require(protocol.matches(scheme) && (recipient.isEmpty() || recipient.length <= 255 && packageId.matches(recipient)))
+        require(validScheme(scheme) && (recipient.isEmpty() || validPackage(recipient)))
     }
     val storageKey get() = "$origin|$scheme|$recipient"
     override fun toString() = "AppLink"
@@ -23,6 +23,9 @@ data class AppLink(val origin: String, val scheme: String, val recipient: String
             if (source.origin == destination.origin) return destination
             return destination.takeIf { it.secure && !it.localNetwork && !it.loopback }
         }
+
+        fun validScheme(value: String) = protocol.matches(value)
+        fun validPackage(value: String) = value.length <= 255 && packageId.matches(value)
 
         private val protocol = Regex("[a-z][a-z0-9+.-]{0,63}")
         private val packageId = Regex("[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z][a-zA-Z0-9_]*)*")

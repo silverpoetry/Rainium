@@ -16,7 +16,6 @@ import org.chromium.components.embedder_support.contextmenu.ContextMenuParams;
 import org.chromium.components.embedder_support.contextmenu.ContextMenuPopulator;
 import org.chromium.ui.listmenu.ListMenuItemProperties;
 import org.chromium.ui.modelutil.MVCListAdapter.ModelList;
-import org.chromium.chrome.browser.externalnav.ExternalNavigationDelegateImpl;
 import org.chromium.chrome.browser.tab.TabStateBrowserControlsVisibilityDelegate;
 
 import org.chromium.build.annotations.Nullable;
@@ -71,6 +70,15 @@ final class PageDelegates implements TabDelegateFactory {
                 return mOwner.creator(tab.isOffTheRecord()).createTabWithWebContents(
                         tab, false, page, launch, CompletableFuture.completedFuture(true)) != null;
             }
+            @Override public void showRepostFormWarningDialog() {
+                WebContents page = tab.getWebContents();
+                if (page == null || page.isDestroyed()) return;
+                var host = mOwner.rainiumHost();
+                var dialogs = host == null ? null : host.pageDialogs();
+                if (dialogs == null || !dialogs.repost(tab)) {
+                    page.getNavigationController().cancelPendingReload();
+                }
+            }
             @Override public void closeContents() { mOwner.closePage(tab); }
             @Override public boolean canEnterFullscreenModeForTab(RenderFrameHost frame) {
                 return tab == mOwner.tabs().getCurrentTab();
@@ -90,7 +98,7 @@ final class PageDelegates implements TabDelegateFactory {
     }
 
     @Override public ExternalNavigationHandler createExternalNavigationHandler(Tab tab) {
-        return new ExternalNavigationHandler(new ExternalNavigationDelegateImpl(tab));
+        return new PageNavigation(mOwner, tab);
     }
     @Override public ContextMenuPopulatorFactory createContextMenuPopulatorFactory(Tab tab) {
         var itemDelegate = new TabContextMenuItemDelegate(mOwner, ActivityType.TABBED,

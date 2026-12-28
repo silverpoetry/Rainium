@@ -24,7 +24,7 @@ class NoticeTests(unittest.TestCase):
                 (root / name).write_bytes((ui.ROOT / name).read_bytes())
             jar = root / "shell/build/code.jar"
             jar.parent.mkdir(parents=True)
-            names = ("SourceWindow", "ProfileLibrary", "LibraryEngine", "LibraryEvents",
+            names = ("SourceWindow", "AppLinkRouter", "ProfileLibrary", "LibraryEngine", "LibraryEvents",
                      "RainiumWindowKt", "window/BrowserScreenKt",
                      "window/LocalHomeKt", "window/BrowserActions", "chromium/SourceViewport",
                      "chromium/ScrollTracking", "chromium/VideoOutput")

@@ -20,6 +20,38 @@ TILE = b"""<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" view
 PICTURE = b"""<!doctype html><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>Rainium image check</title>
 <h2>Long press image</h2><img src="/lab/rainium-tile.svg" alt="test tile">"""
+INPUTS = b"""<!doctype html><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1"><title>Rainium inputs</title>
+<style>body{margin:0}form{margin:0}input,select,button,a,output{box-sizing:border-box;
+display:block;height:56px;width:100%;font:17px/54px system-ui;text-align:center}</style>
+<select onchange="out.value=this.value"><optgroup label="Demo">
+<option>First</option><option disabled>Locked</option><option>Second</option></optgroup></select>
+<input type=date value="2026-03-26" onchange="out.value=this.value">
+<input type=time value="16:30" onchange="out.value=this.value">
+<input type=color value="#ffaa00" list="palette" onchange="out.value=this.value">
+<datalist id=palette><option value="#366aa2">Blue</option></datalist>
+<button onclick="out.value=prompt('Type a value','Rainium')">Web prompt</button>
+<form method=post action="/lab/land?kind=form"><input type=hidden name=proof value=one>
+<button>Submit then reload</button></form>
+<a href="/lab/login">HTTP login</a>
+<button onclick="navigator.usb.requestDevice({filters:[]}).catch(()=>out.value='cancelled')">USB request</button>
+<output id=out>Waiting</output>
+<select multiple onchange="out.value=Array.from(this.selectedOptions,o=>o.value).join()">
+<option selected>First</option><option selected disabled>Locked</option><option>Second</option></select>"""
+APP_LINKS = b"""<!doctype html><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1"><title>App link checks</title>
+<style>body{margin:0}a,button{box-sizing:border-box;display:block;width:100%;height:64px;
+font:18px/64px system-ui;text-align:center;border:0;border-bottom:1px solid #bbb}</style>
+<a href="http://localhost:PORT/lab/only">Website with matching apps</a>
+<a href="rainiumcheck://demo/one">Two matching apps</a>
+<a href="rainiumonly://demo/two">Single matching app</a>
+<a href="intent://demo/three#Intent;scheme=rainiumcheck;package=org.example.rainium.appchecktwo;end">Named app</a>
+<a href="intent://demo/four#Intent;scheme=rainiumcheck;package=org.example.rainium.missing;S.browser_fallback_url=http%3A%2F%2F127.0.0.1%3APORT%2Flab%2Fonly;end">Missing app with fallback</a>
+<a href="rainiummissing://demo/test">Missing app</a>
+<a href="rainiumcheck://demo/tab" target="_blank">App from child</a>
+<a href="http://localhost:PORT/lab/apps">Other site</a>
+<a href="http://localhost:PORT/lab/only" target="_blank">Website from child</a>
+<script>setTimeout(()=>{location.href="rainiumonly://demo/automatic"},400)</script>"""
 LINKS = b"""<!doctype html><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>Window links</title>
 <style>body{margin:0}a,button{box-sizing:border-box;display:block;width:100%;height:64px;
@@ -152,7 +184,7 @@ class LabSite:
                 self.details = {}
                 if self.headers.get("Host") not in self.server.hosts:
                     return self._respond(400)
-                if not re.fullmatch(r"/lab/(index|next|edges|protected|post|ready|metrics|dnr-test|media|avc[.]mp4|playback|picture|links|land|redirect|file-review|sample[.](?:apk|txt)|rainium-tile[.]svg)", url.path):
+                if not re.fullmatch(r"/lab/(index|next|edges|protected|post|ready|metrics|dnr-test|media|avc[.]mp4|playback|picture|apps|only|inputs|login|links|land|redirect|file-review|sample[.](?:apk|txt)|rainium-tile[.]svg)", url.path):
                     return self._respond(404)
                 self.resource = url.path
                 is_post = self.command == "POST"
@@ -202,6 +234,16 @@ class LabSite:
                         return self._respond(400)
                     self.details = {"geometry": metrics}
                     return self._respond(204)
+                if url.path == "/lab/inputs":
+                    return self._respond(200, INPUTS, "text/html; charset=utf-8")
+                if url.path == "/lab/login":
+                    return self._respond(401, headers=(("WWW-Authenticate", 'Basic realm="Rainium lab"'),))
+                if url.path == "/lab/apps":
+                    port = self.headers["Host"].rsplit(":", 1)[1].encode("ascii")
+                    return self._respond(200, APP_LINKS.replace(b"PORT", port), "text/html; charset=utf-8")
+                if url.path == "/lab/only":
+                    return self._respond(200, b'<meta name=viewport content="width=device-width">'
+                                         b'<h1>Stayed on the web</h1>', "text/html; charset=utf-8")
                 if url.path == "/lab/links":
                     return self._respond(200, LINKS, "text/html; charset=utf-8")
                 if url.path == "/lab/redirect":

@@ -22,6 +22,13 @@ REVIEW_JAVA = "chrome/browser/download/android/java/src/org/chromium/chrome/brow
 DOWNLOAD_MESSAGE = "chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiControllerImpl.java"
 TOOLBAR = "chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java"
 PROMO = "chrome/browser/ui/android/default_browser_promo/java/src/org/chromium/chrome/browser/ui/default_browser_promo/DefaultBrowserPromoUtils.java"
+WINDOW_INPUTS = "ui/android/java/src/org/chromium/ui/base/WindowAndroid.java"
+SELECT_INPUT = "content/public/android/java/src/org/chromium/content/browser/input/SelectPopup.java"
+DATE_INPUT = "content/public/android/java/src/org/chromium/content/browser/picker/InputDialogContainer.java"
+COLOR_INPUT = "components/embedder_support/android/java/src/org/chromium/components/embedder_support/delegate/HtmlColorPickerBridge.java"
+SITE_LOGIN = "chrome/android/java/src/org/chromium/chrome/browser/login/ChromeHttpAuthHandler.java"
+USB_PICKER = "chrome/android/java/src/org/chromium/chrome/browser/device_dialog/UsbChooserDialog.java"
+APP_NAVIGATION = "components/external_intents/android/java/src/org/chromium/components/external_intents/ExternalNavigationHandler.java"
 JS_DIALOG = "components/javascript_dialogs/android/java/src/org/chromium/components/javascript_dialogs/JavascriptModalDialog.java"
 JS_TAB = "components/javascript_dialogs/android/java/src/org/chromium/components/javascript_dialogs/JavascriptTabModalDialog.java"
 PHONE_LAYOUT = "chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChromePhone.java"
@@ -305,6 +312,244 @@ def patch_promo(text):
         if ("silverpoetry.rainium.source".equals(context.getPackageName())) return;""" + text[end:]
 
 
+def patch_window_inputs(text):
+    # Keep content and embedder_support independent of the product UI. Returning
+    # null declines a request; the Runnable withdraws an accepted one without reply.
+    key = '    private static final String TAG = "WindowAndroid";'
+    return once(text, key, key + """
+    public interface PageInputs {
+        @Nullable Runnable chooseOptions(Object document, String[] labels, boolean[] headings,
+                boolean[] enabled, boolean multiple, int[] selected,
+                java.util.function.Consumer<int @Nullable []> reply);
+        @Nullable Runnable chooseTime(String kind, double value, double min, double max, double step,
+                double[] values, String[] labels, java.util.function.Consumer<@Nullable Double> reply);
+        @Nullable Runnable chooseColor(int initial, int[] colors, String[] labels,
+                java.util.function.IntConsumer reply);
+    }
+""")
+
+
+def patch_select_input(text):
+    key = "        if (DeviceFormFactor.isNonMultiDisplayContextOnTablet(context)"
+    text = once(text, key, """        var window = mWebContents.getTopLevelNativeWindow();
+        if (window != null && window.getActivity().get() instanceof WindowAndroid.PageInputs host) {
+            boolean[] headings = new boolean[items.length];
+            boolean[] selectable = new boolean[items.length];
+            for (int i = 0; i < items.length; i++) {
+                headings[i] = popupItems.get(i).isGroupHeader();
+                selectable[i] = !headings[i] && popupItems.get(i).isEnabled();
+            }
+            mPopupView = new Ui() {
+                private @Nullable Runnable mWithdraw;
+                @Override public void show() {
+                    mWithdraw = host.chooseOptions(mWebContents, items, headings, selectable,
+                            multiple, selectedIndices, picked -> {
+                                if (mPopupView == this) selectMenuItems(picked);
+                            });
+                    if (mWithdraw == null) selectMenuItems(null);
+                }
+                @Override public void hide(boolean notify) {
+                    if (mWithdraw != null) mWithdraw.run();
+                    mWithdraw = null;
+                    if (notify && mPopupView == this) selectMenuItems(null);
+                }
+            };
+        } else if (DeviceFormFactor.isNonMultiDisplayContextOnTablet(context)""")
+    return once(text, "        mNativeSelectPopup = 0;", """        mNativeSelectPopup = 0;
+        hideWithoutCancel();""")
+
+
+def patch_date_input(text):
+    key = "    private final InputActionDelegate mInputActionDelegate;"
+    text = once(text, key, key + "\n    private @Nullable Runnable mWithdrawPicker;")
+    key = "        dismissDialog();\n        if (suggestions == null) {"
+    text = once(text, key, """        dismissDialog();
+        if (org.chromium.base.ContextUtils.activityFromContext(mContext)
+                instanceof org.chromium.ui.base.WindowAndroid.PageInputs host) {
+            String kind = switch (type) {
+                case TextInputType.DATE -> "DATE";
+                case TextInputType.DATE_TIME, TextInputType.DATE_TIME_LOCAL -> "DATE_TIME";
+                case TextInputType.TIME -> "TIME";
+                case TextInputType.MONTH -> "MONTH";
+                case TextInputType.WEEK -> "WEEK";
+                default -> "";
+            };
+            int count = suggestions == null ? 0 : suggestions.length;
+            double[] values = new double[count];
+            String[] labels = new String[count];
+            if (suggestions != null) {
+                for (int i = 0; i < count; i++) {
+                    var item = suggestions[i];
+                    values[i] = item.value();
+                    labels[i] = item.label().isEmpty() ? item.localizedValue() : item.label();
+                }
+            }
+            mWithdrawPicker = host.chooseTime(kind, value, min, max, step, values, labels, picked -> {
+                mWithdrawPicker = null;
+                if (picked == null) mInputActionDelegate.cancelDateTimeDialog();
+                else mInputActionDelegate.replaceDateTime(picked);
+            });
+            if (mWithdrawPicker == null) mInputActionDelegate.cancelDateTimeDialog();
+            return;
+        }
+        if (suggestions == null) {""")
+    key = "    public void dismissDialog() {"
+    return once(text, key, key + """
+        if (mWithdrawPicker != null) {
+            mWithdrawPicker.run();
+            mWithdrawPicker = null;
+        }""")
+
+
+def patch_color_input(text):
+    key = "    private final HtmlColorPickerCoordinator mHtmlColorPickerCoordinator;"
+    text = once(text, key, key + """
+    private final WindowAndroid.@Nullable PageInputs mInputHost;
+    private final java.util.ArrayList<Integer> mColors = new java.util.ArrayList<>();
+    private final java.util.ArrayList<String> mLabels = new java.util.ArrayList<>();
+    private @Nullable Runnable mWithdrawPicker;
+    private void withdrawPicker() {
+        if (mWithdrawPicker != null) mWithdrawPicker.run();
+        mWithdrawPicker = null;
+    }""")
+    key = "        mNativeColorPicker = nativeColorPicker;"
+    text = once(text, key, key + """
+        mInputHost = ContextUtils.activityFromContext(context) instanceof WindowAndroid.PageInputs host
+                ? host : null;""")
+    key = "    private void detach() {"
+    text = once(text, key, key + "\n        withdrawPicker();")
+    key = "        mHtmlColorPickerCoordinator.show(initialColor);"
+    text = once(text, key, """        if (mInputHost != null) {
+            withdrawPicker();
+            int[] colors = new int[mColors.size()];
+            for (int i = 0; i < colors.length; i++) colors[i] = mColors.get(i);
+            mWithdrawPicker = mInputHost.chooseColor(initialColor, colors, mLabels.toArray(new String[0]),
+                    color -> {
+                        mWithdrawPicker = null;
+                        onDialogDismissed(color);
+                    });
+            if (mWithdrawPicker == null) onDialogDismissed(initialColor);
+            return;
+        }
+""" + key)
+    key = "        mHtmlColorPickerCoordinator.close();"
+    text = once(text, key, """        if (mInputHost != null) {
+            withdrawPicker();
+            return;
+        }
+""" + key)
+    key = "        if (mHtmlColorPickerCoordinator != null) {"
+    return once(text, key, """        if (mInputHost != null) {
+            mColors.add(color);
+            mLabels.add(label);
+            return;
+        }
+""" + key)
+
+
+def patch_site_login(text):
+    # The challenge, credential matching and response stay in ChromeHttpAuthHandler.
+    key = "    private @Nullable LoginPrompt mLoginPrompt;"
+    text = once(text, key, key + """
+    private silverpoetry.rainium.source.@Nullable PageDialogs mPageLogin;
+    private void withdrawPageLogin() {
+        var dialog = mPageLogin;
+        mPageLogin = null;
+        if (dialog != null) dialog.withdraw();
+    }""")
+    key = "        GURL autofillUrl = null;"
+    text = once(text, key, """        if (activity instanceof silverpoetry.rainium.source.RainiumActivity window) {
+            var host = window.rainiumHost();
+            var dialog = host == null ? null : host.pageDialogs();
+            if (dialog == null || !dialog.authenticate(tab, messageBody, (user, secret) -> {
+                mPageLogin = null;
+                if (user == null || secret == null) cancel();
+                else proceed(user, secret);
+            })) {
+                cancel();
+                return;
+            }
+            mPageLogin = dialog;
+            dialog.suggest(mAutofillUsername, mAutofillPassword);
+            mAutofillUsername = null;
+            mAutofillPassword = null;
+            return;
+        }
+""" + key)
+    text = once(text, "        return mLoginPrompt != null && mLoginPrompt.isShowing();",
+                "        return mPageLogin != null || (mLoginPrompt != null && mLoginPrompt.isShowing());")
+    for key in ("    private void closeDialog() {", "    private void onNativeDestroyed() {",
+                "    public void cancel() {"):
+        text = once(text, key, key + "\n        withdrawPageLogin();")
+    key = "        mAutofillUsername = username;"
+    return once(text, key, """        if (mPageLogin != null) {
+            mPageLogin.suggest(username, password);
+            return;
+        }
+""" + key)
+
+
+def patch_usb_picker(text):
+    key = "    ItemChooserDialog mItemChooserDialog;"
+    text = once(text, key, key + "\n    private silverpoetry.rainium.source.@Nullable PageDialogs mPageUsb;")
+    key = "        dialog.show(activity, origin, securityLevel);"
+    text = once(text, key, """        if (activity instanceof silverpoetry.rainium.source.RainiumActivity window) {
+            var host = window.rainiumHost();
+            var presenter = host == null ? null : host.pageDialogs();
+            if (presenter == null || !presenter.usb(origin, dialog::onItemSelected)) {
+                nativeUsbChooserDialogPtr.release();
+                dialog.mNativeUsbChooserDialogPtr = null;
+                return null;
+            }
+            dialog.mPageUsb = presenter;
+            return dialog;
+        }
+""" + key)
+    for original, call in (("setIdleState()", "usbReady()"),
+                           ("addOrUpdateItem(deviceId, deviceName)", "usbAdd(deviceId, deviceName)"),
+                           ("removeItemFromList(deviceId)", "usbRemove(deviceId)"),
+                           ("dismiss()", "withdraw()")):
+        key = f"        mItemChooserDialog.{original};"
+        text = once(text, key, f"        if (mPageUsb != null) mPageUsb.{call};\n        else mItemChooserDialog.{original};")
+    return text
+
+
+def patch_app_navigation(text):
+    # The host gets only a sanitized candidate set after Chromium has validated
+    # the navigation chain. It supplies the one async answer, including private
+    # browsing and missing handlers. Other Chromium clients are unchanged.
+    header = "public class ExternalNavigationHandler implements ExternalNavigationHelper {"
+    text = once(text, header, header + """
+    public interface AppLinkHandler {
+        OverrideUrlLoadingResult offerAppLink(ExternalNavigationParams params, Intent intent,
+                List<ResolveInfo> matches, GURL fallback);
+    }
+""")
+    # Do not let an ignored or unresolvable intent invoke WebAPK / market as
+    # a second external launch. Rainium offers a validated web alternative itself.
+    text = once(text, "        if (browserFallbackUrl.isEmpty()) {",
+                "        if (this instanceof AppLinkHandler || browserFallbackUrl.isEmpty()) {")
+    key = "        if (resolvingInfos.get().isEmpty()) {\n            return handleUnresolvableIntent("
+    text = once(text, key, """        if (this instanceof AppLinkHandler && isExternalProtocol) {
+            if (navigationChainResult != NavigationChainResult.ALLOWED) {
+                return OverrideUrlLoadingResult.forNoOverride();
+            }
+            if (resolvingInfos.get().isEmpty()) {
+                return ((AppLinkHandler) this).offerAppLink(
+                        params, targetIntent, resolvingInfos.get(), browserFallbackUrl);
+            }
+        }
+""" + key)
+    # Credential warnings are security interstitials. Preserve Chromium's own
+    # handling, and never let a remembered ordinary grant skip them.
+    key = "        boolean intentHasExtras =\n                targetIntent.getExtras() != null && !targetIntent.getExtras().isEmpty();"
+    return once(text, key, """        if (this instanceof AppLinkHandler handler
+                && !isDigitalCredentialsIntent(params.getUrl(), targetIntent)) {
+            return handler.offerAppLink(params, targetIntent, resolvingInfos.get(), browserFallbackUrl);
+        }
+""" + key)
+
+
 def patch_js_dialog(text):
     # Keep upstream dialog types, origin labels, native ownership and dismissal.
     # A missing presenter falls back to the upstream modal for non-tabbed windows.
@@ -339,7 +584,8 @@ def patch_js_dialog(text):
                         if (Boolean.TRUE.equals(accepted)) accept(input, suppress);
                         else cancel(accepted != null, suppress);
                     });
-            if (mPresentation != null) return;
+            if (mPresentation == null) cancel(false, false);
+            return;
         }""")
     key = "    protected void dismiss(@DialogDismissalCause int dismissalCause) {"
     return once(text, key, key + """
@@ -1583,7 +1829,9 @@ def patch_page_actions(text):
                         || FirstRunStatus.getFirstRunFlowComplete())""")
 
 
-def patch_context_menu(text):
+def patch_context_menu(text, embedded=False):
+    activity = ("silverpoetry.rainium.source.RainiumActivity" if embedded
+                else "org.chromium.chrome.browser.ChromeTabbedActivity")
     # The upstream controller still builds the allowed actions and handles the
     # selected command. No URL reconstruction, re-fetch or synthetic second tap.
     key = "    private boolean mUsePopupWindow;"
@@ -1592,13 +1840,11 @@ def patch_context_menu(text):
 
     private boolean presentActions(WebContents page, ContextMenuParams params, List<ModelList> items,
             Callback<Integer> click, Runnable shown, Runnable closed) {
-        if (!(mActivity instanceof org.chromium.chrome.browser.ChromeTabbedActivity activity)
-                || ContextMenuUtils.isMouseOrHighlightPopup(params)) return false;
+        if (!(mActivity instanceof """ + activity + """ activity)) return false;
         var host = activity.rainiumHost();
         if (host == null) return false;
         var rows = new ArrayList<silverpoetry.rainium.browser.WebChoice.Row>();
         List<Runnable> commands = new ArrayList<>();
-        if (params.isPage()) return false;
         for (ModelList group : items) {
             for (ListItem item : group) {
                 if (item.type == org.chromium.ui.listmenu.ListItemType.DIVIDER) continue;
@@ -1614,7 +1860,8 @@ def patch_context_menu(text):
             }
         }
         if (rows.isEmpty()) return false;
-        String title = params.isImage() ? "图片" : params.isVideo() ? "视频" : "链接";
+        String title = params.isImage() ? "图片" : params.isVideo() ? "视频"
+                : params.isPage() ? "网页" : "链接";
         String domain = params.getUrl().getHost();
         if (!domain.isEmpty()) title += " · " + domain;
         mDismissActions = host.presentPageActions(page, title, rows, selected -> {
@@ -1637,6 +1884,10 @@ def patch_context_menu(text):
     declaration = text[start:end]
     wrapper = declaration.replace("    @Initializer\n", "") + """
         if (!presentActions(webContents, params, items, onItemClicked, onMenuShown, onMenuClosed)) {
+            if (mActivity instanceof """ + activity + """) {
+                onMenuClosed.run();
+                return;
+            }
             displayNativeMenuWithChip(window, webContents, params, items, onItemClicked,
                     onMenuShown, onMenuClosed, chipDelegate);
         }
@@ -1880,6 +2131,13 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[DOWNLOAD_MESSAGE] = "375a6f8cb708aa44b85e53b5a0e8e57b7ea4c157685c81d93dee9c6a1c35a818"
     lab.PINS[TOOLBAR] = "a62469bece0541498e3408ff9d3144c3a932dc311d42b670e2ac99423e80d45a"
     lab.PINS[PROMO] = "175d2794803b72e67997ba89a4208763faef98712c8c5356f6600396f340bc76"
+    lab.PINS[WINDOW_INPUTS] = "bb02e328172b1dbb5eadc3bfd9f03341ce76e6e15f6bb967aa69a90d18957af5"
+    lab.PINS[SELECT_INPUT] = "cb7ae8925f43b61b6559eae6d1af1f225302de7f2e34ecdec1bbba7b7cc11906"
+    lab.PINS[DATE_INPUT] = "069177d15afb7b5ffb30598d60bf3776cf50141894fe6a1c8cc056ec7b9fa94a"
+    lab.PINS[COLOR_INPUT] = "cedd434e8b017fcafddcf8e84550a93ccd85c2efa98d1e0662958f40b6491cf0"
+    lab.PINS[SITE_LOGIN] = "8ddac2a0e6df0f372f802ef8c806a5964f03dbfc275d5b28b6cb7b2b5be38f53"
+    lab.PINS[USB_PICKER] = "b9b02dd10c3be2d2cf565ec96a2a9700a22868f866ef5ba1a9cbd45fe33ec1b9"
+    lab.PINS[APP_NAVIGATION] = "e0b04f234f3b64c4569ab82d96f8f4d34d198c91d440b2f51e231f761a108249"
     lab.PINS[JS_DIALOG] = "f36141512519edab50eb3f272f69833056445f79f9f0c5d2164994bb985d785b"
     lab.PINS[JS_TAB] = "393f79d8ecc06d1d8522ddb43e6d80c0b67d4380fc013d00ae85f1e978376855"
     lab.PINS[PHONE_LAYOUT] = "984f177246b4deffdd88d43a610fabeeddd5db3f5441ce2e098da06cb5eb8e9c"
@@ -1974,7 +2232,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     android = Path("chrome/android")
     # Track all generated sources in the digest inventory when switching variants,
     # but compile only one implementation of the window contract.
-    excluded = {"TabbedPort.java"} if embedded else {"RainiumActivity.java", "PageDelegates.java", "PageTouchPane.java"}
+    excluded = {"TabbedPort.java"} if embedded else {"RainiumActivity.java", "PageDelegates.java", "PageNavigation.java", "PageTouchPane.java"}
     java_sources = sorted(str(f.relative_to(android)) for f in changes
                           if f.parent == android / Path(HOST).parent and f.suffix == ".java"
                           and f.name not in excluded)
@@ -1992,6 +2250,14 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(DOWNLOAD_MESSAGE): patch_download_message(base[DOWNLOAD_MESSAGE]).encode(),
         Path(TOOLBAR): patch_toolbar(base[TOOLBAR]).encode(),
         Path(PROMO): patch_promo(base[PROMO]).encode(),
+        Path(WINDOW_INPUTS): (patch_window_inputs(base[WINDOW_INPUTS]) if embedded else base[WINDOW_INPUTS]).encode(),
+        Path(SELECT_INPUT): (patch_select_input(base[SELECT_INPUT]) if embedded else base[SELECT_INPUT]).encode(),
+        Path(DATE_INPUT): (patch_date_input(base[DATE_INPUT]) if embedded else base[DATE_INPUT]).encode(),
+        Path(COLOR_INPUT): (patch_color_input(base[COLOR_INPUT]) if embedded else base[COLOR_INPUT]).encode(),
+        Path(SITE_LOGIN): (patch_site_login(base[SITE_LOGIN]) if embedded else base[SITE_LOGIN]).encode(),
+        Path(USB_PICKER): (patch_usb_picker(base[USB_PICKER]) if embedded else base[USB_PICKER]).encode(),
+        Path(APP_NAVIGATION): (patch_app_navigation(base[APP_NAVIGATION]) if embedded
+                               else base[APP_NAVIGATION]).encode(),
         Path(JS_DIALOG): patch_js_dialog(base[JS_DIALOG]).encode(),
         Path(JS_TAB): patch_js_tab(base[JS_TAB]).encode(),
         Path(PHONE_LAYOUT): patch_phone_layout(base[PHONE_LAYOUT]).encode(),
@@ -2007,7 +2273,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(SELECTION_API): patch_selection_api(base[SELECTION_API]).encode(),
         Path(SELECTION_IMPL): patch_selection_impl(base[SELECTION_IMPL]).encode(),
         Path(EXTENSION_MENU): patch_extension_menu(base[EXTENSION_MENU]).encode(),
-        Path(CONTEXT_MENU): patch_context_menu(base[CONTEXT_MENU]).encode(),
+        Path(CONTEXT_MENU): patch_context_menu(base[CONTEXT_MENU], embedded).encode(),
         Path(STATUS): patch_status(base[STATUS]).encode(),
         Path(NAVIGATION): patch_navigation(base[NAVIGATION]).encode(),
         Path(EDGE_JAVA): patch_edge_java(base[EDGE_JAVA]).encode(),
@@ -2060,9 +2326,6 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         for path in (lab.ACTIVITY, NATIVE_PAGE, TOOLBAR, PHONE_LAYOUT, HUB_LAYOUT, STATUS,
                      NAVIGATION, LAYOUT, BOTTOM, CONTROLS):
             changes[Path(path)] = base[path].encode()
-        changes[Path(CONTEXT_MENU)] = once(changes[Path(CONTEXT_MENU)].decode(),
-            "instanceof org.chromium.chrome.browser.ChromeTabbedActivity activity",
-            "instanceof silverpoetry.rainium.source.RainiumActivity activity").encode()
     for path, patch in (
         ("third_party/blink/renderer/platform/widget/input/main_thread_event_queue.cc",
          patch_touch_queue),

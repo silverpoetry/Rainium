@@ -42,6 +42,10 @@ fun EnginePrompt(request: BrowserPrompt, extensionIcon: android.graphics.Bitmap?
         DownloadOffer(request, size, dismiss)
         return
     }
+    request.applications?.let { choices ->
+        key(request) { ApplicationDialog(request, choices, dismiss) }
+        return
+    }
     request.devices?.let { devices ->
         key(request) { DeviceChooserDialog(request, devices, dismiss) }
         return

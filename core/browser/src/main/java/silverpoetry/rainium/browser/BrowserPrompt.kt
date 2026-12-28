@@ -41,6 +41,13 @@ class BrowserPrompt(
         }
     }
 
+    var applications: AppSelection? = null
+        private set
+
+    fun withApplications(choices: AppSelection) = apply {
+        if (callback != null) applications = choices
+    }
+
     var devices: DeviceChoices? = null
         private set
     var field: PageField? = null
@@ -53,6 +60,7 @@ class BrowserPrompt(
         input = null
         extension = null
         sameExtension = false
+        applications = null
         devices?.close()
         devices = null
         field?.withdraw()

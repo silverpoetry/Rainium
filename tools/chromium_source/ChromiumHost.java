@@ -158,6 +158,13 @@ public final class ChromiumHost implements SourceTabs {
                         silverpoetry.rainium.resources.Icons.notices);
     }
 
+    silverpoetry.rainium.AppLinkRouter appLinks() { return mWindow.getAppLinks(); }
+
+    boolean ownsAppLink(Tab tab, WebContents page) {
+        return mActive && mViewport != null && !tab.isClosing() && !tab.isDestroyed()
+                && tab == current() && page == currentPage() && !mActivity.isInPictureInPictureMode();
+    }
+
     public void visible(boolean visible) {
         mWindow.setVisible(visible);
     }
@@ -185,7 +192,10 @@ public final class ChromiumHost implements SourceTabs {
     }
 
     private final TabModelObserver mModels = new TabModelObserver() {
-        @Override public void didSelectTab(Tab tab, int type, int lastId) { sessionChanged(); }
+        @Override public void didSelectTab(Tab tab, int type, int lastId) {
+            if (lastId != tab.getId()) appLinks().cancel();
+            sessionChanged();
+        }
         @Override public void didMoveTab(Tab tab, int newIndex, int oldIndex) { sessionChanged(); }
         @Override public void tabRemoved(Tab tab) { sessionChanged(); }
     };
@@ -196,9 +206,15 @@ public final class ChromiumHost implements SourceTabs {
         mDownloads.attach(viewport.getDownloads());
         mObserver = new TabModelSelectorTabObserver(mSelector) {
             @Override protected void onTabRegistered(Tab tab) { sessionChanged(); }
-            @Override protected void onTabUnregistered(Tab tab) { sessionChanged(); }
+            @Override protected void onTabUnregistered(Tab tab) {
+                appLinks().cancelFor(tab.getId());
+                sessionChanged();
+            }
             @Override public void onShown(Tab tab, int type) { schedule(); }
-            @Override public void onContentChanged(Tab tab) { schedule(); }
+            @Override public void onContentChanged(Tab tab) {
+                appLinks().cancelFor(tab.getId());
+                schedule();
+            }
             @Override public void onUrlUpdated(Tab tab) { schedule(); }
             @Override public void onLoadStarted(Tab tab, boolean different) {
                 viewport.pageLoading(tab.getId());
@@ -263,6 +279,7 @@ public final class ChromiumHost implements SourceTabs {
             @Override
             public void onDidFinishNavigationInPrimaryMainFrame(Tab tab, NavigationHandle handle) {
                 if (!handle.hasCommitted()) return;
+                appLinks().cancelFor(tab.getId());
                 if (!handle.isSameDocument()) {
                     viewport.committed(tab.getId(), tab.isOffTheRecord() || handle.isErrorPage(),
                             handle.getUrl().getSpec(), mSelector.getCurrentTab() == tab,
@@ -302,6 +319,7 @@ public final class ChromiumHost implements SourceTabs {
             schedule();
         } else {
             bindGestures(null);
+            appLinks().cancel();
             mMedia.observe(null);
             mRoot.removeCallbacks(mDispatch);
             mRoot.removeCallbacks(mSyncSurface);
@@ -766,6 +784,15 @@ public final class ChromiumHost implements SourceTabs {
 
     @Override public void closePopup() {
         if (mExtensions != null) mExtensions.hideActivePopup();
+    }
+
+    public @Nullable PageDialogs pageDialogs() {
+        var owner = current();
+        var page = currentPage();
+        var viewport = mViewport;
+        if (viewport == null || page == null || owner == null || owner.isClosing()) return null;
+        return new PageDialogs(viewport, owner, page,
+                () -> current() == owner && currentPage() == page && !owner.isClosing());
     }
 
     public JavascriptModalDialog.@Nullable Presentation scriptDialog(String title, String message,
