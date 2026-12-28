@@ -42,6 +42,29 @@ class LabTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             assert_gesture([820] * 4, [0] * 4, 820)
 
+    def test_new_window_fixture_requires_the_original_method_and_body(self):
+        with serve(18765) as (site, port):
+            conn = HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                conn.request("GET", "/lab/links")
+                body = conn.getresponse().read()
+                for needle in (b'target="_blank"', b'noopener noreferrer', b'window.open', b'method=post'):
+                    self.assertIn(needle, body)
+                for method, data, status in (("GET", None, 400), ("POST", b"proof=two", 400),
+                                             ("POST", b"proof=one", 200)):
+                    conn.request(method, "/lab/land?kind=form", body=data)
+                    result = conn.getresponse()
+                    self.assertEqual(result.status, status)
+                    result.read()
+                self.assertEqual(site.snapshot()[-1]["kind"], "form")
+                conn.request("GET", "/lab/redirect")
+                result = conn.getresponse()
+                self.assertEqual(result.status, 302)
+                self.assertEqual(result.getheader("Location"), f"http://localhost:{port}/lab/land?kind=cross")
+                result.read()
+            finally:
+                conn.close()
+
     def test_file_review_uses_inert_payload_and_distinct_dispositions(self):
         with serve(18765) as (site, port):
             conn = HTTPConnection("127.0.0.1", port, timeout=3)

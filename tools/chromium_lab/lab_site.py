@@ -20,6 +20,21 @@ TILE = b"""<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" view
 PICTURE = b"""<!doctype html><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>Rainium image check</title>
 <h2>Long press image</h2><img src="/lab/rainium-tile.svg" alt="test tile">"""
+LINKS = b"""<!doctype html><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1"><title>Window links</title>
+<style>body{margin:0}a,button{box-sizing:border-box;display:block;width:100%;height:64px;
+font:18px/64px system-ui;text-align:center;border:0;border-bottom:1px solid #bbb}form{margin:0}</style>
+<a href="/lab/land?kind=same">Same tab</a>
+<a href="/lab/land?kind=blank" target="_blank">New tab</a>
+<a href="/lab/land?kind=noopener" target="_blank" rel="noopener noreferrer">No opener</a>
+<button onclick="window.open('/lab/land?kind=script','_blank')">New window</button>
+<button onclick="const w=window.open('about:blank'); if(w)w.location='/lab/land?kind=late'">Blank then navigate</button>
+<form method=post action="/lab/land?kind=form" target="_blank">
+<input type=hidden name=proof value=one><button>POST in new tab</button></form>
+<a href="/lab/redirect" target="_blank">Cross-site redirect</a>
+<button onclick="window.open('/lab/land?kind=popup','demo','popup,width=360,height=420')">Popup</button>
+<a href="/lab/land?kind=opener" target="_blank" rel="opener">With opener</a>
+<script>window.open('/lab/land?kind=automatic','_blank');</script>"""
 HTML = b"""<!doctype html><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>Rainium local check</title>
@@ -137,11 +152,11 @@ class LabSite:
                 self.details = {}
                 if self.headers.get("Host") not in self.server.hosts:
                     return self._respond(400)
-                if not re.fullmatch(r"/lab/(index|next|edges|protected|post|ready|metrics|dnr-test|media|avc[.]mp4|playback|picture|file-review|sample[.](?:apk|txt)|rainium-tile[.]svg)", url.path):
+                if not re.fullmatch(r"/lab/(index|next|edges|protected|post|ready|metrics|dnr-test|media|avc[.]mp4|playback|picture|links|land|redirect|file-review|sample[.](?:apk|txt)|rainium-tile[.]svg)", url.path):
                     return self._respond(404)
                 self.resource = url.path
                 is_post = self.command == "POST"
-                if is_post != (url.path in ("/lab/post", "/lab/ready", "/lab/metrics", "/lab/playback")):
+                if url.path != "/lab/land" and is_post != (url.path in ("/lab/post", "/lab/ready", "/lab/metrics", "/lab/playback")):
                     return self._respond(405)
                 data = b""
                 if is_post:
@@ -187,6 +202,24 @@ class LabSite:
                         return self._respond(400)
                     self.details = {"geometry": metrics}
                     return self._respond(204)
+                if url.path == "/lab/links":
+                    return self._respond(200, LINKS, "text/html; charset=utf-8")
+                if url.path == "/lab/redirect":
+                    port = self.headers["Host"].rsplit(":", 1)[1]
+                    return self._respond(302, headers=(("Location", f"http://localhost:{port}/lab/land?kind=cross"),))
+                if url.path == "/lab/land":
+                    kind = parse_qs(url.query).get("kind", [""])[0]
+                    if (kind not in {"same", "blank", "noopener", "script", "late", "form", "cross",
+                                     "popup", "opener", "automatic"} or is_post != (kind == "form")
+                            or (is_post and data != b"proof=one")):
+                        return self._respond(400)
+                    self.details = {"kind": kind}
+                    body = f"""<!doctype html><meta name=viewport content="width=device-width">
+                        <title>Opened {kind}</title><body style="background:#13675c;color:white;font:22px system-ui">
+                        <h1>{kind}</h1>{self.command}<p id=status></p>
+                        <script>document.getElementById('status').textContent=window.opener?'opener':'isolated'</script>
+                        <button style="padding:22px" onclick="window.close()">Close child</button></body>"""
+                    return self._respond(200, body.encode(), "text/html; charset=utf-8")
                 if url.path == "/lab/file-review":
                     return self._respond(200, b"""<!doctype html><meta name=viewport content="width=device-width">
                         <style>body{margin:0}a{display:block;padding:28px;font:22px sans-serif}</style>

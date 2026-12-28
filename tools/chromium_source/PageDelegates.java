@@ -34,6 +34,7 @@ import org.chromium.components.embedder_support.contextmenu.ContextMenuPopulator
 import org.chromium.components.external_intents.ExternalNavigationHandler;
 import org.chromium.content_public.browser.RenderFrameHost;
 import org.chromium.content_public.browser.WebContents;
+import org.chromium.ui.mojom.WindowOpenDisposition;
 import org.chromium.url.GURL;
 
 /** Tab hooks for the content-only window. No upstream activity or native new-tab page. */
@@ -52,11 +53,23 @@ final class PageDelegates implements TabDelegateFactory {
             @Override protected boolean addNewContents(@Nullable WebContents source,
                     WebContents page, GURL url, int disposition, WindowFeatures features,
                     boolean gesture, @Nullable PictureInPictureWindowOptions options) {
-                if (!gesture || options != null || tab != mOwner.tabs().getCurrentTab()
-                        || source != tab.getWebContents()) return false;
+                if (!gesture || options != null || source == null || tab.isClosing() || tab.isDestroyed()
+                        || tab != mOwner.tabs().getCurrentTab() || source != tab.getWebContents()) {
+                    return false;
+                }
+                int launch = switch (disposition) {
+                    case WindowOpenDisposition.NEW_BACKGROUND_TAB -> TabLaunchType.FROM_LONGPRESS_BACKGROUND;
+                    case WindowOpenDisposition.NEW_FOREGROUND_TAB,
+                            WindowOpenDisposition.NEW_WINDOW,
+                            WindowOpenDisposition.NEW_POPUP -> TabLaunchType.FROM_LINK;
+                    default -> -1;
+                };
+                if (launch == -1) return false;
+                // This window owns the child immediately. An unresolved decision leaves
+                // Chromium loading the page outside the tab model. Adopt the supplied
+                // WebContents once to preserve its opener, redirects and POST body.
                 return mOwner.creator(tab.isOffTheRecord()).createTabWithWebContents(
-                        tab, false, page, TabLaunchType.FROM_LINK, -1,
-                        new CompletableFuture<>()) != null;
+                        tab, false, page, launch, CompletableFuture.completedFuture(true)) != null;
             }
             @Override public void closeContents() { mOwner.closePage(tab); }
             @Override public boolean canEnterFullscreenModeForTab(RenderFrameHost frame) {

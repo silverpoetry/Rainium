@@ -204,6 +204,28 @@ bool SelectionPopupController::ShowSelectionMenu(
             with self.assertRaises(ValueError):
                 apply_source.patch_content_view(drift)
 
+    def test_child_web_contents_have_a_final_model_decision(self):
+        java = Path(__file__).with_name("PageDelegates.java").read_text(encoding="utf-8")
+        handler = java.split("protected boolean addNewContents(", 1)[1].split("@Override", 1)[0]
+        self.assertIn("CompletableFuture.completedFuture(true)", handler)
+        self.assertNotIn("new CompletableFuture<", handler)
+        self.assertEqual(handler.count("createTabWithWebContents("), 1)
+        self.assertNotIn("loadUrl(", handler)
+        for guard in ("!gesture", "source != tab.getWebContents()", "tab.isClosing()", "tab.isDestroyed()",
+                      "tab != mOwner.tabs().getCurrentTab()", "options != null"):
+            self.assertIn(guard, handler)
+        self.assertIn("creator(tab.isOffTheRecord())", handler)
+        self.assertIn("TabLaunchType.FROM_LINK", handler)
+        self.assertIn("TabLaunchType.FROM_LONGPRESS_BACKGROUND", handler)
+
+    def test_child_initial_document_is_not_a_browser_home(self):
+        java = Path(__file__).with_name("ChromiumHost.java").read_text(encoding="utf-8")
+        check = java.split("private boolean homeTab(Tab tab, GURL url)", 1)[1].split("private boolean homeTab(", 1)[0]
+        self.assertIn("TabLaunchType.FROM_LINK", check)
+        self.assertIn("TabLaunchType.FROM_LONGPRESS_BACKGROUND", check)
+        self.assertIn("controller.isInitialNavigation()", check)
+        self.assertIn("first.isInitialEntry()", check)
+
     def test_download_conflict_keeps_picker_and_only_reserves_a_new_name(self):
         site = """  if (base::android::device_info::is_desktop()) {
     action = DownloadPathReservationTracker::UNIQUIFY;

@@ -30,6 +30,7 @@ import org.chromium.chrome.browser.recent_tabs.RecentlyClosedGroup;
 import org.chromium.chrome.browser.recent_tabs.RecentlyClosedTab;
 import org.chromium.chrome.browser.recent_tabs.SessionRecentlyClosedEntry;
 import org.chromium.chrome.browser.tab.Tab;
+import org.chromium.chrome.browser.tab.TabLaunchType;
 import org.chromium.chrome.browser.tab.TabSelectionType;
 import org.chromium.chrome.browser.tabmodel.TabClosureParams;
 import org.chromium.chrome.browser.tabmodel.TabModel;
@@ -108,7 +109,7 @@ public final class ChromiumHost implements SourceTabs {
     @Override public boolean leaveExternal() {
         Tab tab = current();
         if (tab == null || tab.getId() != mExternal || tab.canGoBack() ||
-                tab.isOffTheRecord() || tab.getLaunchType() != org.chromium.chrome.browser.tab.TabLaunchType.FROM_EXTERNAL_APP)
+                tab.isOffTheRecord() || tab.getLaunchType() != TabLaunchType.FROM_EXTERNAL_APP)
             return false;
         if (closeDocumentOverlay()) return true;
         mExternal = Tab.INVALID_TAB_ID;
@@ -355,9 +356,26 @@ public final class ChromiumHost implements SourceTabs {
     }
 
     private boolean homeTab(Tab tab, GURL url) {
+        if (mPort.homeUrl().equals(url.getSpec())) {
+            // A new window can hold the opener's live about:blank document.
+            // Keep it attached while the opener writes into it or navigates it.
+            int launch = tab.getLaunchType();
+            if (launch == TabLaunchType.FROM_LINK || launch == TabLaunchType.FROM_LONGPRESS_BACKGROUND) {
+                WebContents child = tab.getWebContents();
+                if (child != null && !child.isDestroyed()) {
+                    var controller = child.getNavigationController();
+                    int index = controller.getLastCommittedEntryIndex();
+                    if (index < 0 || controller.isInitialNavigation()) return false;
+                    if (index == 0) {
+                        var first = controller.getEntryAtIndex(index);
+                        if (first != null && first.isInitialEntry()) return false;
+                    }
+                }
+            }
+            return true;
+        }
         var page = tab.getNativePage();
-        return mPort.homeUrl().equals(url.getSpec()) || UrlUtilities.isNtpUrl(url)
-                || (page != null && UrlUtilities.isNtpUrl(page.getUrl()));
+        return UrlUtilities.isNtpUrl(url) || (page != null && UrlUtilities.isNtpUrl(page.getUrl()));
     }
 
     private boolean homeTab(Tab tab) {
@@ -498,7 +516,7 @@ public final class ChromiumHost implements SourceTabs {
         if (!tab.canGoBack()) {
             // A script-created child with no remaining history returns to its
             // live opener. Never cross profiles, or evict a pinned tab.
-            if (tab.getLaunchType() != org.chromium.chrome.browser.tab.TabLaunchType.FROM_LINK
+            if (tab.getLaunchType() != TabLaunchType.FROM_LINK
                     || tab.getIsPinned() || tab.getParentId() == Tab.INVALID_TAB_ID) return false;
             Tab parent = mSelector.getTabById(tab.getParentId());
             if (parent == null || parent == tab || !live(parent)
