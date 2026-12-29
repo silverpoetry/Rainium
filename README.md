@@ -13,7 +13,7 @@ Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromi
 
 <a id="download"></a>
 
-**[下载最新版 · Android ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.6/Rainium-current-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.6)　[更新日志](CHANGELOG.md)
+**[下载最新版 · Android ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.7/Rainium-v0.1.0-preview.7-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.7)　[更新日志](CHANGELOG.md)
 
 ## 在手机上
 
