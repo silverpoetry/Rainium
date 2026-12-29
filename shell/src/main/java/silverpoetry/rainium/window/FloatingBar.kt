@@ -121,7 +121,7 @@ internal fun CollapsibleTabletBar(
                 Box(Modifier.padding(horizontal = 12.dp).widthIn(min = 88.dp, max = 340.dp)
                     .fillMaxHeight(), contentAlignment = Alignment.Center) {
                     // Center the text independently of the material's minimum width and padding.
-                    FloatingSurface(Modifier.matchParentSize().padding(vertical = 3.dp), colors.tabletControl) {
+                    FloatingSurface(Modifier.matchParentSize().padding(vertical = 3.dp), colors.surfaceContainer) {
                         Spacer(Modifier.fillMaxSize())
                     }
                     Text(label, Modifier.padding(horizontal = 16.dp).clearAndSetSemantics {},

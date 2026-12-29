@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -136,9 +137,9 @@ internal val PrivateBrowserColors = androidx.compose.material3.darkColorScheme(
 
 internal val NavigationRowHeight = 60.dp
 
-// Same neutral face in active, compact and editing states, including the tab
-// strip. Private mode already supplies its own palette at the window root.
-internal val ColorScheme.tabletControl get() = surfaceContainer
+// Shared by floating controls, the editor and tab strip. The light fallback
+// matches the rail, while dark and private palettes keep their raised surface.
+internal val ColorScheme.tabletControl get() = if (surface.luminance() > .5f) surface else surfaceContainer
 
 /** Presentation and editing share one control per position, including the
  * address and its pinned extensions. Only the pointer policy changes. */

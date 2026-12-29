@@ -694,13 +694,14 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     state.extensionPanel != null || state.copyProposal != null,
             )
             if (pageBackdrop) silverpoetry.rainium.design.BindPageBackdrop(glass?.popupSource)
-            // Some pages have an opaque fixed footer. That fallback must not
-            // replace the tablet's live, independent top backdrop.
-            val solidBar = !wide && extendBottom && !homeVisible
-            val localGlass = if (solidBar && showBars && !webIme && samplePage &&
-                actions.options[Option.DOCK_BLUR] && supportsGlass()) rememberGlassSource() else null
-            // A popup can require a full-page sample even with immersion off.
-            // That sample belongs to the popup, never the opaque tablet rail.
+            val backdrop = window.toolbarBackdrop(homeVisible, webWindow, extendBottom)
+            val recordBand = when (backdrop) {
+                ToolbarBackdrop.TOP_RAIL -> true
+                ToolbarBackdrop.FOOTER -> !webIme && samplePage
+                else -> false
+            }
+            val bandGlass = if (recordBand && showBars && actions.options[Option.DOCK_BLUR] &&
+                supportsGlass()) rememberGlassSource() else null
             // The first page-band read belongs to the new document. Keep
             // the rail on the same material until the read has succeeded.
             val pendingGlass = if (topGlass && glass?.source == null &&
@@ -710,11 +711,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 Spacer(Modifier.matchParentSize().glassSource(sample))
                 sample
             } else null
-            val toolbarGlass = when {
-                pendingGlass != null -> pendingGlass
-                solidBar -> localGlass
-                wide && !homeVisible && !topGlass -> null
-                else -> glass?.source
+            val toolbarGlass = when (backdrop) {
+                ToolbarBackdrop.TOP_RAIL, ToolbarBackdrop.FOOTER -> bandGlass
+                ToolbarBackdrop.CONTENT -> pendingGlass ?: glass?.source
+                ToolbarBackdrop.NONE -> null
             }
             val controls: @Composable () -> Unit = {
                 CompositionLocalProvider(LocalGlassSource provides toolbarGlass) { drawControls() }
@@ -780,6 +780,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         if (homeCommands == null && !groupedTop) {
                             Spacer(Modifier.matchParentSize().background(if (mode == BrowsingMode.PRIVATE)
                                 colors.surfaceContainerLowest else colors.surfaceContainer))
+                        } else if (backdrop == ToolbarBackdrop.TOP_RAIL) {
+                            // Record just the painted rail before its buttons and shadows. The
+                            // web surface starts below it and the popup may sample a different area.
+                            Spacer(Modifier.matchParentSize().glassSource(bandGlass).background(colors.surface))
                         } else if (topGlass && !enteringTab) {
                             StatusLegibility(statusHeight, edge?.top, darkStatusIcons)
                         }
@@ -828,7 +832,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         val fill = edge?.bottom ?: colors.surface
                         Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .height(with(density) { nativeInset.toDp() })
-                            .glassSource(if (groupedTop) null else localGlass).background(fill))
+                            .glassSource(if (backdrop == ToolbarBackdrop.FOOTER) bandGlass else null).background(fill))
                     }
                     if (network?.replacePage == true && !preparing && !state.home) {
                         Surface(Modifier.matchParentSize().padding(bottom = protectedBottom), color = colors.surface) {

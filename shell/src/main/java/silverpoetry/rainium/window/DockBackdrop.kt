@@ -21,6 +21,7 @@ import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import silverpoetry.rainium.browser.WindowLayout
 import silverpoetry.rainium.browser.WindowState
 import silverpoetry.rainium.design.GlassSource
 import silverpoetry.rainium.design.glassSource
@@ -28,6 +29,18 @@ import silverpoetry.rainium.design.rememberGlassSource
 import silverpoetry.rainium.design.supportsGlass
 import silverpoetry.rainium.platform.BrowserViewport
 import kotlin.math.roundToInt
+
+/** Pick the layer immediately under the controls, independently of any popup capture.
+ * A tablet with web immersion off still has a visible rail to sample. */
+internal enum class ToolbarBackdrop { CONTENT, TOP_RAIL, FOOTER, NONE }
+
+internal fun WindowLayout.toolbarBackdrop(home: Boolean, webWindow: Boolean, extendBottom: Boolean) = when {
+    home -> ToolbarBackdrop.CONTENT
+    floatingTop -> if (webWindow) ToolbarBackdrop.CONTENT else ToolbarBackdrop.TOP_RAIL
+    tablet -> ToolbarBackdrop.NONE
+    extendBottom -> ToolbarBackdrop.FOOTER
+    else -> ToolbarBackdrop.CONTENT
+}
 
 /** A graphics layer owned by exactly one tab and document. Never copy a
  * composite window, which would feed the controls back into their own blur. */

@@ -2,8 +2,36 @@ package silverpoetry.rainium.window
 
 import org.junit.Assert.*
 import org.junit.Test
+import silverpoetry.rainium.browser.BrowserOption
+import silverpoetry.rainium.browser.WindowLayout
 
 class AddressAndBackdropTest {
+    @Test fun reservedTabletRailNeverUsesAWebOrBottomCapture() {
+        for (width in listOf(390f, 1040f)) {
+            val top = WindowLayout.resolve(width, 720f) {
+                it == BrowserOption.MIUIX || it == BrowserOption.COMPACT_TOP
+            }
+            for (footer in listOf(false, true)) {
+                assertEquals(ToolbarBackdrop.TOP_RAIL, top.toolbarBackdrop(false, false, footer))
+                assertEquals(ToolbarBackdrop.CONTENT, top.toolbarBackdrop(false, true, footer))
+                assertEquals(ToolbarBackdrop.CONTENT, top.toolbarBackdrop(true, false, footer))
+            }
+        }
+        val fixed = WindowLayout.resolve(1040f, 720f) { false }
+        assertEquals(ToolbarBackdrop.NONE, fixed.toolbarBackdrop(false, false, true))
+        val dock = WindowLayout.resolve(390f, 720f) { it == BrowserOption.MIUIX }
+        assertEquals(ToolbarBackdrop.FOOTER, dock.toolbarBackdrop(false, true, true))
+        assertEquals(ToolbarBackdrop.CONTENT, dock.toolbarBackdrop(false, false, false))
+    }
+
+    @Test fun lightRailFallbackUsesTheSurfaceAndDarkRailsKeepTheirContrast() {
+        val light = androidx.compose.material3.lightColorScheme()
+        assertEquals(light.surface, light.tabletControl)
+        val dark = androidx.compose.material3.darkColorScheme()
+        assertEquals(dark.surfaceContainer, dark.tabletControl)
+        assertEquals(PrivateBrowserColors.surfaceContainer, PrivateBrowserColors.tabletControl)
+    }
+
     @Test fun changingSuggestionHeightOrReversingTheKeyboardKeepsTheSameFieldAnchor() {
         val top = 560
         val field = 60
