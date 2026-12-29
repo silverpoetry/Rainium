@@ -74,8 +74,8 @@ internal fun MenuEditorHeader(
 
 @Composable
 internal fun BarEditorActions(
-    selected: BrowserCommand?, empty: Boolean, incoming: BrowserCommand?, hold: BrowserCommand?,
-    busy: Boolean, bringIn: (() -> Unit)?, bind: () -> Unit, remove: () -> Unit, clear: () -> Unit,
+    selected: BrowserCommand?, empty: Boolean, incoming: BrowserCommand?,
+    busy: Boolean, bringIn: (() -> Unit)?, bind: (ButtonGesture) -> Unit, remove: () -> Unit, clear: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val scaled = LocalDensity.current.fontScale >= 1.4f
@@ -95,15 +95,12 @@ internal fun BarEditorActions(
                     contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Text(if (scaled) "移入" else "移到栏内", maxLines = 1)
                 }
-                TextButton(bind, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)
-                    .semantics { contentDescription = "长按" + selected.label },
-                    contentPadding = PaddingValues(horizontal = 10.dp)) {
-                    Text(when {
-                        scaled -> "长按"
-                        bringIn != null -> "长按操作"
-                        hold == null -> "设置长按"
-                        else -> "长按 · " + hold.menuLabel
-                    }, maxLines = 1)
+                for (gesture in ButtonGesture.entries) {
+                    TextButton({ bind(gesture) }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)
+                        .semantics { contentDescription = gesture.label + selected.label },
+                        contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text(gesture.label, maxLines = 1)
+                    }
                 }
                 if (selected !in Toolbar.anchors) RemoveAction(selected.label, busy, remove)
             }

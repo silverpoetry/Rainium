@@ -2,7 +2,6 @@ package silverpoetry.rainium.window
 
 import silverpoetry.rainium.design.ActionStyle
 import silverpoetry.rainium.design.BrowserButton
-import silverpoetry.rainium.design.MiuixPreferenceGroup
 import silverpoetry.rainium.design.BrowserSearchField
 import silverpoetry.rainium.design.BrowserDialog
 import kotlinx.coroutines.launch
@@ -66,11 +65,19 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
     }
     var query by rememberSaveable { mutableStateOf("") }
     var dataPage by rememberSaveable { mutableStateOf<DataPage?>(null) }
+    LaunchedEffect(actions.showPrivateSettings) {
+        if (actions.showPrivateSettings) {
+            query = ""
+            selected = SettingPage.DATA
+            dataPage = DataPage.PRIVATE
+            actions.showPrivateSettings = false
+        }
+    }
     val focus = LocalFocusManager.current
     val screens = remember(query, hasBars, window.tablet) {
-        SettingPage.entries.filter { (hasBars || it != SettingPage.BARS) && it.matches(query, window.tablet) }
+        settingGroups.flatten().filter { (hasBars || it != SettingPage.BARS) && it.matches(query, window.tablet) }
     }
-    val matchingInfo = query.isNotBlank() && "关于与诊断 版本 崩溃 闪退 Rainium".contains(query.trim(), ignoreCase = true)
+    val matchingInfo = query.isNotBlank() && "关于与诊断 内核版本 Chromium 版本 崩溃 闪退 Rainium".contains(query.trim(), ignoreCase = true)
     fun about() {
         focus.clearFocus()
         actions.run(BrowserCommand.DIAGNOSTICS)
@@ -105,7 +112,7 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
     BackHandler(enabled = active) { back() }
     val index: @Composable () -> Unit = {
         SettingsIndex(query, screens, matchingInfo, split, destination.takeIf { split }, menuScroll,
-            window, actions.options[Option.TAB_LIST], active, actions.options[Option.DOCK_BLUR],
+            catalog?.selected(SearchScope.GLOBAL)?.name, active, actions.options[Option.DOCK_BLUR],
             onQuery = { query = it.take(64); selected = null; dataPage = null },
             back = ::back, about = ::about,
             open = { page -> focus.clearFocus(); dataPage = null; selected = page })
@@ -226,7 +233,7 @@ private fun SettingsLayout(
 private fun SettingsIndex(
     query: String, screens: List<SettingPage>, matchingInfo: Boolean,
     split: Boolean, current: SettingPage?, menuScroll: ScrollState,
-    window: WindowLayout, listTabs: Boolean, active: Boolean, glass: Boolean,
+    engine: String?, active: Boolean, glass: Boolean,
     onQuery: (String) -> Unit, back: () -> Unit, about: () -> Unit, open: (SettingPage) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -236,7 +243,7 @@ private fun SettingsIndex(
         actions = { PreferenceBarButton(about) { Icon(MaterialIcons.Outlined.Info, "关于与诊断") } }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = preferenceGutter)
             .padding(top = if (LocalMiuix.current && !split) 12.dp else 0.dp)
-            .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // The index stays composed behind toolbar editing on a wide window.
             // A covered field must not take keyboard focus during the transition.
             SettingsSearch(query, onQuery, active) {
@@ -244,35 +251,20 @@ private fun SettingsIndex(
                 else if (screens.size == 1 && !matchingInfo) open(screens.first())
                 focus.clearFocus()
             }
-            if (matchingInfo && LocalMiuix.current) MiuixPreferenceGroup(null) {
-                MiuixLink("关于与诊断", "版本、运行状态与退出记录", action = about)
-            } else if (matchingInfo) Surface(onClick = about, shape = RoundedCornerShape(20.dp),
-                color = colors.surfaceContainerLowest, modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Icon(MaterialIcons.Outlined.Info, null)
-                    Text("关于与诊断", style = MaterialTheme.typography.titleMedium)
-                }
+            if (matchingInfo) SettingsGroup("") {
+                SettingIndexRow(null, null, false, true, about)
             }
             if (screens.isEmpty() && !matchingInfo) Text("没有匹配的设置", Modifier.padding(16.dp), color = colors.onSurfaceVariant)
-            val sections = remember(screens) {
-                val (browser, playback) = screens.partition {
-                    it == SettingPage.WEB || it == SettingPage.BARS || it == SettingPage.DATA ||
-                        it == SettingPage.UPDATES || it == SettingPage.LICENSES
-                }
-                listOf("浏览器" to browser, "播放" to playback)
-            }
-            for ((name, pages) in sections) {
-                if (pages.isNotEmpty()) SettingsGroup(name) {
-                    pages.forEach { page ->
-                        val summary = if (page == SettingPage.BARS && query.isBlank()) {
-                            listOf(if (LocalMiuix.current) "MIUIX" else "Material",
-                                when { window.tablet -> "平板顶栏"; window.floating -> "悬浮底栏"; else -> "手机底栏" },
-                                if (listTabs) "列表" else "卡片").joinToString(" · ")
-                        } else page.summary
-                        SettingLink(page.title, summary, page.icon, selected = page == current, arrow = !split) {
-                            open(page)
+            for (group in settingGroups) {
+                val visible = group.filter { it in screens }
+                if (visible.isNotEmpty()) SettingsGroup("") {
+                    for (page in visible) {
+                        val value = when (page) {
+                            SettingPage.BARS -> if (LocalMiuix.current) "MIUIX" else "Material"
+                            SettingPage.SEARCH -> engine
+                            else -> null
                         }
+                        SettingIndexRow(page, value, page == current, !split) { open(page) }
                     }
                 }
             }
@@ -303,40 +295,37 @@ private fun SettingsCategory(
             .padding(horizontal = preferenceGutter)
             .padding(top = if (LocalMiuix.current && back != null) 16.dp else 0.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            if (current == SettingPage.BARS) {
-                if (error != null) Text(error, color = colors.error, modifier = Modifier.semantics {
-                    liveRegion = LiveRegionMode.Polite
-                })
-                InterfacePreferences(window, actions.options, bar, writing, save, edit)
-            } else {
-                if (current == SettingPage.WEB) {
-                    SettingsGroup("常用") {
+            when (current) {
+                SettingPage.BARS -> {
+                    if (error != null) Text(error, color = colors.error, modifier = Modifier.semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    })
+                    InterfacePreferences(window, actions.options, bar, writing, save, edit)
+                }
+                SettingPage.SEARCH -> {
+                    SettingsGroup("搜索") {
                         val engine = catalog?.selected(SearchScope.GLOBAL)?.name
-                        SettingLink("搜索引擎", engine?.let { "默认使用$it" } ?: "搜索引擎和搜索联想",
+                        SettingLink("搜索引擎与联想", engine?.let { "默认使用$it" }.orEmpty(),
                             Icons.drawable.ic_search) { actions.run(BrowserCommand.SEARCH_SETTINGS) }
-                        PasswordSettings(actions)
+                    }
+                    SettingsGroup("历史记录") {
+                        SettingsSwitches(current, actions.options, keys = setOf(Option.SAVE_HISTORY, Option.SAVE_SEARCH_HISTORY))
+                    }
+                    SettingsGroup("输入时显示") {
+                        SettingsSwitches(current, actions.options, keys = setOf(
+                            Option.SUGGEST_HISTORY, Option.SUGGEST_BOOKMARKS, Option.SUGGEST_TABS))
+                    }
+                }
+                SettingPage.WEB -> {
+                    SettingsGroup("默认应用") {
                         DefaultBrowserPreference()
                         DownloaderPreference()
+                        PasswordSettings(actions)
                     }
+                    SettingsGroup("网页显示") { SettingsSwitches(current, actions.options) }
                 }
-                if (current == SettingPage.VIDEO) {
-                    SettingsGroup("网页视频") {
-                        SettingsSwitches(current, actions.options, keys = videoEntryOptions)
-                    }
-                    SettingsGroup("播放行为") {
-                        SettingsSwitches(current, actions.options, keys = playbackOptions)
-                    }
-                } else {
-                    val group = when (current) {
-                        SettingPage.WEB -> "网页显示"
-                        SettingPage.MEDIA -> "通知与锁屏"
-                        SettingPage.GESTURES -> "手势操作"
-                        else -> current.title
-                    }
-                    SettingsGroup(group) { SettingsSwitches(current, actions.options) }
-                }
-                if (current == SettingPage.MEDIA) Text("无痕标签不会在系统媒体卡片中显示。",
-                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                SettingPage.VIDEO -> PlayerSettingGroups(actions.options)
+                else -> Unit // Dedicated pages have their own scaffold.
             }
         }
     }

@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
@@ -42,6 +43,7 @@ private fun WallpaperSet.label(night: Boolean) = when (this) {
 }
 
 private fun WallpaperStyle.label(night: Boolean) = when {
+    solid != null -> "纯色"
     picture == null -> artwork.label(night)
     credit.isNotBlank() -> "必应"
     else -> "自定义"
@@ -57,6 +59,9 @@ internal fun WallpaperGallery(session: HomeEditSession, store: HomeImages, clear
     val style = session.draft.style
     val night = session.editingPrivate
     val active = style.wallpaper(night)
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val adaptive = active.darkSolid != null
+    var editDark by remember(night, adaptive, systemDark) { mutableStateOf(systemDark && adaptive) }
     val window = LocalWindowInfo.current.containerSize
     val aspect = (window.width.toFloat() / window.height.coerceAtLeast(1)).coerceIn(.46f, 1.8f)
     val now = remember { LocalDateTime.now() }
@@ -64,7 +69,7 @@ internal fun WallpaperGallery(session: HomeEditSession, store: HomeImages, clear
     Row(Modifier.fillMaxWidth().selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
         for (privateMode in listOf(false, true)) key(privateMode) {
-            val current = style.wallpaper(privateMode)
+            val current = style.wallpaper(privateMode).forAppearance(if (privateMode == night) editDark else systemDark)
             val selected = privateMode == night
             val photo = rememberWallpaper(store, current, WallpaperSize(440, 540), session.image(current),
                 cacheForDisplay = false)
@@ -101,13 +106,21 @@ internal fun WallpaperGallery(session: HomeEditSession, store: HomeImages, clear
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceEvenly) {
             for (artwork in WallpaperSet.entries) {
-                val selected = active.picture == null && active.artwork == artwork
+                val selected = active.picture == null && active.solid == null && active.artwork == artwork
                 WallpaperSource(artwork.label(night), selected, enabled, {
                     session.applyWallpaper(WallpaperStyle(artwork = artwork))
                     clearError()
                 }) {
                     WallpaperSample(WallpaperStyle(artwork = artwork), null, night, style)
                 }
+            }
+            val sample = active.forAppearance(editDark).solid ?: if (night) 0x141C2A else 0x496883
+            WallpaperSource("纯色", active.solid != null, enabled, {
+                if (active.solid == null) session.applyWallpaper(WallpaperStyle(solid = sample))
+                clearError()
+            }) {
+                Box(Modifier.fillMaxSize().background(Color(sample or 0xFF000000.toInt()))
+                    .border(1.dp, colors.outlineVariant, RoundedCornerShape(15.dp)))
             }
             WallpaperSource("必应", active.credit.isNotEmpty(), enabled, openBing) {
                 Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
@@ -117,6 +130,52 @@ internal fun WallpaperGallery(session: HomeEditSession, store: HomeImages, clear
             WallpaperSource("自定义", active.picture != null && active.credit.isEmpty(), enabled, openPicker) {
                 Box(Modifier.fillMaxSize().background(colors.primaryContainer), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.AddPhotoAlternate, null, Modifier.size(26.dp), tint = colors.primary)
+                }
+            }
+        }
+        active.solid?.let { rgb ->
+            SettingsToggle("跟随系统深色模式", null, adaptive, enabled) { on ->
+                val hue = swatches.indexOf(rgb).takeIf { it >= 0 }?.rem(6) ?: 0
+                val next = when {
+                    !on -> WallpaperStyle(solid = active.forAppearance(systemDark).solid)
+                    active.solidInk == Color.White -> WallpaperStyle(solid = swatches[hue], darkSolid = rgb)
+                    else -> active.copy(darkSolid = swatches[hue + 6])
+                }
+                session.applyWallpaper(next)
+                clearError()
+            }
+            if (adaptive) SettingPair("预览和编辑", "浅色", "深色", editDark) { editDark = it }
+            SolidPalette(requireNotNull(active.forAppearance(editDark).solid), enabled) { shade ->
+                session.applyWallpaper(if (editDark) active.copy(darkSolid = shade) else active.copy(solid = shade))
+                clearError()
+            }
+        }
+    }
+}
+
+private val swatches = listOf(
+    0xFFFFFF, 0xECEFF3, 0xF5E9D7, 0xF6DBD8, 0xDFEDE4, 0xD6E4F8,
+    0x000000, 0x141C2A, 0x544238, 0x674859, 0x355D56, 0x496883,
+)
+
+@Composable
+private fun SolidPalette(rgb: Int, enabled: Boolean, choose: (Int) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp).padding(bottom = 12.dp).selectableGroup()) {
+        for (row in swatches.chunked(6)) Row(Modifier.fillMaxWidth()) {
+            for (shade in row) {
+                val style = WallpaperStyle(solid = shade)
+                val label = "#%06X".format(Locale.ROOT, shade)
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
+                    .semantics { contentDescription = label }
+                    .selectable(shade == rgb, enabled, Role.RadioButton) { choose(shade) },
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(34.dp).background(requireNotNull(style.solidColor), CircleShape)
+                        .border(1.dp, colors.outlineVariant.copy(alpha = .45f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        if (shade == rgb) Icon(Icons.Outlined.Check, null, Modifier.size(19.dp),
+                            tint = requireNotNull(style.solidInk))
+                    }
                 }
             }
         }
@@ -162,11 +221,11 @@ private fun WallpaperSample(wallpaper: WallpaperStyle, image: Bitmap?, night: Bo
             val shadow = Shadow(Color(0x66000000), blurRadius = 4f)
             Column(Modifier.align(Alignment.TopCenter).padding(top = maxHeight * .15f),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(time, color = Color.White, fontFamily = style.face.family,
+                Text(time, color = wallpaper.solidInk ?: Color.White, fontFamily = style.face.family,
                     fontWeight = if (style.face == ClockFace.MODERN) FontWeight.Medium else FontWeight.Normal,
                     fontSize = size, lineHeight = size * 1.2f, letterSpacing = 0.sp,
                     style = MaterialTheme.typography.titleLarge.copy(shadow = shadow), maxLines = 1)
-                if (this@BoxWithConstraints.maxHeight > 160.dp) Text(date, color = Color.White, fontSize = (7f / density.fontScale).sp,
+                if (this@BoxWithConstraints.maxHeight > 160.dp) Text(date, color = wallpaper.solidInk ?: Color.White, fontSize = (7f / density.fontScale).sp,
                     lineHeight = (10f / density.fontScale).sp, style = MaterialTheme.typography.labelSmall.copy(shadow = shadow),
                     maxLines = 1)
             }

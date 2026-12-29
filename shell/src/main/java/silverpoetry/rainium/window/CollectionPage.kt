@@ -208,10 +208,10 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                     if (both && LocalMiuix.current && android.os.Build.VERSION.SDK_INT >= 33) {
                         LibraryGlassBar(selected, switch, search, bar, glyph)
                     } else {
-                        Row(bar, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        Row(bar, horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
-                                LibraryDestinations(selected, pager, both, switch)
+                            if (both) Box(Modifier.weight(1f)) {
+                                LibraryDestinations(selected, pager, switch)
                             }
                             FloatingSurface(Modifier.size(LibraryBarHeight), colors.surface) {
                                 Box(Modifier.fillMaxSize().clip(CircleShape).clickable(role = Role.Button, onClick = search),
@@ -403,13 +403,13 @@ internal fun Modifier.libraryAction(checked: Boolean?, action: () -> Unit): Modi
     else toggleable(checked, role = Role.Checkbox) { action() }
 
 @Composable
-private fun LibraryDestinations(history: Boolean, pager: PagerState, both: Boolean, onSwitch: (Boolean) -> Unit) {
+private fun LibraryDestinations(history: Boolean, pager: PagerState, onSwitch: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     FloatingSurface(Modifier.fillMaxWidth().height(LibraryBarHeight), colors.surface) {
         Box(Modifier.fillMaxSize().padding(3.dp)) {
             Spacer(Modifier.fillMaxWidth(.5f).fillMaxHeight().graphicsLayer {
-                val position = if (both) pager.currentPage + pager.currentPageOffsetFraction else if (history) 1f else 0f
+                val position = pager.currentPage + pager.currentPageOffsetFraction
                 translationX = size.width * position.coerceIn(0f, 1f) * direction
             }
                 .background(colors.onSurface.copy(alpha = .085f), CircleShape))
@@ -418,7 +418,7 @@ private fun LibraryDestinations(history: Boolean, pager: PagerState, both: Boole
                     val past = index == 1
                     val label = if (past) "历史记录" else "书签"
                     Column(Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
-                        .selectable(history == past, enabled = both || history == past, role = Role.Tab) { if (history != past) onSwitch(past) }
+                        .selectable(history == past, role = Role.Tab) { if (history != past) onSwitch(past) }
                         .semantics { contentDescription = label },
                         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                         horizontalAlignment = Alignment.CenterHorizontally) {

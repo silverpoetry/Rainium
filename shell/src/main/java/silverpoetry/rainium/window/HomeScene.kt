@@ -32,6 +32,10 @@ import kotlin.math.roundToInt
  * local wallpaper once per editor. The only per-frame work is a texture blend. */
 @Composable
 internal fun HomeScene(editor: HomeEditSession?, style: WallpaperStyle, picture: Bitmap?, privateMode: Boolean) {
+    if (style.solid != null) {
+        HomeBackdrop(style, null, privateMode)
+        return
+    }
     val size = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current.density
     val direction = LocalLayoutDirection.current

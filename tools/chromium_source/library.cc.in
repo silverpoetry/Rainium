@@ -1,6 +1,10 @@
 // The standard history API keeps its Chromium permission checks.
 // Only the regular profile may attach. No URLs or site data come from page script.
 #include <limits>
+#include "base/no_destructor.h"
+#include "chrome/browser/extensions/extension_util.h"
+#include "extensions/browser/extension_util.h"
+#include "extensions/common/manifest.h"
 #include "chrome/browser/extensions/extension_management.h"
 #include "chrome/browser/extensions/updater/extension_updater.h"
 #include "extensions/common/extension_urls.h"
@@ -32,6 +36,69 @@ std::string StoreFor(Profile* profile, const extensions::Extension& item) {
   return {};
 }
 }  // namespace
+
+// Chromium owns the per-extension incognito bit. Use the same switch as the
+// extension details UI, including its reload and permissions checks. Never
+// mirror grants in browser options, backup data, or the toolbar layout.
+namespace {
+bool UserExtension(const extensions::Extension& item) {
+  return item.is_extension() && !extensions::Manifest::IsComponentLocation(item.location());
+}
+}  // namespace
+
+static std::vector<std::string> JNI_ExtensionUtilBridge_PrivateExtensions(
+    JNIEnv* env, Profile* profile) {
+  std::vector<std::string> rows;
+  if (!profile || !profile->IsRegularProfile() || profile->IsOffTheRecord()) {
+    return rows;
+  }
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  if (!registry) {
+    return rows;
+  }
+  for (const auto& item : registry->GenerateInstalledExtensionsSet()) {
+    const bool active = registry->enabled_extensions().Contains(item->id());
+    if (!UserExtension(*item) ||
+        (!active && !registry->disabled_extensions().Contains(item->id()))) {
+      continue;
+    }
+    const bool allowed = extensions::util::IsIncognitoEnabled(item.get(), profile);
+    const char* status = !extensions::util::CanBeIncognitoEnabled(item.get()) ? "unsupported"
+                         : !active ? (allowed ? "disabled_allowed" : "disabled")
+                         : allowed ? "allowed" : "blocked";
+    rows.insert(rows.end(), {item->id(), item->name(), item->VersionString(), status});
+  }
+  return rows;
+}
+
+static bool JNI_ExtensionUtilBridge_SetPrivateAccess(
+    JNIEnv* env, Profile* profile, const std::string& id,
+    const std::string& version, bool enable) {
+  if (!profile || !profile->IsRegularProfile() || profile->IsOffTheRecord()) {
+    return false;
+  }
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  const auto* item = registry ? registry->GetInstalledExtension(id) : nullptr;
+  if (!item || !UserExtension(*item) || item->VersionString() != version ||
+      !extensions::util::CanBeIncognitoEnabled(item) ||
+      (!registry->enabled_extensions().Contains(id) &&
+       (enable || !registry->disabled_extensions().Contains(id)))) {
+    return false;
+  }
+  extensions::util::SetIsIncognitoEnabled(id, profile, enable);
+  // A reload may have replaced the Extension instance.
+  return extensions::util::IsIncognitoEnabled(id, profile) == enable;
+}
+
+static bool JNI_ExtensionUtilBridge_PrivateActionAllowed(
+    JNIEnv* env, Profile* profile, const std::string& id) {
+  if (!profile || !profile->IsOffTheRecord()) {
+    return false;
+  }
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  const auto* item = registry ? registry->enabled_extensions().GetByID(id) : nullptr;
+  return item && UserExtension(*item) && extensions::util::IsIncognitoEnabled(item, profile);
+}
 
 static std::vector<std::string> JNI_ExtensionUtilBridge_UpdateSources(JNIEnv* env, Profile* profile) {
   std::vector<std::string> rows;
@@ -89,6 +156,21 @@ class RainiumHistory final : public history::HistoryServiceObserver {
   RainiumHistory(history::HistoryService* service, const base::android::JavaRef<jobject>& target)
       : target_(target) {
     observation_.Observe(service);
+    Observers().push_back(this);
+  }
+
+  ~RainiumHistory() override { std::erase(Observers(), this); }
+
+  // History services and their window observers live on the UI thread.
+  static std::vector<RainiumHistory*>& Observers() {
+    static base::NoDestructor<std::vector<RainiumHistory*>> observers;
+    return *observers;
+  }
+
+  bool Allows(history::HistoryService* service, const GURL& url) const {
+    return !observation_.IsObservingSource(service) ||
+        extensions::Java_ExtensionUtilBridge_recordNavigation(
+            base::android::AttachCurrentThread(), target_, url.spec());
   }
 
   void HistoryServiceBeingDeleted(history::HistoryService*) override {
@@ -211,6 +293,17 @@ class RainiumHistory final : public history::HistoryServiceObserver {
   base::WeakPtrFactory<RainiumHistory> weak_{this};
 };
 }  // namespace
+
+bool RainiumRecordNavigation(history::HistoryService* service, const GURL& url) {
+  if (url.SchemeIsHTTPOrHTTPS()) {
+    for (auto* observer : RainiumHistory::Observers()) {
+      if (!observer->Allows(service, url)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
 
 static int64_t JNI_ExtensionUtilBridge_WatchHistory(JNIEnv* env, Profile* profile,
     const base::android::JavaRef<jobject>& observer) {

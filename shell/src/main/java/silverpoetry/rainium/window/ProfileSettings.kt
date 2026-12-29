@@ -40,7 +40,7 @@ import silverpoetry.rainium.browser.*
 import silverpoetry.rainium.design.R as Icons
 
 internal enum class DataPage(val label: String) : NavKey {
-    PERMISSIONS("网站权限"), OPEN_APPS("打开其他应用"), RESET("恢复默认设置"),
+    PRIVATE("无痕模式"), PERMISSIONS("网站权限"), OPEN_APPS("打开其他应用"), RESET("恢复默认设置"),
     CLEAR("清除浏览数据"), STORAGE("网站存储"), EXPORT("导出备份"), IMPORT("导入备份")
 }
 
@@ -60,24 +60,28 @@ private fun DataSettingsPage(
     val current = profile.profile
     val title = page?.label ?: SettingPage.DATA.title
     SettingsPageFrame(title, if (page == null) "返回设置" else "返回隐私与数据", back,
-        scrollState = if (current != null && page == null) rememberScrollState() else null,
+        scrollState = if (page == null || page == DataPage.PRIVATE) rememberScrollState() else null,
         glassEnabled = actions.options[Option.DOCK_BLUR],
         modifier = Modifier.semantics { paneTitle = title }) {
         val bounds = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = silverpoetry.rainium.design.preferenceGutter)
-        if (current == null) {
-            Text("请切换到普通标签页后管理浏览数据。", bounds.padding(top = 16.dp))
-        } else when (page) {
-            DataPage.PERMISSIONS, DataPage.OPEN_APPS ->
-                WebsiteChoices(page, current, actions, bounds.weight(1f))
-            DataPage.RESET -> RestoreDefaults(actions, bounds.weight(1f))
-            DataPage.STORAGE -> SiteStorage(profile, current, bounds.weight(1f))
-            DataPage.EXPORT, DataPage.IMPORT -> actions.transfer?.let {
-                BackupPage(actions, it, page == DataPage.IMPORT, bounds.weight(1f))
-            }
-            DataPage.CLEAR -> ClearDataPage(profile, current, bounds.weight(1f))
-            null -> Column(bounds.padding(
-                top = if (silverpoetry.rainium.design.LocalMiuix.current && back != null) 16.dp else 0.dp, bottom = 24.dp),
+        if (page == null || page == DataPage.PRIVATE) {
+            Column(bounds.padding(
+                top = if (LocalMiuix.current && back != null) 16.dp else 0.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                if (page == DataPage.PRIVATE) {
+                    PrivateSettings(actions)
+                    return@Column
+                }
+                SettingsGroup("浏览偏好") {
+                    SettingLink(DataPage.PRIVATE.label, "书签、历史记录、主页图标和扩展", R.drawable.ic_history) {
+                        route(DataPage.PRIVATE)
+                    }
+                }
+                if (current == null) {
+                    Text("请切换到普通标签页后管理其他浏览数据。", Modifier.padding(horizontal = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    return@Column
+                }
                 SettingsGroup("网站与应用") {
                     SettingLink(DataPage.PERMISSIONS.label, "查看或撤销各网站的权限和内容设置", R.drawable.ic_site) {
                         route(DataPage.PERMISSIONS)
@@ -116,6 +120,18 @@ private fun DataSettingsPage(
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        } else if (current == null) {
+            Text("请切换到普通标签页后管理浏览数据。", bounds.padding(top = 16.dp))
+        } else when (page) {
+            DataPage.PERMISSIONS, DataPage.OPEN_APPS ->
+                WebsiteChoices(page, current, actions, bounds.weight(1f))
+            DataPage.RESET -> RestoreDefaults(actions, bounds.weight(1f))
+            DataPage.STORAGE -> SiteStorage(profile, current, bounds.weight(1f))
+            DataPage.EXPORT, DataPage.IMPORT -> actions.transfer?.let {
+                BackupPage(actions, it, page == DataPage.IMPORT, bounds.weight(1f))
+            }
+            DataPage.CLEAR -> ClearDataPage(profile, current, bounds.weight(1f))
+            DataPage.PRIVATE -> Unit // Rendered without requiring a regular profile.
         }
     }
 }

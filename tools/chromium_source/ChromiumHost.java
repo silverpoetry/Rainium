@@ -72,6 +72,8 @@ public final class ChromiumHost implements SourceTabs {
     private @Nullable FaviconHelper mHomeFavicons;
     private final SourceDownloads mDownloads = new SourceDownloads();
     private final Runnable mDispatch = this::dispatch;
+    private @Nullable WebContents mPendingSurface;
+    private @Nullable Runnable mSurfaceCommit;
     private final org.chromium.base.Callback<Boolean> mFullscreen = value -> schedule();
     private @Nullable SourceViewport mViewport;
     private @Nullable TabModelSelectorTabObserver mObserver;
@@ -140,6 +142,7 @@ public final class ChromiumHost implements SourceTabs {
 
     private final @Nullable ChromeAndroidTask mTask;
     private @Nullable SourceExtensions mExtensions;
+    private boolean mLibraryBound;
 
     public ChromiumHost(WindowPort port, @Nullable ChromeAndroidTask task) {
         this(port, task, null);
@@ -194,7 +197,13 @@ public final class ChromiumHost implements SourceTabs {
 
     private final TabModelObserver mModels = new TabModelObserver() {
         @Override public void didSelectTab(Tab tab, int type, int lastId) {
-            if (lastId != tab.getId()) appLinks().cancel();
+            if (lastId != tab.getId()) {
+                appLinks().cancel();
+                // Creation can start the request before the selector changes.
+                // Give the incoming renderer its dimensions in this callback,
+                // without waiting for the coalesced window update or attachment.
+                mPort.prepareViewport(tab.getWebContents());
+            }
             sessionChanged();
         }
         @Override public void didMoveTab(Tab tab, int newIndex, int oldIndex) { sessionChanged(); }
@@ -211,8 +220,12 @@ public final class ChromiumHost implements SourceTabs {
                 appLinks().cancelFor(tab.getId());
                 sessionChanged();
             }
-            @Override public void onShown(Tab tab, int type) { schedule(); }
+            @Override public void onShown(Tab tab, int type) {
+                mPort.prepareViewport(tab.getWebContents());
+                schedule();
+            }
             @Override public void onContentChanged(Tab tab) {
+                if (tab == current()) mPort.prepareViewport(tab.getWebContents());
                 appLinks().cancelFor(tab.getId());
                 schedule();
             }
@@ -323,6 +336,7 @@ public final class ChromiumHost implements SourceTabs {
             bindGestures(null);
             appLinks().cancel();
             mMedia.observe(null);
+            cancelSurfaceCommit();
             mRoot.removeCallbacks(mDispatch);
             mRoot.removeCallbacks(mSyncSurface);
             mPosted = false;
@@ -412,11 +426,56 @@ public final class ChromiumHost implements SourceTabs {
         }
     }
 
+    private void cancelSurfaceCommit() {
+        var callback = mSurfaceCommit;
+        mPendingSurface = null;
+        mSurfaceCommit = null;
+        if (callback != null) {
+            mRoot.removeCallbacks(callback);
+            if (android.os.Build.VERSION.SDK_INT >= 29 && mRoot.getViewTreeObserver().isAlive()) {
+                mRoot.getViewTreeObserver().unregisterFrameCommitCallback(callback);
+            }
+        }
+    }
+
+    // ThinWebView clears its SurfaceView synchronously on attachment. Wait for
+    // the window covering it to submit a frame first, including on 120 Hz panels.
+    private void handoffSurface(Tab tab, WebContents page) {
+        mPort.prepareViewport(page);
+        mPendingSurface = page;
+        Runnable commit = new Runnable() {
+            @Override public void run() {
+                if (mSurfaceCommit != this) return;
+                cancelSurfaceCommit();
+                if (mActive && mViewport != null && current() == tab && currentPage() == page
+                        && !mActivity.isFinishing() && !mActivity.isDestroyed()) {
+                    mPort.present(tab);
+                    mPort.presentFrame(page);
+                    schedule();
+                }
+            }
+        };
+        mSurfaceCommit = commit;
+        mRoot.postOnAnimation(() -> {
+            if (mSurfaceCommit != commit) return;
+            if (android.os.Build.VERSION.SDK_INT >= 29 && mRoot.isHardwareAccelerated()
+                    && mRoot.isAttachedToWindow()) {
+                mRoot.getViewTreeObserver().registerFrameCommitCallback(commit);
+                mRoot.invalidate();
+            } else {
+                mRoot.postOnAnimation(commit);
+            }
+        });
+        // Do not strand a restored activity if Android skips a frame while hidden.
+        mRoot.postDelayed(commit, 180);
+    }
+
     private void dispatch() {
         mPosted = false;
         if (!mActive || mViewport == null || mActivity.isFinishing() || mActivity.isDestroyed()) return;
         Tab tab = current();
         if (tab == null) {
+            cancelSurfaceCommit();
             bindSelection(null, null);
             bindGestures(null);
             mMedia.observe(null);
@@ -429,28 +488,41 @@ public final class ChromiumHost implements SourceTabs {
         WebContents page = tab.getWebContents();
         if (page != null && page.isDestroyed()) page = null;
         boolean web = page != null && !homeTab(tab);
-        mPort.present(web ? tab : null);
+        if (mPendingSurface != null && (!web || mPendingSurface != page)) cancelSurfaceCommit();
+        boolean waitForWindow = web && tab.isLoading() && mViewport.needsSurfaceHandoff(tab.getId());
+        if (!waitForWindow && mPendingSurface == null) mPort.present(web ? tab : null);
         bindSelection(tab, web ? page : null);
         bindGestures(web && mTracking != ScrollTracking.OFF ? page : null);
         mMedia.observe(web ? page : null);
         if (mFinding != null && (tab != mFinding || page != mFindPage)) finishFind();
-        if (mTask != null && mExtensions == null && !tab.isOffTheRecord()) {
-            var profile = tab.getProfile();
+        // Each profile owns a separate native toolbar, commands and popup. The
+        // Android task reuses and destroys these features with their profile.
+        var profile = tab.getProfile();
+        if (mExtensions != null && !mExtensions.owns(profile)) {
+            mExtensions.disconnect();
+            mExtensions = null;
+        }
+        if (mTask != null && mExtensions == null) {
             if (ExtensionUi.isEnabled(profile)) {
-                mWindow.bindLibrary(new SourceLibrary(profile));
+                if (!mLibraryBound && !tab.isOffTheRecord()) {
+                    mWindow.bindLibrary(new SourceLibrary(profile));
+                    mLibraryBound = true;
+                }
                 var window = mPort.window();
+                SourceExtensions.registerWindow(mTask, profile, window);
                 mExtensions = (SourceExtensions) mTask.addFeature(
                         new ChromeAndroidTaskFeatureKey(SourceExtensions.class, profile, window),
                         () -> new SourceExtensions(mActivity, mTask, profile, window, this::schedule));
             }
         }
         if (mExtensions != null) {
-            mExtensions.focus(mViewport, tab.isOffTheRecord() ? null : currentPage());
+            mExtensions.focus(mViewport, currentPage());
         }
         mViewport.update(rows, tab.getId(), tab.canGoBack(), tab.canGoForward(), tab.isLoading(),
                 web ? page.getNavigationController().getUseDesktopUserAgent() : null,
                 web ? SecurityStateModel.getSecurityLevelForWebContents(page) : 0,
                 web && (page.isFullscreenForCurrentTab() || mPort.fullscreen()));
+        if (waitForWindow && page != null) handoffSurface(tab, page);
         if (tab.getId() != mExternal) {
             mExternal = Tab.INVALID_TAB_ID;
             mSharedText = null;
@@ -762,6 +834,27 @@ public final class ChromiumHost implements SourceTabs {
 
     @Override public boolean transfer(String id, silverpoetry.rainium.browser.DownloadCommand command) {
         return mDownloads.control(id, command);
+    }
+
+    @Override public List<String> privateExtensions() {
+        Tab tab = current();
+        return tab == null ? List.of()
+                : ExtensionUtilBridge.privateExtensions(tab.getProfile().getOriginalProfile());
+    }
+
+    @Override public boolean setPrivateAccess(String id, String version, boolean enable) {
+        Tab tab = current();
+        if (!mActive || tab == null) return false;
+        boolean saved = ExtensionUtilBridge.setPrivateAccess(
+                tab.getProfile().getOriginalProfile(), id, version, enable);
+        schedule();
+        return saved;
+    }
+
+    @Override public boolean matchesAction(int key, String url) {
+        Tab tab = current();
+        return mActive && tab != null && tab.getId() == key && mExtensions != null
+                && mExtensions.owns(tab.getProfile()) && tab.getUrl().getSpec().equals(url);
     }
 
     @Override public List<silverpoetry.rainium.chromium.SourceAction> actions() {

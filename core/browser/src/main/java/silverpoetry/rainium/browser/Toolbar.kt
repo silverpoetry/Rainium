@@ -47,7 +47,7 @@ data class Toolbar(
         require(buttons.containsAll(anchors) && choices.containsAll(buttons))
         require(pageButtons.isEmpty() || kind == ToolbarKind.TABLET && ADDRESS !in pageButtons && buttons.containsAll(pageButtons))
         require(holds.all { (key, action) -> key in buttons && action in shortcuts && action != key })
-        require(swipes.all { (button, action) -> button in DockLayout.choices && action in swipeActions && action != button })
+        require(swipes.all { (button, action) -> button in DockLayout.choices && action in shortcuts && action != button })
     }
 
     val slots: List<BrowserCommand?> get() {
@@ -144,15 +144,17 @@ data class Toolbar(
     }
 
     fun visibleMenu(home: Boolean, mode: BrowsingMode, canBack: Boolean, canForward: Boolean,
-        enabled: Set<String>): List<MenuEntry> {
-        val tools = pins.visible(home, mode, canBack, canForward)
+        enabled: Set<String>, privateVisibility: PrivateVisibility = PrivateVisibility()): List<MenuEntry> {
+        val tools = pins.visible(home, mode, canBack, canForward, privateVisibility)
         // Home keeps the Extensions tool, but there is no page to run an action on.
         // Project only commands so saved pins stay in place for the next web page.
-        if (home || mode != BrowsingMode.REGULAR) return tools.map(MenuEntry::Tool)
-        return withDefaultActions(enabled).menu.filter {
+        // The private toolbar receives only actions from the off-the-record profile.
+        if (home) return tools.map(MenuEntry::Tool)
+        val active = if (mode == BrowsingMode.PRIVATE) enabled intersect privateVisibility.extensionIds else enabled
+        return withDefaultActions(active).menu.filter {
             when (it) {
                 is MenuEntry.Tool -> it.command in tools
-                is MenuEntry.Addon -> it.id in enabled
+                is MenuEntry.Addon -> it.id in active
             }
         }
     }
@@ -190,9 +192,7 @@ data class Toolbar(
         val anchors = setOf(MENU, ADDRESS, TABS)
         val choices = listOf(BACK, FORWARD, MENU, ADDRESS, TABS, HOME, REFRESH, NEW_TAB, HISTORY,
             BOOKMARKS, SAVE_BOOKMARK, SHARE, SITE, EXTENSIONS, SEARCH_SETTINGS)
-        val shortcuts = choices + listOf(NEW_PRIVATE, CLOSE_TAB, NEXT_TAB, PREVIOUS_TAB)
-        val swipeActions = listOf(TABS, ADDRESS, HOME, MENU, NEW_TAB, NEW_PRIVATE, HISTORY, BOOKMARKS,
-            DOWNLOADS, FIND, SAVE_BOOKMARK, REFRESH, NEXT_TAB, PREVIOUS_TAB, SHARE, EXTENSIONS, CLOSE_TAB)
+        val shortcuts = choices + listOf(NEW_PRIVATE, CLOSE_TAB, NEXT_TAB, PREVIOUS_TAB, DOWNLOADS, FIND)
 
         fun defaultSwipes(kind: ToolbarKind) =
             if (kind == ToolbarKind.PHONE) mapOf(ADDRESS to TABS) else emptyMap()

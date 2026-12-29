@@ -29,6 +29,9 @@ import silverpoetry.rainium.browser.ToolbarKind
 import silverpoetry.rainium.chromium.SourceTabs
 import silverpoetry.rainium.chromium.SourceViewport
 import silverpoetry.rainium.feature.search.SearchModel
+import silverpoetry.rainium.search.isResultPage
+import silverpoetry.rainium.search.sameSearch
+import silverpoetry.rainium.browser.BrowserOption
 import silverpoetry.rainium.local.*
 import silverpoetry.rainium.window.BrowserActions
 
@@ -82,6 +85,16 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         check(host.packageName in setOf(
             "silverpoetry.rainium.browser", "silverpoetry.rainium.source", "silverpoetry.rainium.review",
         ))
+        // The window and the native profile consult the same live policy before
+        // committing a visit. Never delete an older visit to implement a preference.
+        session.recordNavigation = { url ->
+            preferences.getBoolean(BrowserOption.SAVE_HISTORY.key, true) &&
+                (preferences.getBoolean(BrowserOption.SAVE_SEARCH_HISTORY.key, true) ||
+                    searchModel.state.value.catalog?.isResultPage(url) == false)
+        }
+        session.sameSearch = { previous, next ->
+            searchModel.state.value.catalog?.sameSearch(previous, next) == true
+        }
         session.dismissExtensions = commands::closeExtensionsMenu
         session.downloads.progress = commands::updateDownload
         session.downloads.attention = commands::updateReviews
@@ -139,7 +152,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
 
     fun bindLibrary(engine: LibraryEngine) {
         library?.close()
-        library = ProfileLibrary(engine, profile, commands, host.lifecycleScope)
+        library = ProfileLibrary(engine, profile, commands, host.lifecycleScope, session.recordNavigation)
     }
 
     fun editSharedText(text: String) = commands.editSharedText(text)

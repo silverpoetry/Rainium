@@ -11,9 +11,14 @@ import androidx.activity.ComponentActivity;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTask;
 import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeature;
+import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeatureKey;
 import org.chromium.chrome.browser.ui.extensions.ExtensionActionPopupContents;
 import org.chromium.chrome.browser.ui.extensions.ExtensionsToolbarBridge;
 import org.chromium.chrome.browser.ui.extensions.ExtensionUtilBridge;
+import org.chromium.chrome.browser.ui.extensions.browser_window_helper.ExtensionBrowserWindowHelperBridge;
+import org.chromium.chrome.browser.ui.extensions.browser_window_helper.ExtensionBrowserWindowHelperBridgeFactory;
+import org.chromium.chrome.browser.ui.extensions.windowing.ExtensionWindowControllerBridge;
+import org.chromium.chrome.browser.ui.extensions.windowing.ExtensionWindowControllerBridgeFactory;
 import org.chromium.chrome.browser.ui.toolbar.InvocationSource;
 import org.chromium.components.embedder_support.view.ContentView;
 import org.chromium.components.thinwebview.ThinWebView;
@@ -38,22 +43,45 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
     private final ComponentActivity mActivity;
     private final ActivityWindowAndroid mWindow;
     private @Nullable ActivityWindowAndroid mPopupWindow;
+    private final Profile mProfile;
     private final ExtensionsToolbarBridge mBridge;
     private final Runnable mRefresh;
     private @Nullable SourceViewport mViewport;
     private @Nullable WebContents mPage;
     private @Nullable ExtensionActionPopupContents mPopup;
+    private @Nullable String mPopupId;
     private @Nullable ThinWebView mSurface;
     private boolean mRemoved;
     private long mRevision;
+
+    // Each Chromium profile needs a window controller for tabs.get / scripting
+    // to resolve tab IDs. addFeature reuses the task's existing profile-window key.
+    static void registerWindow(ChromeAndroidTask task, Profile profile, ActivityWindowAndroid window) {
+        task.addFeature(new ChromeAndroidTaskFeatureKey(
+                ExtensionBrowserWindowHelperBridge.class, profile, window),
+                ExtensionBrowserWindowHelperBridgeFactory::create);
+        task.addFeature(new ChromeAndroidTaskFeatureKey(
+                ExtensionWindowControllerBridge.class, profile, window),
+                ExtensionWindowControllerBridgeFactory::create);
+    }
 
     SourceExtensions(ComponentActivity activity, ChromeAndroidTask task, Profile profile,
             ActivityWindowAndroid window, Runnable refresh) {
         mActivity = activity;
         mWindow = window;
         mRefresh = refresh;
+        mProfile = profile;
         mBridge = new ExtensionsToolbarBridge(task, profile);
-        ExtensionUtilBridge.ensureBundledActions(profile);
+        if (!profile.isOffTheRecord()) ExtensionUtilBridge.ensureBundledActions(profile);
+    }
+
+    boolean owns(Profile profile) {
+        return !mRemoved && mProfile == profile && profile.isNativeInitialized();
+    }
+
+    private boolean allows(String id) {
+        return !mRemoved && mViewport != null && mProfile.isNativeInitialized()
+                && (!mProfile.isOffTheRecord() || ExtensionUtilBridge.privateActionAllowed(mProfile, id));
     }
 
     @Override public void onAddedToTask(InitInfo info) {
@@ -88,9 +116,10 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
     }
 
     List<SourceAction> actions() {
-        if (mRemoved) return List.of();
+        if (mRemoved || mViewport == null || !mProfile.isNativeInitialized()) return List.of();
         List<SourceAction> actions = new ArrayList<>();
         for (String id : mBridge.getAllActionIds()) {
+            if (!allows(id)) continue;
             var action = mBridge.getAction(id, mPage);
             if (action != null) actions.add(new SourceAction(id, action.getName(), mRevision));
         }
@@ -98,7 +127,7 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
     }
 
     @Nullable Bitmap icon(String id) {
-        if (mRemoved || (mPage != null && mPage.isDestroyed())) return null;
+        if (!allows(id) || (mPage != null && mPage.isDestroyed())) return null;
         return mBridge.getIcon(id, mPage, 24, 24, mActivity.getResources().getDisplayMetrics().density);
     }
 
@@ -108,7 +137,7 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
     }
 
     boolean invoke(String id, @Nullable WebContents page) {
-        if (mRemoved || page == null || page != mPage || mBridge.getAction(id, page) == null) return false;
+        if (!allows(id) || page == null || page.isDestroyed() || page != mPage || mBridge.getAction(id, page) == null) return false;
         hideActivePopup();
         mBridge.executeUserAction(id, InvocationSource.TOOLBAR_BUTTON);
         return true;
@@ -120,11 +149,12 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
 
     @Override public void triggerPopup(String id, ExtensionActionPopupContents contents, boolean inspect) {
         hideActivePopup();
-        if (mViewport == null || mPage == null || mPage.isDestroyed() || !mViewport.openPanel(id)) {
+        if (!allows(id) || mViewport == null || mPage == null || mPage.isDestroyed() || !mViewport.openPanel(id)) {
             contents.destroy();
             return;
         }
         mPopup = contents;
+        mPopupId = id;
         WebContents page = contents.getWebContents();
         ContentView content = ContentView.createContentView(mActivity, page);
         page.setDelegates(VersionInfo.getProductVersion(), ViewAndroidDelegate.createBasicDelegate(content),
@@ -162,6 +192,7 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
         if (mPopup == null) return;
         var popup = mPopup;
         mPopup = null;
+        mPopupId = null;
         popup.setDelegate(null);
         if (mViewport != null) mViewport.dismissPanel();
         if (mSurface != null) mSurface.destroy();
@@ -176,7 +207,10 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
     @Override public void showContextMenu(String id) {}
     @Override public void onActionsInitialized() { mRefresh.run(); }
     @Override public void onActionAdded(String id) { mRefresh.run(); }
-    @Override public void onActionRemoved(String id) { mRefresh.run(); }
+    @Override public void onActionRemoved(String id) {
+        if (id.equals(mPopupId)) hideActivePopup();
+        mRefresh.run();
+    }
     @Override public void onPinnedActionsChanged() { mRefresh.run(); }
     @Override public void onActionUpdated(String id) { mRevision++; mRefresh.run(); }
     @Override public void onActiveWebContentsChanged(@Nullable WebContents page) { mRefresh.run(); }

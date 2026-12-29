@@ -32,7 +32,7 @@ import silverpoetry.rainium.platform.ShortcutPicture
 @Composable
 internal fun SiteGrid(
     layout: HomeLayout, navigate: (String) -> Unit, move: ((Int, Int) -> Unit)?,
-    pictures: Map<String, ShortcutPicture>, editor: HomeEditSession?, viewport: ReorderViewport,
+    pictures: Map<String, ShortcutPicture>, editor: HomeEditSession?, viewport: ReorderViewport, ink: Color,
 ) {
     val sites = layout.sites
     var folder by remember(sites) { mutableStateOf<String?>(null) }
@@ -73,7 +73,7 @@ internal fun SiteGrid(
         // caption independent of the theme's list typography and respect font scale.
         val labelStyle = MaterialTheme.typography.labelMedium.copy(
             fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium,
-            shadow = with(density) { Shadow(Color(0xff09182c), Offset(0f, .7.dp.toPx()), 2.2.dp.toPx()) },
+            shadow = if (ink != Color.White) null else with(density) { Shadow(Color(0xff09182c), Offset(0f, .7.dp.toPx()), 2.2.dp.toPx()) },
         )
         // One measured grid keeps a tile's composition and the same row pitch when
         // a long caption moves to a different row. No text pre-measure on startup.
@@ -96,7 +96,7 @@ internal fun SiteGrid(
                         else ShortcutFace(site.name, site.url, site.icon, 48.dp,
                             pictures[site.pictureKey], elevation = 1.dp)
                         Text(label, Modifier.graphicsLayer { alpha = labels }, style = labelStyle, textAlign = TextAlign.Center,
-                            color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

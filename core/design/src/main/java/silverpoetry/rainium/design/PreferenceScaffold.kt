@@ -6,6 +6,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -53,7 +55,22 @@ fun PreferenceScaffold(
         val density = LocalDensity.current
         val usable = maxHeight - with(density) { safe.getTop(this).toDp() }
         val large = expand && maxWidth >= 326.dp && usable >= 490.dp && density.fontScale <= 1.36f
-        val behavior = if (miuix && large && collapseOnScroll) MiuixScrollBehavior() else null
+        val behavior = if (miuix && large && collapseOnScroll) MiuixScrollBehavior(
+            canScroll = { scrollState == null || !scrollState.canScrollBackward },
+        ) else null
+        if (behavior != null && scrollState != null) {
+            // Saving a list position, changing the style and leaving a child page
+            // can recreate the bar without any nested-scroll callbacks. A scrolled
+            // list always owns the collapsed title, even on a short return fling.
+            val header = behavior.state
+            LaunchedEffect(header, scrollState) {
+                snapshotFlow {
+                    val limit = header.heightOffsetLimit
+                    if (scrollState.canScrollBackward && limit < 0f && limit > -Float.MAX_VALUE &&
+                        header.heightOffset > limit) limit else null
+                }.collect { limit -> if (limit != null) header.heightOffset = limit }
+            }
+        }
         val frame = Modifier.fillMaxSize().then(if (behavior == null) Modifier else
             Modifier.nestedScroll(behavior.nestedScrollConnection))
         if (scrollState != null && glassEnabled && supportsGlass()) {

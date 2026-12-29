@@ -103,7 +103,8 @@ fun BrowserScreen(browser: BrowserViewport, state: WindowState, catalog: SearchC
     val icons = if (visibleMode == BrowsingMode.REGULAR) browser.icons else null
     CompositionLocalProvider(
         LocalSiteIcons provides icons,
-        LocalShortcutStore provides homeStore.takeIf { visibleMode == BrowsingMode.REGULAR },
+        LocalShortcutStore provides homeStore.takeIf { visibleMode == BrowsingMode.REGULAR ||
+            visibleMode == BrowsingMode.PRIVATE && actions.options[Option.PRIVATE_SITES] },
     ) {
         BrowserStyle(actions.options[Option.MIUIX], PrivateBrowserColors.takeIf { visibleMode == BrowsingMode.PRIVATE },
             popupBlur = actions.options[Option.DOCK_BLUR]) {
@@ -127,7 +128,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     window: WindowLayout, frame: androidx.compose.ui.unit.DpSize, initial: FirstLayout?) {
     val previews = remember(browser) { TabPreviews() }
     SideEffect { previews.update(state) }
-    val commands = remember(state, browser) { actions.context() }
+    val commands = remember(state, browser, actions.options.privateVisibility) { actions.context() }
     val online = browser.policy.online
     val scanner = androidx.compose.ui.platform.LocalContext.current.applicationContext as? ScannerHost
     var preferencesOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -214,7 +215,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     }
     val colors = MaterialTheme.colorScheme
     val mode = state.selected?.mode ?: BrowsingMode.REGULAR
-    val choices = if (mode == BrowsingMode.REGULAR) state.extensionActions else emptyList()
+    val choices = state.extensionActions
     val homePins = if (online && homeStore != null) {
         rememberHomePins(homeStore) { layout = it }.takeIf {
             mode == BrowsingMode.REGULAR && layout != null && homeEdit == null
@@ -327,7 +328,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val settingsMotion = rememberPageMotion(preferencesOpen)
     val downloadsMotion = rememberPageMotion(inDownloads)
     val libraryMotion = rememberPageMotion(inLibrary)
-    val canShowLibrary = inLibrary && commands.mode == BrowsingMode.REGULAR && commands.enabled(checkNotNull(panel))
+    LaunchedEffect(state.selected) { actions.forgetDetachedLibrary(state.selected) }
+    val canShowLibrary = inLibrary && actions.library.owner == state.selected && commands.enabled(checkNotNull(panel))
     val searchMotion = rememberPageMotion(searchSettingsOpen)
     val toolbarMotion = rememberPageMotion(editingBar)
     val document = if (panel == OPEN_FILE) rememberDocumentRoute(actions.document) else null
@@ -381,15 +383,29 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val sampleEdges = (online || window.floating) &&
         !immersivePlayer && certificate == null
     val edge = pageEdge(browser, state, sampleEdges, samplePage, viewport, backdropUpdates)
+    // Never paint another document behind a newly published address. A new
+    // surface has no useful pixels until its first compositor acknowledgement.
+    // Carry only a tone within the current mode, never a bitmap or previous URL.
+    var lastEdge by remember(browser, mode) { mutableStateOf<Color?>(null) }
+    val enteringTab = preparing && !fromHome && certificate == null
+    if (!enteringTab) SideEffect { lastEdge = edge?.top }
+    val launchTone = if (enteringTab && webUnderlay)
+        lastEdge ?: colors.surfaceVariant
+    else null
     val orientation = androidx.compose.ui.platform.LocalLayoutDirection.current
     val toolbarWidth = with(LocalDensity.current) {
         (frame.width.roundToPx() - insets.getLeft(this, orientation) - insets.getRight(this, orientation))
             .coerceAtLeast(0).toDp().value.toInt()
     }
     val barMode = actions.overviewMode ?: mode
+    val homeWallpaper = (homeEdit?.framing ?: (homeEdit?.draft ?: layout)?.style?.wallpaper(
+        mode == BrowsingMode.PRIVATE || homeEdit?.framingPrivate == true))?.forAppearance(darkSystemTheme)
+    val darkHomeInk = homeWallpaper?.solidInk?.let { it != Color.White }.takeIf { homeVisible }
     val darkStatusIcons = when {
         immersivePlayer || scannerVisible -> false
         plainBars || certificate != null -> !darkSystemTheme && barMode != BrowsingMode.PRIVATE
+        launchTone != null -> launchTone.luminance() >= .179f
+        darkHomeInk != null -> darkHomeInk
         homeEdit != null -> false
         window.floatingTop && homeVisible -> false
         !homeVisible && (!webUnderlay || state.extensionManager || state.failure != null ||
@@ -402,6 +418,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     }
     val darkNavigationIcons = when {
         immersivePlayer || scannerVisible -> false
+        !plainBars && darkHomeInk != null -> darkHomeInk
         !plainBars && window.floating && homeVisible -> false
         !plainBars && (window.floating || tabletWindow) && edge?.bottom != null -> edge.bottom.luminance() >= .179f
         else -> !darkSystemTheme && barMode != BrowsingMode.PRIVATE
@@ -460,7 +477,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val transparentTools = homeCommands != null
             val displayed = editor?.draft ?: layout
             val privateWallpaper = mode == BrowsingMode.PRIVATE || editor?.framingPrivate == true
-            val style = editor?.framing ?: displayed?.style?.wallpaper(privateWallpaper) ?: WallpaperStyle()
+            val style = homeWallpaper ?: WallpaperStyle()
             val customPicture = online &&
                 homeVisible && style.picture != null
             val wallpaperSize = remember(viewport) {
@@ -473,7 +490,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val homeImageReady = decoded.ready
             val homeContentReady = homeReady && homeImageReady && toolbarLoaded
             // Retain only an identity in the preview cache, never a wallpaper or layout.
-            val homeIdentity = remember(displayed, picture, window.kind, actions.options[Option.HOME_EDIT],
+            val homeIdentity = remember(displayed, picture, style.solid, window.kind, actions.options[Option.HOME_EDIT],
                 actions.options[Option.HOME_EDIT_LEFT]) { Any() }
             SideEffect { previews.homeLayout = homeIdentity }
             if (overview != null) {
@@ -684,7 +701,17 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 actions.options[Option.DOCK_BLUR] && supportsGlass()) rememberGlassSource() else null
             // A popup can require a full-page sample even with immersion off.
             // That sample belongs to the popup, never the opaque tablet rail.
+            // The first page-band read belongs to the new document. Keep
+            // the rail on the same material until the read has succeeded.
+            val pendingGlass = if (topGlass && glass?.source == null &&
+                actions.options[Option.DOCK_BLUR] && supportsGlass()) {
+                val tone = launchTone ?: edge?.top ?: lastEdge ?: colors.surfaceContainerLow
+                val sample = rememberGlassSource { drawRect(tone) }
+                Spacer(Modifier.matchParentSize().glassSource(sample))
+                sample
+            } else null
             val toolbarGlass = when {
+                pendingGlass != null -> pendingGlass
                 solidBar -> localGlass
                 wide && !homeVisible && !topGlass -> null
                 else -> glass?.source
@@ -728,6 +755,12 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 }
                 onDispose { if (observe) browser.observeScroll(null) }
             }
+            if (enteringTab) {
+                val paper = if (mode == BrowsingMode.PRIVATE) Color(0xFF142333) else colors.surfaceContainerLow
+                val top = launchTone ?: paper
+                Spacer(Modifier.matchParentSize().background(Brush.verticalGradient(
+                    0f to top, .12f to top, .58f to paper)))
+            }
             // Only the interactive column starts at the safe edge. The native
             // surface reaches through that edge without scaling the document.
             Column(Modifier.fillMaxSize()
@@ -747,7 +780,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         if (homeCommands == null && !groupedTop) {
                             Spacer(Modifier.matchParentSize().background(if (mode == BrowsingMode.PRIVATE)
                                 colors.surfaceContainerLowest else colors.surfaceContainer))
-                        } else if (topGlass) {
+                        } else if (topGlass && !enteringTab) {
                             StatusLegibility(statusHeight, edge?.top, darkStatusIcons)
                         }
                         Column(Modifier.fillMaxWidth().windowInsetsPadding(statusInset.only(WindowInsetsSides.Top))) {
@@ -779,7 +812,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         // A SurfaceView punches through the window background.
                         // Keep its compositor running, but do not expose its old
                         // buffer through the home while waiting for the new frame.
-                        .drawWithContent { if (!homeVisible) drawContent() }
+                        .drawWithContent { if (!homeVisible && !enteringTab) drawContent() }
                         .layout { measurable, constraints ->
                             val rail = topMotion?.heightPx() ?: railHeight
                             val origin = if (webWindow) statusHeight + rail else 0
@@ -817,8 +850,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     }
                     // Cover Chromium's entire surface until the destination presents a frame.
                     // Only interactive controls avoid the dock and the system gesture inset.
-                    if (preparing) Surface(Modifier.matchParentSize(), color = colors.surface) {
-                        if (online && fromHome) {
+                    if (preparing && fromHome) Surface(Modifier.matchParentSize(), color = colors.surface) {
+                        if (online) {
                             val width = frame.width
                             val height = frame.height
                             Box(Modifier.fillMaxSize().clipToBounds()
@@ -833,7 +866,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                 HomeBackdrop(style, wallpaper, privateWallpaper)
                                 if (wallpaper != null && !wide) StatusContrast()
                             }
-                        } else if (online) HomeBackdrop(style, picture, privateWallpaper)
+                        }
                     }
                     ViewportControls(Modifier.matchParentSize().padding(bottom = protectedBottom), glass?.source) {
                         if (selectionVisible) {
@@ -929,33 +962,37 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                 // Freeze input, not geometry. Removing the edit affordances or
                                 // the empty site row would reflow the home before first paint.
                                 Box(if (interactive) arrival else Modifier.blockMovingTouches(true).clearAndSetSemantics {}) {
-                                    LocalHome(privateWallpaper, { if (interactive) actions.run(HOME_SEARCH) },
-                                        displayed ?: HomeLayout(),
-                                        // Keep the captured minute for a long pull, resume the live
-                                        // clock when leaving the grid, before the page expands.
-                                        contentRendering.active && (overview == null || overview.returningState.value),
-                                        actions.options[Option.HOME_EDIT], actions.options[Option.HOME_EDIT_LEFT],
-                                        if (layout != null || readFailed) ({
-                                            val saved = layout
-                                            when {
-                                                !interactive || homeEdit != null -> null
-                                                saved == null -> { editError = true; null }
-                                                else -> HomeEditSession(saved).also { homeEdit = it }
+                                    // Only saved shortcut tiles may resolve their local pictures in a private tab.
+                                    val siteIcons = browser.icons.takeIf { !privateWallpaper || commands.privateVisibility.sites }
+                                    CompositionLocalProvider(LocalSiteIcons provides siteIcons) {
+                                        LocalHome(privateWallpaper, commands.privateVisibility.sites, { if (interactive) actions.run(HOME_SEARCH) },
+                                            displayed ?: HomeLayout(),
+                                            // Keep the captured minute for a long pull, resume the live
+                                            // clock when leaving the grid, before the page expands.
+                                            contentRendering.active && (overview == null || overview.returningState.value),
+                                            actions.options[Option.HOME_EDIT], actions.options[Option.HOME_EDIT_LEFT],
+                                            if (layout != null || readFailed) ({
+                                                val saved = layout
+                                                when {
+                                                    !interactive || homeEdit != null -> null
+                                                    saved == null -> { editError = true; null }
+                                                    else -> HomeEditSession(saved).also { homeEdit = it }
+                                                }
+                                            }) else null,
+                                            { if (interactive) navigate(it) }, picture, state.restorableTabs, editing,
+                                            { homeSlot = it }, kind, homeCommands, homePins,
+                                            if (online && scanner != null && editor == null && !editing) {
+                                                { scanning = true }
+                                            } else null,
+                                            { from, to ->
+                                                val saved = layout
+                                                if (interactive && editor == null && saved != null && mode == BrowsingMode.REGULAR) {
+                                                    homeEdit = HomeEditSession(saved).apply { editTile(from, to) }
+                                                }
+                                            }) {
+                                                if (interactive) browser.restoreSession()
                                             }
-                                        }) else null,
-                                        { if (interactive) navigate(it) }, picture, state.restorableTabs, editing,
-                                        { homeSlot = it }, kind, homeCommands, homePins,
-                                        if (online && scanner != null && editor == null && !editing) {
-                                            { scanning = true }
-                                        } else null,
-                                        { from, to ->
-                                            val saved = layout
-                                            if (interactive && editor == null && saved != null && mode == BrowsingMode.REGULAR) {
-                                                homeEdit = HomeEditSession(saved).apply { editTile(from, to) }
-                                            }
-                                        }) {
-                                            if (interactive) browser.restoreSession()
-                                        }
+                                    }
                                     if (!interactive) Spacer(Modifier.matchParentSize().pointerInput(Unit) {
                                         awaitPointerEventScope {
                                             while (true) awaitPointerEvent().changes.forEach { it.consume() }
@@ -994,7 +1031,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     controls()
                 }
             }
-            if (!wide && webWindow && !homeVisible) {
+            if (!wide && webWindow && !homeVisible && !enteringTab) {
                 StatusLegibility(statusHeight, edge?.top, darkStatusIcons)
             }
             CompositionLocalProvider(LocalGlassSource provides glass?.popupSource) {
@@ -1026,7 +1063,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 CompositionLocalProvider(LocalGlassSource provides glass?.popupSource) {
                     val source = if (homeInput) InputSource.HOME else InputSource.ADDRESS_BAR
                     val homeAnchor = if (homeInput) homeSlot?.translate(-paneOrigin) else null
-                    AddressPanel(state, catalog, browser, source, actions.bookmarks,
+                    AddressPanel(state, catalog, browser, source, actions.bookmarks, actions.options,
                         if (homeInput) homeAnchor?.top else if (wide) barY - paneOrigin.y else null, actions.sharedText,
                         wide, if (homeInput) homeAnchor.takeIf { window.floating || groupedTop } else addressSlot,
                         navigate, actions::dismiss,
@@ -1167,21 +1204,25 @@ private fun LibraryNavigation(actions: BrowserActions, state: WindowState, brows
         LaunchedEffect(panel) { actions.dismiss() }
         return
     }
-    if (commands.mode != BrowsingMode.REGULAR) return
+    val selected = if (requested) panel else previous
+    if (actions.library.owner != state.selected || selected == null || !commands.enabled(selected)) return
     PageSlide(motion, requested) {
-        val selected = if (requested) panel else previous
-        key(actions.library) {
-            LibraryPager(actions, selected == HISTORY, commands.enabled(BOOKMARKS) && commands.enabled(HISTORY)) { history, ui ->
-                if (history) browser.historyStore?.let { store ->
-                    HistoryPanel(actions, ui, store, { actions.openFromCollection(HISTORY, it.url) },
-                        actions::dismiss, homePins)
-                } else actions.bookmarks?.let { store ->
-                    val page = remember(state.address, state.title, state.selected, state.home, state.loading, state.failure) {
-                        Bookmark.fromPage(state)
-                    }
-                    BookmarkPanel(actions, ui, store, page,
-                        { actions.openFromCollection(BOOKMARKS, it.url) }, actions::dismiss, homePins) { list ->
-                        list.all { item -> browser.open(BrowsingMode.REGULAR); browser.navigate(item.url) }
+        CompositionLocalProvider(LocalSiteIcons provides browser.icons) {
+            key(actions.library) {
+                LibraryPager(actions, selected == HISTORY, commands.enabled(BOOKMARKS) && commands.enabled(HISTORY)) { history, ui ->
+                    if (history) browser.historyStore?.let { store ->
+                        HistoryPanel(actions, ui, store, { actions.openFromCollection(HISTORY, it.url) },
+                            actions::dismiss, homePins)
+                    } else actions.bookmarks?.let { store ->
+                        val page = remember(state.address, state.title, state.selected, state.home, state.loading, state.failure) {
+                            Bookmark.fromPage(state)
+                        }
+                        BookmarkPanel(actions, ui, store, page,
+                            { actions.openFromCollection(BOOKMARKS, it.url) }, actions::dismiss, homePins) { list ->
+                            val ctx = actions.context()
+                            ctx.enabled(BOOKMARKS) && ctx.state.selected == actions.library.owner &&
+                                list.all { item -> browser.open(ctx.mode); browser.navigate(item.url) }
+                        }
                     }
                 }
             }
@@ -1333,9 +1374,11 @@ private fun PreparedMenu(
 /** Keep the document visible behind status icons, including over a gradient. */
 @Composable
 private fun StatusLegibility(heightPx: Int, tone: Color?, darkIcons: Boolean) {
-    if (heightPx <= 0) return
+    // The compositor already paints this area. Until the document confirms
+    // an edge, leave it untouched instead of tinting a dark header white.
+    if (heightPx <= 0 || tone == null) return
     StatusLegibility(with(LocalDensity.current) { heightPx.toDp() },
-        tone ?: if (darkIcons) Color.White else Color.Black, if (darkIcons) .44f else .54f)
+        tone, if (darkIcons) .44f else .54f)
 }
 
 @Composable

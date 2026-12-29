@@ -71,7 +71,10 @@ internal fun pageEdge(browser: BrowserViewport, state: WindowState, allowed: Boo
             frames.close()
         }
     }
-    val top = colors.top ?: state.firstFrameTopArgb?.let { Color(it) } ?: previous
+    // A provisional URL or cached origin is not evidence that the new
+    // document painted this frame. Keep the outgoing edge until the handoff.
+    val top = colors.top ?: if (state.showProgress || state.awaitingFirstFrame) previous
+        else state.firstFrameTopArgb?.let { Color(it) } ?: previous
     if (top == null && (exhausted || state.address.isEmpty() && !state.loading && !state.awaitingFirstFrame)) return null
     return colors.copy(top = top)
 }

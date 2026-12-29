@@ -101,6 +101,9 @@ internal fun ToolbarSurfaces(
     val ink = MaterialTheme.colorScheme.onSurface
     val privateMode = commands.mode == BrowsingMode.PRIVATE
     val liquid = actions.options[Option.LIQUID_BAR] && actions.options[Option.DOCK_BLUR]
+    val lens = remember(actions.gestures, wide, liquid) {
+        { if (liquid && !wide) actions.gestures.refraction else 0f }
+    }
     val hasIcon = motion != null && !privateMode && caution == null && !compactHost
     val compact = motion?.compact == true
     val slot = fit.addressIndex
@@ -108,12 +111,12 @@ internal fun ToolbarSurfaces(
     val pageEnd = fit.cells.lastIndex - slot - fit.toolCount + if (shortcut) 1 else 0
     Layout(modifier = Modifier.fillMaxWidth().height(if (wide) TabletNavigationHeight else NavigationRowHeight),
         content = {
-            Box { if (fit.navigationCount > 0) NavigationSurface(Modifier.fillMaxSize(), color, liquid) {} }
-            Box { if (fit.toolCount > 0 || top?.newTab == true) NavigationSurface(Modifier.fillMaxSize(), color, liquid) {} }
+            Box { if (fit.navigationCount > 0) NavigationSurface(Modifier.fillMaxSize(), color, liquid, lens) {} }
+            Box { if (fit.toolCount > 0 || top?.newTab == true) NavigationSurface(Modifier.fillMaxSize(), color, liquid, lens) {} }
             // Keep measuring the source slot while its editor is visible. The
             // address, favicon and compact hit target belong to one owner.
             Box(if (wide) modifier else Modifier) {
-                if (!editingAddress) NavigationSurface(Modifier.fillMaxSize(), color, liquid) {
+                if (!editingAddress) NavigationSurface(Modifier.fillMaxSize(), color, liquid, lens) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                         PageProgress(loading, Modifier.retreat(motion?.progress))
                     }
@@ -194,7 +197,15 @@ internal fun ToolbarSurfaces(
                 begin.placeRelativeWithLayer(0, sideY, layerBlock = fade)
                 last.placeRelativeWithLayer(width - end, sideY, layerBlock = fade)
             }
-            surface.placeRelative(pillX, cy - pillHeight / 2)
+            if (liquid && !wide) {
+                surface.placeRelativeWithLayer(pillX, cy - pillHeight / 2) {
+                    val pull = lens()
+                    translationX = pull * 2.5.dp.toPx()
+                    scaleX = 1f + kotlin.math.abs(pull) * .014f
+                    scaleY = 1f + kotlin.math.abs(pull) * .055f
+                    outsets = FloatingSurfaceOutsets
+                }
+            } else surface.placeRelative(pillX, cy - pillHeight / 2)
             if (text != null) {
                 val hostStart = left + before + 6.dp.roundToPx() + iconSpace
                 val room = (available - iconSpace - textWidth).coerceAtLeast(0)
@@ -202,11 +213,15 @@ internal fun ToolbarSurfaces(
                     else hostStart + room / 2
                 val x = lerp(from, (width - textWidth) / 2, p)
                 text.placeRelativeWithLayer(x, cy - text.height / 2) {
+                    translationX = lens() * 5.dp.toPx()
                     scaleX = lerp(1f, smallScale, p)
                     scaleY = scaleX
                 }
                 if (hasIcon && icon != null && sideOpacity > 0f) {
-                    icon.placeRelativeWithLayer(x - iconSpace, cy - icon.height / 2) { alpha = sideOpacity }
+                    icon.placeRelativeWithLayer(x - iconSpace, cy - icon.height / 2) {
+                        translationX = lens() * 5.dp.toPx()
+                        alpha = sideOpacity
+                    }
                 }
             }
             target?.placeRelative(pillX, cy - target.height / 2)

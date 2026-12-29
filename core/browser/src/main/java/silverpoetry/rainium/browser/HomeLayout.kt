@@ -47,8 +47,8 @@ data class HomeLayout(
         require(sites.size <= MAX_SITES && sites.distinctBy { it.url }.size == sites.size)
     }
 
-    fun visible(privateMode: Boolean) = order.filterNot {
-        it in hidden || it == HomeBlock.SITES && (privateMode || sites.isEmpty())
+    fun visible(privateMode: Boolean, showPrivateSites: Boolean = false) = order.filterNot {
+        it in hidden || it == HomeBlock.SITES && (sites.isEmpty() || privateMode && !showPrivateSites)
     }
 
     fun toggle(block: HomeBlock) = copy(hidden = if (block in hidden) hidden - block else hidden + block)

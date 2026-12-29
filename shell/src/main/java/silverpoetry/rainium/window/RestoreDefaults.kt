@@ -18,7 +18,7 @@ import silverpoetry.rainium.design.BrowserDialog
 
 private val ResetGroup.description get() = when (this) {
     ResetGroup.APPEARANCE -> "界面与标签页" to "恢复 Material、分屏布局和卡片视图，保留按钮顺序"
-    ResetGroup.WEB -> "网页显示与振动" to "恢复手机版网页、自动深色和振动偏好"
+    ResetGroup.WEB -> "网页与浏览偏好" to "恢复网页显示、历史记录、输入建议和无痕显示偏好"
     ResetGroup.VIDEO -> "播放器与媒体" to "恢复播放、手势、后台播放和媒体卡片选项"
     ResetGroup.PHONE -> "手机工具栏与菜单" to "恢复按钮和布局，取消该布局中固定的扩展"
     ResetGroup.TABLET -> "平板工具栏与菜单" to "恢复平板按钮和布局，不影响手机布局"

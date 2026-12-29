@@ -11,6 +11,22 @@ let browser
 before(async () => { browser = await chromium.launch({executablePath: process.env.CHROME_BIN}) })
 after(async () => browser?.close())
 
+test('an authorized private click targets only the tab supplied by Chromium', async () => {
+  const calls = []
+  let listener
+  const chrome = {
+    action: {onClicked: {addListener: handler => { listener = handler }}, setTitle: async () => {}},
+    scripting: {executeScript: async request => { calls.push(request.target.tabId) }}
+  }
+  const worker = readFileSync(join(__dirname, '../examples/paper/worker.js'), 'utf8')
+  require('node:vm').runInNewContext(worker, {chrome})
+  await listener({id: 44, incognito: true})
+  await listener({id: 51, incognito: false})
+  await listener({incognito: true})
+  await listener({id: -1})
+  assert.deepEqual(calls, [44, 51])
+})
+
 async function open(t, html, select) {
   const page = await browser.newPage({viewport: {width: 390, height: 844}})
   t.after(() => page.close())

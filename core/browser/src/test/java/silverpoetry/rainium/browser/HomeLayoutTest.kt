@@ -5,6 +5,23 @@ import org.junit.Test
 import silverpoetry.rainium.browser.HomeBlock.*
 
 class HomeLayoutTest {
+    @Test fun solidWallpapersAreOpaqueFileFreeAndIndependent() {
+        val style = HomeStyle().withWallpaper(false, WallpaperStyle(solid = 0xFFFFFF))
+            .withWallpaper(true, WallpaperStyle(solid = 0))
+        assertEquals(0xFFFFFF, style.wallpaper(false).solid)
+        assertEquals(0, style.wallpaper(true).solid)
+        assertTrue(style.wallpaperKeys.isEmpty())
+        val adaptive = style.withWallpaper(false, WallpaperStyle(solid = 0xFFFFFF, darkSolid = 0x141C2A))
+        assertEquals(0xFFFFFF, adaptive.regular.forAppearance(false).solid)
+        assertEquals(0x141C2A, adaptive.regular.forAppearance(true).solid)
+        assertEquals(0, adaptive.incognito.forAppearance(true).solid)
+        assertEquals(0xFFFFFF, adaptive.regular.solid)
+        assertThrows(IllegalArgumentException::class.java) { WallpaperStyle(darkSolid = 0) }
+        assertThrows(IllegalArgumentException::class.java) { WallpaperStyle(solid = -1) }
+        assertThrows(IllegalArgumentException::class.java) { WallpaperStyle(solid = 0x1000000) }
+        assertThrows(IllegalArgumentException::class.java) { WallpaperStyle(picture = "a".repeat(32), solid = 1) }
+    }
+
     @Test fun resetHomeGroupsIndependently() {
         val layout = HomeLayout(
             style = HomeStyle(regular = WallpaperStyle(picture = "a".repeat(32)),

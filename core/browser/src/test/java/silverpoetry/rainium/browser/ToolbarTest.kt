@@ -14,7 +14,13 @@ class ToolbarTest {
         assertEquals(bar.holds, changed.holds)
         assertTrue(bar.bindSwipe(ADDRESS, null).swipes.isEmpty())
         assertThrows(IllegalArgumentException::class.java) { bar.bindSwipe(HOME, HOME) }
-        assertThrows(IllegalArgumentException::class.java) { bar.bindSwipe(MENU, BACK) }
+        assertEquals(BACK, bar.bindSwipe(MENU, BACK).swipes[MENU])
+        for (command in Toolbar.shortcuts - MENU) {
+            assertEquals(command, bar.bindSwipe(MENU, command).swipes[MENU])
+            assertEquals(command, bar.bind(MENU, command).holds[MENU])
+            assertEquals(command, bar.dock.bind(MENU, command).holds[MENU])
+        }
+        assertThrows(IllegalArgumentException::class.java) { bar.bindSwipe(MENU, STOP) }
     }
     private val phone = Toolbar.defaults(ToolbarKind.PHONE)
     private val tablet = Toolbar.defaults(ToolbarKind.TABLET)

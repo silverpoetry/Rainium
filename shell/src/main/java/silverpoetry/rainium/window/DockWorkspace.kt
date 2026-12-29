@@ -74,7 +74,7 @@ internal fun Modifier.dockButton(edit: DockEditing, index: Int, label: String, r
 internal fun DockWorkspace(
     draft: Toolbar, rail: ToolbarFit, commands: CommandContext, actions: BrowserActions, online: Boolean,
     byId: Map<String, ExtensionShortcut>, saving: Boolean, arrival: ToolArrival?, arrived: (ToolArrival) -> Unit,
-    fit: (Toolbar) -> ToolbarFit, commit: (Toolbar, Int) -> Unit, bind: (BrowserCommand) -> Unit,
+    fit: (Toolbar) -> ToolbarFit, commit: (Toolbar, Int) -> Unit, bind: (BrowserCommand, ButtonGesture) -> Unit,
     header: @Composable (busy: Boolean) -> Unit, managePins: (() -> Unit)?,
 ) {
     val scroll = rememberScrollState()
@@ -187,12 +187,12 @@ internal fun DockWorkspace(
                 }
             } else if (chosen?.command != null) {
                 val tool = requireNotNull(chosen.command)
-                BarEditorActions(tool, false, null, layout.holds[tool], !free,
+                BarEditorActions(tool, false, null, !free,
                     bringIn = if (selected >= rail.cells.size && rail.cells.any { it.command !in Toolbar.anchors }) ({
                         incoming = chosen.entry
                         selected = -1
                     }) else null,
-                    { bind(tool) }, { remove(selected) }, { selected = -1 })
+                    { bind(tool, it) }, { remove(selected) }, { selected = -1 })
             } else {
                 Text(if (tablet) "拖到顶栏，或点选图标" else "拖到底栏，或点选图标",
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)

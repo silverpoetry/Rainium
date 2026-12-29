@@ -13,12 +13,21 @@ data class WallpaperStyle(
     val vertical: Int = 50,
     val shade: Int = 25,
     val artwork: WallpaperSet = WallpaperSet.DUSK,
+    /** Opaque RGB. A solid owns no file in either profile. */
+    val solid: Int? = null,
+    /** Optional second swatch. Browsing mode and system appearance are independent. */
+    val darkSolid: Int? = null,
 ) {
     init {
+        require(darkSolid == null || (solid != null && darkSolid in 0..0xFFFFFF))
+        require(solid == null || (solid in 0..0xFFFFFF && picture == null))
         require(picture == null || picture.matches(Regex("[a-f0-9]{32}")))
         require(credit.length <= 512 && (credit.isEmpty() || picture != null))
         require(horizontal in 0..100 && vertical in 0..100 && shade in 0..80)
     }
+
+    fun forAppearance(dark: Boolean) = if (dark && darkSolid != null)
+        copy(solid = darkSolid, darkSolid = null) else this
 }
 
 data class HomeStyle(

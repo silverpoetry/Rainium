@@ -11,10 +11,11 @@ data class MenuPins(val items: List<BrowserCommand> = defaults) {
 
     /** Remove commands that cannot exist in this context, never those that are
      * only waiting for the current load. Keep the user's order and all saved pins. */
-    fun visible(home: Boolean, mode: BrowsingMode, canBack: Boolean, canForward: Boolean): List<BrowserCommand> =
+    fun visible(home: Boolean, mode: BrowsingMode, canBack: Boolean, canForward: Boolean,
+        privateVisibility: PrivateVisibility = PrivateVisibility()): List<BrowserCommand> =
         items.filter { command ->
             when {
-                mode == BrowsingMode.PRIVATE && command in regularOnly -> false
+                mode == BrowsingMode.PRIVATE && !privateVisibility.permits(command) -> false
                 !home -> true
                 command == FORWARD -> canForward
                 command == BACK -> canBack
@@ -32,7 +33,6 @@ data class MenuPins(val items: List<BrowserCommand> = defaults) {
     }
 
     companion object {
-        private val regularOnly = setOf(BOOKMARKS, HISTORY, EXTENSIONS, SAVE_BOOKMARK, PIN_HOME)
         private val global = setOf(BOOKMARKS, HISTORY, DOWNLOADS, EXTENSIONS, NEW_TAB, NEW_PRIVATE,
             CLOSE_TAB, OPEN_FILE, TABS, SEARCH_SETTINGS)
         const val LIMIT = 23

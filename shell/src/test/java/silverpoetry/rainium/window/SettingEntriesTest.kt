@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SettingEntriesTest {
+    @Test fun horizontalRefractionIsReversibleAndBounded() {
+        assertEquals(0f, lensTravel(0f), 0f)
+        for (i in 1..220) {
+            assertEquals(-lensTravel(i.toFloat()), lensTravel(-i.toFloat()), 0.0001f)
+            assertTrue(lensTravel(i.toFloat()) > lensTravel(i - 1f))
+            assertTrue(lensTravel(i.toFloat()) < 1f)
+        }
+    }
+
     @Test fun navigationAndDownloaderSettingsAreSearchableInBothLayouts() {
         for (tablet in listOf(false, true)) {
             for (term in listOf("上滑快捷方式", "液态玻璃", "折射", "主页编辑按钮")) {
@@ -13,6 +22,22 @@ class SettingEntriesTest {
             assertTrue(SettingPage.WEB.matches("默认下载器", tablet))
         }
     }
+    @Test fun indexAndPlayerSectionsHaveOneOwner() {
+        assertEquals(SettingPage.entries.toSet(), settingGroups.flatten().toSet())
+        assertEquals(SettingPage.entries.size, settingGroups.flatten().size)
+        assertEquals(settingsByPage.getValue(SettingPage.VIDEO).map { it.key }, playerGroups.values.flatten())
+        for (text in listOf("保存搜索历史", "搜索引擎", "输入建议")) {
+            assertEquals(listOf(SettingPage.SEARCH), settingGroups.flatten().filter { it.matches(text) })
+        }
+    }
+
+    @Test fun privateControlsAreSearchableAndThePlayerUsesOneDestination() {
+        for (text in listOf("无痕", "无痕扩展", "桌面图标", "收藏夹"))
+            assertEquals(listOf(SettingPage.DATA), settingGroups.flatten().filter { it.matches(text) })
+        assertEquals(7, settingGroups.flatten().size)
+        assertEquals(1, settingGroups.flatten().count { it == SettingPage.VIDEO })
+    }
+
     @Test fun everyPreferenceHasExactlyOneDestination() {
         val entries = settingsByPage.values.flatten()
         val exposed = Option.entries.toSet() - Option.WEB_VIBRATION
@@ -36,8 +61,8 @@ class SettingEntriesTest {
         assertEquals(listOf(SettingPage.WEB), search(" ua  电脑 "))
         assertEquals(listOf(SettingPage.WEB), search("夜间 深色"))
         assertEquals(listOf(SettingPage.BARS), search(" 平板   自动隐藏"))
-        assertEquals(listOf(SettingPage.GESTURES), search("音量"))
-        assertEquals(listOf(SettingPage.MEDIA), search("锁屏 封面"))
+        assertEquals(listOf(SettingPage.VIDEO), search("音量"))
+        assertEquals(listOf(SettingPage.VIDEO), search("锁屏 封面"))
         assertEquals(listOf(SettingPage.VIDEO), search("后台播放"))
         assertEquals(listOf(SettingPage.VIDEO), search("智能播放器"))
         assertEquals(listOf(SettingPage.VIDEO), search("Rainium 播放器"))

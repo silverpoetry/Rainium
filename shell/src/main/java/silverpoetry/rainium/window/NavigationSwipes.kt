@@ -17,6 +17,11 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import silverpoetry.rainium.browser.BrowserCommand
 import silverpoetry.rainium.browser.BrowserCommand.*
 import silverpoetry.rainium.browser.TabInfo
@@ -70,12 +75,38 @@ internal data class SwipeButton(
     val pointer: PointerId, val downTime: Long,
 )
 
+internal fun lensTravel(distanceDp: Float) = kotlin.math.tanh(distanceDp / 65f)
+
 internal class BarGestures {
+    private var settling: Job? = null
+    var refraction by mutableFloatStateOf(0f)
+        private set
+
+    fun refract(displacementDp: Float) {
+        settling?.cancel()
+        settling = null
+        refraction = lensTravel(displacementDp)
+    }
+
+    fun relax(scope: CoroutineScope) {
+        if (refraction == 0f || settling != null) return
+        settling = scope.launch {
+            animate(refraction, 0f, animationSpec = spring(.78f, 380f, .001f)) { value, _ ->
+                refraction = value
+            }
+            refraction = 0f
+            settling = null
+        }
+    }
+
     var armed: SwipeButton? = null
     var hint by mutableStateOf<BrowserCommand?>(null)
     var hintProgress by mutableFloatStateOf(0f)
     var pull: OverviewPull? = null
     fun reset() {
+        settling?.cancel()
+        settling = null
+        refraction = 0f
         pull?.finish(false)
         pull = null
         hint = null
@@ -102,7 +133,11 @@ internal fun Modifier.navigationSwipes(actions: BrowserActions): Modifier {
     val haptic = LocalHapticFeedback.current
     val direction = LocalLayoutDirection.current
     val gestures = actions.gestures
-    return pointerInput(actions, direction, haptic) {
+    val scope = rememberCoroutineScope()
+    val liquid = actions.options[Option.LIQUID_BAR] && actions.options[Option.DOCK_BLUR] &&
+        silverpoetry.rainium.design.supportsGlass()
+    DisposableEffect(gestures, liquid) { onDispose { gestures.reset() } }
+    return pointerInput(actions, direction, haptic, liquid) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
             val button = gestures.armed ?: return@awaitEachGesture
@@ -156,6 +191,9 @@ internal fun Modifier.navigationSwipes(actions: BrowserActions): Modifier {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             notified = true
                         }
+                    } else if (liquid) {
+                        val passedSlop = (sideways - slop).coerceAtLeast(0f)
+                        gestures.refract(kotlin.math.sign(delta.x) * passedSlop / density)
                     }
                     if (point.pressed) continue
                     if (actions.context().state.selected != tab) break
@@ -173,6 +211,7 @@ internal fun Modifier.navigationSwipes(actions: BrowserActions): Modifier {
             } finally {
                 pull?.finish(false)
                 gestures.hint = null
+                if (vertical == false && liquid) gestures.relax(scope)
             }
         }
     }

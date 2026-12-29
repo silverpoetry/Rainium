@@ -104,10 +104,11 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
     val columns = menuColumns(wide)
     val colors = MaterialTheme.colorScheme
     val page = commands.state
+    val privateMode = commands.mode == BrowsingMode.PRIVATE
     val context = androidx.compose.ui.platform.LocalContext.current
     val byId = remember(choices) { choices.associateBy { it.id } }
-    val entries = remember(bar, page.home, commands.mode, page.canBack, page.canForward, byId.keys) {
-        bar.visibleMenu(page.home, commands.mode, page.canBack, page.canForward, byId.keys)
+    val entries = remember(bar, page.home, commands.mode, page.canBack, page.canForward, byId.keys, commands.privateVisibility) {
+        bar.visibleMenu(page.home, commands.mode, page.canBack, page.canForward, byId.keys, commands.privateVisibility)
     }
     val entry = actions.menu.entry
     val shortcut = entry.shortcutId?.let(byId::get)
@@ -126,7 +127,12 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                     Text(if (showList) "扩展" else "菜单", Modifier.weight(1f).padding(start = 8.dp),
                         style = if (LocalMiuix.current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
                     if (showList) {
-                        TextButton({ actions.run(EXTENSIONS) }) { Text("扩展管理") }
+                        if (privateMode) {
+                            if (openSettings != null) TextButton({
+                                actions.showPrivateSettings = true
+                                openSettings()
+                            }) { Text("无痕扩展设置") }
+                        } else TextButton({ actions.run(EXTENSIONS) }) { Text("扩展管理") }
                     } else {
                         if (edit != null) IconButton({ edit(ToolbarSection.MENU) }) { Icon(Icons.Outlined.Edit, "编辑菜单") }
                         if (openSettings != null) IconButton(openSettings) { Icon(Icons.Outlined.Settings, "设置") }
@@ -136,13 +142,17 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                 if (showList) {
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp).heightIn(min = 46.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("已启用", Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                        Text(if (privateMode) "已允许在无痕模式下运行" else "已启用", Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelLarge)
                         if (edit != null && choices.isNotEmpty()) {
                             TextButton({ edit(ToolbarSection.EXTENSIONS) }) { Text("固定与排序") }
                         }
                     }
                     if (choices.isEmpty()) Text(
-                        if (page.extensionActionsReady) "暂无已启用的扩展" else "正在读取扩展…",
+                        when {
+                            !page.extensionActionsReady -> "正在读取扩展…"
+                            privateMode -> "暂无可在无痕模式下运行的扩展"
+                            else -> "暂无已启用的扩展"
+                        },
                         Modifier.padding(start = 12.dp, bottom = 12.dp), style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant)
                     else Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerLow) {
@@ -248,7 +258,7 @@ internal fun BrowserMenuGrid(
                                 val enabled = !currentContext || commands.enabled(command)
                                 CommandTile(command, command.menuLabel, enabled, true,
                                     editor ?: tile.clickable(enabled = enabled, role = Role.Button) {
-                                        if (slot == EXTENSIONS && (commands.hasExtensionCatalogs || !page.home)) showExtensions()
+                                        if (slot == EXTENSIONS && (commands.mode == BrowsingMode.PRIVATE || commands.hasExtensionCatalogs || !page.home)) showExtensions()
                                         else actions.run(command)
                                     }, currentContext && command == DESKTOP && page.desktop == true, lines,
                                     transfer = actions.takeIf { currentContext && editing == null &&

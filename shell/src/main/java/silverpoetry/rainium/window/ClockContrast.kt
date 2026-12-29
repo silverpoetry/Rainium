@@ -12,8 +12,14 @@ internal enum class ClockContrast(val ink: Color) {
     LIGHT(Color.White), DARK(Color(0xFF101820)), MIXED(Color.White)
 }
 
+internal val WallpaperStyle.solidColor: Color? get() = solid?.let { Color(it or 0xFF000000.toInt()) }
+internal val WallpaperStyle.solidInk: Color? get() = solidColor?.let {
+    if (it.luminance() >= .179f) ClockContrast.DARK.ink else Color.White
+}
+
 /** Sample only the clock area in the rendered crop, including the user's shade. */
 internal fun clockContrast(bitmap: Bitmap?, style: WallpaperStyle, viewport: Rect, clock: Rect): ClockContrast {
+    style.solidInk?.let { return if (it == Color.White) ClockContrast.LIGHT else ClockContrast.DARK }
     if (bitmap == null || viewport.isEmpty || clock.isEmpty) return ClockContrast.LIGHT
     val crop = WallpaperCrop(viewport.width.toInt(), viewport.height.toInt(), bitmap.width, bitmap.height)
     val left = clock.center.x - viewport.left + crop.overflowX * style.horizontal / 100f

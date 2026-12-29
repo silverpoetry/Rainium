@@ -49,12 +49,7 @@ import org.chromium.chrome.browser.tabmodel.TabModelSelectorImpl;
 import org.chromium.chrome.browser.tabmodel.TabModelType;
 import org.chromium.chrome.browser.ui.browser_window.BrowserWindowType;
 import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTask;
-import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskFeatureKey;
 import org.chromium.chrome.browser.ui.browser_window.ChromeAndroidTaskTrackerFactory;
-import org.chromium.chrome.browser.ui.extensions.browser_window_helper.ExtensionBrowserWindowHelperBridge;
-import org.chromium.chrome.browser.ui.extensions.browser_window_helper.ExtensionBrowserWindowHelperBridgeFactory;
-import org.chromium.chrome.browser.ui.extensions.windowing.ExtensionWindowControllerBridge;
-import org.chromium.chrome.browser.ui.extensions.windowing.ExtensionWindowControllerBridgeFactory;
 import org.chromium.components.browser_ui.modaldialog.AppModalPresenter;
 import org.chromium.components.thinwebview.ThinWebView;
 import org.chromium.components.thinwebview.ThinWebViewAttachParams;
@@ -230,14 +225,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
                 BrowserWindowType.NORMAL, new ChromeAndroidTask.ActivityScopedObjects(
                         mWindow, mSelector, BrowserWindowType.NORMAL, SupportedProfileType.MIXED, null),
                 null);
-        // Register with Chromium's window controller list before any extension action.
-        // Match ChromeActivity.addWindowingFeatures. The task owns both features.
-        task.addFeature(new ChromeAndroidTaskFeatureKey(
-                ExtensionBrowserWindowHelperBridge.class, original, mWindow),
-                ExtensionBrowserWindowHelperBridgeFactory::create);
-        task.addFeature(new ChromeAndroidTaskFeatureKey(
-                ExtensionWindowControllerBridge.class, original, mWindow),
-                ExtensionWindowControllerBridgeFactory::create);
+        SourceExtensions.registerWindow(task, original, mWindow);
         OfflineContentAggregatorNotificationBridgeUiFactory.instance();
         DownloadManagerService.getDownloadManagerService().onActivityLaunched(new DownloadMessageUiDelegate());
         mHost = new ChromiumHost(this, task, mHome);
@@ -286,7 +274,10 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         SourceSettings.prepareStore(ProfileManager.getLastUsedRegularProfile(), url.getSpec());
         Tab tab = mRegular.createNewTab(new LoadUrlParams(url.getSpec()),
                 TabLaunchType.FROM_EXTERNAL_APP, null);
-        if (tab != null) mHost.deliver(tab, null);
+        if (tab != null) {
+            prepareViewport(tab.getWebContents());
+            mHost.deliver(tab, null);
+        }
         return tab;
     }
 

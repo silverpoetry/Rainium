@@ -24,6 +24,8 @@ import kotlinx.coroutines.withContext
 import silverpoetry.rainium.browser.*
 import java.io.IOException
 
+internal enum class ButtonGesture(val label: String) { HOLD("长按"), SWIPE("上滑") }
+
 internal enum class ToolbarSection { BUTTONS, MENU, EXTENSIONS }
 
 /** The complete edit source is the persisted toolbar. Projections may be
@@ -56,13 +58,13 @@ internal fun ToolbarEditor(
     var leave by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf(false) }
     var gap by remember { mutableIntStateOf(initialGap) }
-    var hold by remember { mutableStateOf<BrowserCommand?>(null) }
+    var shortcut by remember { mutableStateOf<Pair<BrowserCommand, ButtonGesture>?>(null) }
     var pinDialog by remember { mutableStateOf(false) }
     var home by remember(section) { mutableStateOf(state.home && !ext) }
     fun fit(toolbar: Toolbar) = ToolbarFit.measure(toolbar, widthDp, choices, window.floating, window.floatingTop)
     val rail = remember(draft, widthDp, choices, window.floating, window.floatingTop) { fit(draft) }
     fun entries(toolbar: Toolbar): List<MenuEntry?> = if (menu) toolbar.visibleMenu(
-        home, commands.mode, state.canBack, state.canForward, byId.keys)
+        home, commands.mode, state.canBack, state.canForward, byId.keys, commands.privateVisibility)
         else fit(toolbar).order
     val slots = if (menu) entries(draft) else rail.order
     val viewport = rememberReorderViewport()
@@ -167,7 +169,7 @@ internal fun ToolbarEditor(
     val editor = ToolEditing(drag, columns, menu, picked, empty, !saving, arrival,
         { if (arrival === it) arrival = null }, pick, { remove(it) }, { from, to, keyboard -> move(from, to, keyboard) })
     val available = if (menu) {
-        MenuPins(MenuPins.choices).visible(home, commands.mode, state.canBack, state.canForward) - draft.pins.items.toSet()
+        MenuPins(MenuPins.choices).visible(home, commands.mode, state.canBack, state.canForward, commands.privateVisibility) - draft.pins.items.toSet()
     } else Toolbar.choices - draft.buttons.toSet()
     val add: (BrowserCommand) -> Unit = add@{ tool ->
         if (locked) return@add
@@ -185,8 +187,8 @@ internal fun ToolbarEditor(
     val reset = when {
         menu -> draft.copy(pins = base.pins, menuPositions = emptyList(), menuExtensions = emptyList(),
             hiddenMenuExtensions = emptySet())
-        dock -> draft.copy(dock = DockLayout())
-        else -> draft.copy(buttons = base.buttons, holds = base.holds, gaps = emptySet(), overflow = emptySet(),
+        dock -> draft.copy(dock = DockLayout(), swipes = base.swipes)
+        else -> draft.copy(buttons = base.buttons, holds = base.holds, swipes = base.swipes, gaps = emptySet(), overflow = emptySet(),
             pageButtons = emptySet())
     }
     fun back() {
@@ -204,19 +206,14 @@ internal fun ToolbarEditor(
     val customizable = commands.mode == BrowsingMode.REGULAR && (choices.isNotEmpty() ||
         draft.extensions.isNotEmpty() || draft.menuExtensions.isNotEmpty())
     val showExtensionPlacement = menu && !home && customizable
-    fun bind(key: BrowserCommand, action: BrowserCommand?) {
-        commit(if (dock) draft.copy(dock = draft.dock.bind(key, action)) else draft.bind(key, action))
-        hold = null
-    }
     val selection = @Composable {
-        val binding = chosen?.let { draft.holds[it] }
-        BarEditorActions(chosen, target >= 0 && chosen == null, incoming, binding, locked,
+        BarEditorActions(chosen, target >= 0 && chosen == null, incoming, locked,
             bringIn = if (!dock && picked >= rail.cells.size && chosen != null &&
                 rail.cells.any { it.command !in Toolbar.anchors }) ({
                     incoming = chosen
                     picked = -1
                 }) else null,
-            bind = { hold = chosen }, remove = { remove(picked) }, clear = { incoming = null })
+            bind = { gesture -> shortcut = chosen?.let { it to gesture } }, remove = { remove(picked) }, clear = { incoming = null })
     }
     val track = @Composable {
         NavigationBar(commands, actions, online, draft, rail, editing = editor, managePins = { pinDialog = true })
@@ -231,7 +228,7 @@ internal fun ToolbarEditor(
             if (grouped) {
                 DockWorkspace(draft, rail, commands, actions, online, byId, saving, arrival,
                     { if (arrival === it) arrival = null }, ::fit,
-                    commit = { toolbar, focus -> commit(toolbar, focus = focus) }, bind = { hold = it },
+                    commit = { toolbar, focus -> commit(toolbar, focus = focus) }, bind = { key, gesture -> shortcut = key to gesture },
                     header = header, managePins = if (!phone && customizable) ({ pinDialog = true }) else null)
                 return@Column
             }
@@ -283,13 +280,33 @@ internal fun ToolbarEditor(
         text = { Column(Modifier.browserVerticalScroll(rememberScrollState())) {
             ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
         } }, confirmButton = { Action({ pinDialog = false }) { Text("返回") } })
-    hold?.let { key ->
-        BrowserDialog({ hold = null }, title = { Text("长按" + key.label) }, bodyScrolls = true, text = {
+    shortcut?.let { (button, gesture) ->
+        val swipe = gesture == ButtonGesture.SWIPE
+        val current = when {
+            swipe -> draft.swipes
+            dock -> draft.dock.holds
+            else -> draft.holds
+        }[button]
+        fun choose(action: BrowserCommand?) {
+            if (saving) return
+            commit(when {
+                swipe -> draft.bindSwipe(button, action)
+                dock -> draft.copy(dock = draft.dock.bind(button, action))
+                else -> draft.bind(button, action)
+            })
+            shortcut = null
+        }
+        BrowserDialog({ shortcut = null }, title = { Text(gesture.label + button.label) }, bodyScrolls = true, text = {
             Column(Modifier.browserVerticalScroll(rememberScrollState())) {
-                TextButton({ bind(key, null) }) { Text("不设动作") }
-                AvailableCommands(Toolbar.shortcuts - key, !saving) { bind(key, it) }
+                if (swipe && !actions.options[Option.SWIPE_UP]) {
+                    Text("上滑快捷方式已关闭，开启后生效", style = MaterialTheme.typography.bodyMedium)
+                }
+                TextButton({ choose(null) }, enabled = !saving) {
+                    Text(if (current == null) "✓  无操作" else "无操作")
+                }
+                AvailableCommands(Toolbar.shortcuts - button, !saving, current, ::choose)
             }
-        }, confirmButton = { Action({ hold = null }) { Text("返回") } })
+        }, confirmButton = { Action({ shortcut = null }) { Text("返回") } })
     }
 }
 

@@ -166,6 +166,9 @@ final class SourceLibrary extends BookmarkModelObserver
         }
     }
 
+    @Override public boolean recordNavigation(String url) {
+        return events != null && events.recordNavigation(url);
+    }
     @Override public void added(String url, String title, long time) {
         if (events != null) events.added(url, title, time);
     }

@@ -24,9 +24,15 @@ internal class SourceHomeTransition {
         failed = key.takeIf { error }
     }
 
-    fun cover(key: Int, previous: WindowState, selected: TabInfo, web: Boolean, loading: Boolean): Boolean {
-        val keep = web && failed != key && previous.selected == selected &&
-            (previous.home || previous.awaitingFirstFrame) && (loading || committed == key)
+    fun cover(key: Int, previous: WindowState, selected: TabInfo, web: Boolean, loading: Boolean,
+              newSurface: Boolean = false): Boolean {
+        val sameTab = previous.selected == selected
+        // A newly selected tab has no outgoing document in its SurfaceView.
+        // Transfer ownership only after cancelling the old tab's visual token.
+        if (!sameTab) cancel()
+        val starting = newSurface && !sameTab && loading
+        val continuing = sameTab && (previous.home || previous.awaitingFirstFrame)
+        val keep = web && failed != key && (starting || continuing) && (loading || committed == key)
         if (!keep) cancel()
         return keep
     }

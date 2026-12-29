@@ -55,7 +55,7 @@ fun BrowserPalette(miuix: Boolean, privateColors: ColorScheme?, content: @Compos
             dark -> miuixDark(background = Color.Black, surface = Color(0xFF1C1C1E),
                 surfaceContainer = Color(0xFF2C2C2E), surfaceContainerHigh = Color(0xFF303032),
                 surfaceContainerHighest = Color(0xFF3B3B3D), onSurfaceVariantSummary = Color(0xFFB3B3B5))
-            else -> miuixLight(background = Color(0xFFF7F7F7), surface = Color.White,
+            else -> miuixLight(background = Color(0xFFF3F3F3), surface = Color.White,
                 surfaceContainer = Color(0xFFEFEFEF), surfaceContainerHigh = Color(0xFFECECEC),
                 surfaceContainerHighest = Color(0xFFE5E5E5), onSurfaceVariantSummary = Color(0xFF666666))
         }
@@ -108,7 +108,7 @@ fun MiuixPreferenceGroup(title: String?, modifier: Modifier = Modifier, content:
             text = title, modifier = Modifier.semantics { heading() },
             textColor = if (MaterialTheme.colorScheme.surface.luminance() > .5f) Color(0xFF8088A2) else Color(0xFFA0A8BD),
             insideMargin = PaddingValues(start = 16.dp, bottom = 13.dp))
-        Card(Modifier.fillMaxWidth(), cornerRadius = 16.dp,
+        Card(Modifier.fillMaxWidth(), cornerRadius = if (title.isNullOrEmpty()) 20.dp else 16.dp,
             colors = CardDefaults.defaultColors(color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 contentColor = MaterialTheme.colorScheme.onSurface),
             insideMargin = PaddingValues(0.dp), content = content)
@@ -196,7 +196,11 @@ fun DiagnosticsInfo(entries: List<String>, mark: @Composable () -> Unit) {
                 if (index > 2) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = scheme.outlineVariant)
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(if (index == 2) "本次运行" else "进程退出记录",
+                    Text(when (index) {
+                        2 -> "内核版本"
+                        3 -> "系统与设备"
+                        else -> "进程退出记录"
+                    },
                         modifier = Modifier.semantics { heading() }, color = scheme.onSurface,
                         style = type.titleSmall.copy(fontWeight = FontWeight.Medium))
                     Text(text, color = scheme.onSurfaceVariant,

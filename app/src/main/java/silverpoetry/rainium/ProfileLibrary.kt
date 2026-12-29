@@ -20,6 +20,7 @@ interface LibraryEngine : AutoCloseable, silverpoetry.rainium.window.StoreCatalo
 }
 
 interface LibraryEvents {
+    fun recordNavigation(url: String): Boolean
     fun treeChanged()
     fun added(url: String, title: String, time: Long)
     fun removed(urls: List<String>, start: Long, end: Long)
@@ -30,6 +31,7 @@ internal class ProfileLibrary(
     private val profile: BrowserProfile,
     private val actions: BrowserActions,
     parent: CoroutineScope,
+    private val shouldRecord: (String) -> Boolean,
 ) : LibraryEvents, AutoCloseable {
     private val job = SupervisorJob(parent.coroutineContext[Job])
     private val scope = CoroutineScope(parent.coroutineContext + job + Dispatchers.Main.immediate)
@@ -110,6 +112,8 @@ internal class ProfileLibrary(
             } catch (_: SQLException) { BrowserHealth.record(BrowserFault.HISTORY_READ) }
         }
     }
+
+    override fun recordNavigation(url: String) = job.isActive && shouldRecord(url)
 
     override fun added(url: String, title: String, time: Long) {
         if (job.isActive) log.addFromEngine(url, title, time, refresh)

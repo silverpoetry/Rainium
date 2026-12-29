@@ -19,11 +19,33 @@ enum class BrowserCommand(val key: String) {
     }
 }
 
+/** Explicit access to existing local records. Never grants recording, suggestions or edits. */
+data class PrivateVisibility(
+    val bookmarks: Boolean = false,
+    val history: Boolean = false,
+    val sites: Boolean = false,
+    // Derived only from the active Chromium off-the-record toolbar, never from saved menu pins.
+    val extensionIds: Set<String> = emptySet(),
+) {
+    fun permits(command: BrowserCommand) = when (command) {
+        BrowserCommand.BOOKMARKS -> bookmarks
+        BrowserCommand.HISTORY -> history
+        BrowserCommand.SAVE_BOOKMARK, BrowserCommand.PIN_HOME -> false
+        else -> true
+    }
+
+    companion object {
+        fun from(get: (BrowserOption) -> Boolean) = PrivateVisibility(
+            get(BrowserOption.PRIVATE_BOOKMARKS), get(BrowserOption.PRIVATE_HISTORY), get(BrowserOption.PRIVATE_SITES))
+    }
+}
+
 class CommandContext(
     val state: WindowState,
     private val policy: NavigationPolicy,
     private val hasHistory: Boolean,
     private val hasBookmarks: Boolean = false,
+    val privateVisibility: PrivateVisibility = PrivateVisibility(),
 ) {
     val mode = state.selected?.mode ?: BrowsingMode.REGULAR
     val modeTabs by lazy(LazyThreadSafetyMode.NONE) { state.tabs.filter { it.mode == mode } }
@@ -35,6 +57,7 @@ class CommandContext(
 
     fun enabled(command: BrowserCommand): Boolean = with(state) {
         if (fullscreen) return command == BrowserCommand.BACK
+        if (mode == BrowsingMode.PRIVATE && !privateVisibility.permits(command)) return false
         when (command) {
             BrowserCommand.BACK -> canBack
             BrowserCommand.FORWARD -> canForward
@@ -49,9 +72,9 @@ class CommandContext(
             BrowserCommand.SHARE -> policy.online && selected != null &&
                 !home && !showProgress && !awaitingFirstFrame && failure == null && !extensionManager &&
                 address.length <= 8192 && pageAllowed
-            BrowserCommand.HISTORY -> hasHistory && selected?.mode == BrowsingMode.REGULAR
-            BrowserCommand.EXTENSIONS -> policy != NavigationPolicy.OFFLINE && selected?.mode == BrowsingMode.REGULAR
-            BrowserCommand.BOOKMARKS -> hasBookmarks && selected?.mode == BrowsingMode.REGULAR
+            BrowserCommand.HISTORY -> hasHistory && selected != null
+            BrowserCommand.EXTENSIONS -> policy != NavigationPolicy.OFFLINE && selected != null
+            BrowserCommand.BOOKMARKS -> hasBookmarks && selected != null
             BrowserCommand.SAVE_BOOKMARK -> hasBookmarks && Bookmark.fromPage(state) != null
             BrowserCommand.OPEN_FILE, BrowserCommand.DOWNLOADS -> policy != NavigationPolicy.OFFLINE && selected != null
             BrowserCommand.DESKTOP -> selected != null && desktop != null && !home && !loading && !extensionManager

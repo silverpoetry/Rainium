@@ -54,7 +54,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
 
 @Composable
-internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
+internal fun LocalHome(privateMode: Boolean, showPrivateSites: Boolean, search: () -> Unit,
     layout: HomeLayout, active: Boolean, showEdit: Boolean, editLeft: Boolean, customize: (() -> HomeEditSession?)?, navigate: (String) -> Unit,
     picture: android.graphics.Bitmap?, restorableTabs: Int, editingAddress: Boolean,
     onSearchPosition: (Rect) -> Unit, kind: ToolbarKind, editing: HomeEditCommands?, pins: HomePins?,
@@ -78,7 +78,8 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
         val compact = maxHeight < 370.dp
         val wide = maxWidth > maxHeight
         val style = layout.style
-        val wallpaper = editor?.framing ?: style.wallpaper(privateMode)
+        val wallpaper = (editor?.framing ?: style.wallpaper(privateMode))
+            .forAppearance(androidx.compose.foundation.isSystemInDarkTheme())
         val background = editor?.framingImage ?: picture
         val canResume = restorableTabs > 0 && maxHeight >= 290.dp
         val topBar = kind == ToolbarKind.TABLET
@@ -101,7 +102,7 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
                 adding = false
             }, { adding = false })
         }
-        val blocks = if (emptySites) layout.order.filterNot { it in layout.hidden } else layout.visible(privateMode)
+        val blocks = if (emptySites) layout.order.filterNot { it in layout.hidden } else layout.visible(privateMode, showPrivateSites)
         HomeCanvas(Modifier.align(Alignment.TopCenter)
             .padding(bottom = controlsHeight)
             .fillMaxSize(), blocks, layout, kind, top, style.spacing.dp,
@@ -152,7 +153,7 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
                             editor != null && !editor.busy && editor.framing == null -> editor::editTile
                             allowEdit -> moveSite
                             else -> null
-                        }, editor?.pictures.orEmpty(), editor, gridViewport)
+                        }, editor?.pictures.orEmpty(), editor, gridViewport, wallpaper.solidInk ?: Color.White)
                 }
         }
         if (editor?.framing != null) WallpaperPan(editor, background)
@@ -291,7 +292,10 @@ private fun Clock(face: ClockFace, size: Float, ink: Color, value: String) {
 
 @Composable
 internal fun HomeBackdrop(style: WallpaperStyle, picture: android.graphics.Bitmap?, privateMode: Boolean) {
-    if (picture == null) {
+    val solid = style.solidColor
+    if (solid != null) {
+        Canvas(Modifier.fillMaxSize()) { drawRect(solid) }
+    } else if (picture == null) {
         Canvas(Modifier.fillMaxSize().graphicsLayer {}) { drawWallpaper(style.artwork, privateMode) }
     } else {
         androidx.compose.foundation.Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(),

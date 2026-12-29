@@ -45,6 +45,20 @@ class SourceHomeTransitionTest {
         assertFalse(transition.cover(1, pending, tab, web = true, loading = false))
     }
 
+    @Test fun aNewSurfaceWaitsForItsOwnFrameAndCannotReleaseAnOlderTab() {
+        val other = TabInfo(TabId(), BrowsingMode.REGULAR)
+        transition.committed(1, error = false)
+        val old = checkNotNull(transition.request(1, loading = true, painted = true))
+        assertTrue(transition.cover(2, pending, other, web = true, loading = true, newSurface = true))
+        assertFalse(transition.complete(old))
+        assertNull(transition.request(2, loading = true, painted = false))
+        transition.committed(2, error = false)
+        assertTrue(transition.cover(2, pending.copy(selected = other), other, web = true, loading = true))
+        val current = checkNotNull(transition.request(2, loading = true, painted = true))
+        assertTrue(transition.complete(current))
+        assertFalse(transition.cover(3, pending, tab, web = false, loading = true, newSurface = true))
+    }
+
     @Test fun neverCoverErrorPagesOrWebsiteToWebsiteNavigation() {
         transition.committed(1, error = true)
         assertFalse(transition.cover(1, pending, tab, web = true, loading = true))

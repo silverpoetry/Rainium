@@ -40,6 +40,9 @@ interface SourceTabs {
     fun desktop(key: Int, address: String, enabled: Boolean): Boolean
     fun transfer(id: String, command: DownloadCommand): Boolean
     fun download(key: Int, url: String): Boolean
+    fun privateExtensions(): List<String>
+    fun setPrivateAccess(id: String, version: String, enable: Boolean): Boolean
+    fun matchesAction(key: Int, url: String): Boolean
     fun actions(): List<SourceAction>
     fun localFavicon(url: String, done: Consumer<Bitmap?>)
     fun actionIcon(id: String): Bitmap?
@@ -82,6 +85,8 @@ class SourceViewport(
 ) : BrowserViewport {
     override val policy = NavigationPolicy.WEB
     override var historyStore: VisitHistory? = null
+    var recordNavigation: (String) -> Boolean = { true }
+    var sameSearch: (String, String) -> Boolean = { _, _ -> false }
     override var icons: SiteIcons? = null
     val downloads = SourceTransfers(tabs)
     private val ids = mutableMapOf<Int, TabInfo>()
@@ -219,6 +224,11 @@ class SourceViewport(
         visits.clear()
     }
 
+    /** The old tab still owns the Android surface until the window commits
+     * the loading backdrop. No delay for in-place navigation or a warm tab. */
+    fun needsSurfaceHandoff(key: Int) = active && !closed && webTop > 0 &&
+        !state.home && state.selected != null && key !in painted && key !in ids
+
     /** Called once per coalesced model change, never for a scroll offset. */
     fun update(rows: List<SourceTab>, key: Int, back: Boolean, forward: Boolean,
                loading: Boolean, desktop: Boolean?, security: Int, fullscreen: Boolean) {
@@ -253,7 +263,7 @@ class SourceViewport(
         val failure = failures[key]?.takeIf { it.first == address && security != 5 }?.second
         val document = address.takeIf { policy.accepts(it) && failure == null }.orEmpty()
         media.bind(document, epoch)
-        val buttons = if (current.privateMode) emptyList() else tabs.actions().map {
+        val buttons = tabs.actions().map {
             ExtensionShortcut(it.id, it.title, selected.id, document, epoch, it.revision, key)
         }
         val panel = state.extensionPanel?.takeIf { old -> buttons.any { it.sameAction(old.shortcut) } }
@@ -270,7 +280,8 @@ class SourceViewport(
             syncScroll()
         }
         val keepHome = homeTransition.cover(key, state, selected,
-            web = document.isNotEmpty() && security != 5 && !fullscreen, loading = loading)
+            web = document.isNotEmpty() && security != 5 && !fullscreen, loading = loading,
+            newSurface = key !in painted && selected !in state.tabs)
         val next = WindowState(
             webSelection = state.webSelection.takeIf { sameDocument },
             repost = state.repost, webChoice = state.webChoice,
@@ -320,8 +331,10 @@ class SourceViewport(
                 }
                 // Default browsing needs no top color to release the first frame.
                 if (webTop == 0) return@visual reveal(null)
+                // Only an opted-in page needs to confirm its top edge. A sticky or
+                // gradient header may be a compositor frame behind the layout.
                 val timeout = Runnable { reveal(null) }
-                if (!view.postDelayed(timeout, 32L)) return@visual reveal(null)
+                if (!view.postDelayed(timeout, 96L)) return@visual reveal(null)
                 fun resolve(retry: Boolean) {
                     if (!homeTransition.owns(token) || !active || closed) return
                     queryEdges { result ->
@@ -347,7 +360,7 @@ class SourceViewport(
             painted.remove(key)
             homeTransition.committed(key, error != 0)
         }
-        visits.remove(key)
+        val previousVisit = visits.remove(key)
         failures.remove(key)
         if (error != 0) {
             // Only replace ordinary transport failures. Certificate, enterprise, Safe
@@ -357,8 +370,14 @@ class SourceViewport(
             }
             return
         }
-        if (privateMode) return
-        val visit = Visit.create(url, BrowsingMode.REGULAR) ?: return
+        if (privateMode || !recordNavigation(url)) return
+        val next = Visit.create(url, BrowsingMode.REGULAR) ?: return
+        // Search providers can commit a second URL with tracking parameters.
+        // Match only the just-committed search in this tab, never other visits.
+        val visit = if (previousVisit != null && next.time - previousVisit.time in 0..3000L &&
+            previousVisit.host == next.host && sameSearch(previousVisit.url, next.url)) {
+            next.copy(id = previousVisit.id, title = previousVisit.title)
+        } else next
         visits[key] = visit
         historyStore?.record(visit)
     }
@@ -648,11 +667,18 @@ class SourceViewport(
     override fun controlVideo(video: PageVideo, action: VideoAction) = media.control(video, action)
     override fun documentPlayer(video: PageVideo) = media.player(video)
     override fun handoff(video: PageVideo) = media.handoff(video)
+    override fun privateExtensions() =
+        if (closed || !active) emptyList() else PrivateExtension.decode(tabs.privateExtensions())
+
+    override fun setPrivateAccess(item: PrivateExtension, enable: Boolean) =
+        !closed && active && item.canChange && enable != item.allowed &&
+            tabs.setPrivateAccess(item.id, item.version, enable)
+
     override fun extensionShortcuts() = state.extensionActions
 
     override fun invokeExtension(shortcut: ExtensionShortcut): ExtensionInvocation {
         if (!active || closed || state.extensionActions.none { it.sameAction(shortcut) } ||
-            !tabs.matches(shortcut.pageInstance, shortcut.address) || !tabs.invoke(shortcut.id)) {
+            !tabs.matchesAction(shortcut.pageInstance, shortcut.address) || !tabs.invoke(shortcut.id)) {
             return ExtensionInvocation.REJECTED
         }
         return if (state.extensionPanel != null) ExtensionInvocation.OPENED_PANEL else ExtensionInvocation.DISPATCHED
@@ -661,7 +687,7 @@ class SourceViewport(
     fun openPanel(id: String): Boolean {
         if (closed || !active) return false
         val item = state.extensionActions.find { it.id == id && it.executable } ?: return false
-        if (!tabs.matches(item.pageInstance, item.address)) return false
+        if (!tabs.matchesAction(item.pageInstance, item.address)) return false
         updatePanel(ExtensionPanel(item, java.util.UUID.randomUUID(), item.label, loading = true))
         return true
     }

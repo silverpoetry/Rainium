@@ -27,6 +27,7 @@ internal class BrowserPreferences(private val browser: BrowserWindow, private va
     }
 
     operator fun get(option: Option) = values.getValue(option)
+    val privateVisibility get() = silverpoetry.rainium.browser.PrivateVisibility.from(::get)
 
     fun set(option: Option, value: Boolean) {
         if (get(option) == value) return

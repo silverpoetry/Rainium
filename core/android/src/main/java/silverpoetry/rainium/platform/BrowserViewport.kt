@@ -5,6 +5,7 @@ import android.view.SurfaceView
 import android.view.View
 import silverpoetry.rainium.browser.BrowserWindow
 import silverpoetry.rainium.browser.ExtensionPanel
+import silverpoetry.rainium.browser.PrivateExtension
 import silverpoetry.rainium.browser.ExtensionShortcut
 import silverpoetry.rainium.browser.ViewportEdges
 
@@ -29,6 +30,8 @@ interface BrowserViewport : BrowserWindow {
     /** Only the foreground, committed store listing may initiate installation. */
     fun storeState(id: String): Int
     fun installStoreFile(id: String, path: String, done: (String) -> Unit): Boolean
+    fun privateExtensions(): List<PrivateExtension>
+    fun setPrivateAccess(item: PrivateExtension, enable: Boolean): Boolean
     fun extensionView(panel: ExtensionPanel): View?
     fun extensionIcon(shortcut: ExtensionShortcut): Bitmap?
 }

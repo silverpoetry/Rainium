@@ -79,7 +79,7 @@ internal fun addressPanelY(top: Int?, above: Boolean, fieldHeight: Int, panelHei
 
 @Composable
 internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: BrowserWindow,
-    source: InputSource, bookmarks: Bookmarks?, anchorY: Float?, sharedText: String?,
+    source: InputSource, bookmarks: Bookmarks?, options: BrowserPreferences, anchorY: Float?, sharedText: String?,
     wide: Boolean, addressSlot: androidx.compose.ui.geometry.Rect?,
     navigate: (String) -> Boolean, close: () -> Unit, floating: Boolean, focusWidthDp: Int?,
     toolbarGlass: GlassSource?, settingsOpen: Boolean, openSettings: (() -> Unit)?, paneOriginX: Float) {
@@ -131,11 +131,12 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
     }
     val focus = remember { FocusRequester() }
     val query = if (settingsOpen || value == initial || value == address || text.composition != null) "" else value
-    val matches = remember(query, state.tabs, state.selected, state.home, state.titles, state.origins) {
-        if (query.isBlank()) emptyList() else state.matchingTabs(query)
+    val tabsEnabled = options[Option.SUGGEST_TABS]
+    val matches = remember(query, tabsEnabled, state.tabs, state.selected, state.home, state.titles, state.origins) {
+        if (!tabsEnabled || query.isBlank()) emptyList() else state.matchingTabs(query)
     }
-    val books = bookmarkMatches(if (state.selected?.mode == BrowsingMode.REGULAR) bookmarks else null, query)
-    val history = historyMatches(if (privateMode) null else browser.historyStore, query)
+    val books = bookmarkMatches(if (state.selected?.mode == BrowsingMode.REGULAR && options[Option.SUGGEST_BOOKMARKS]) bookmarks else null, query)
+    val history = historyMatches(if (privateMode || !options[Option.SUGGEST_HISTORY]) null else browser.historyStore, query)
     val saved = if (matches.isEmpty()) books else books.filterNot {
         state.matchesOpenPage(matches, it.value.url, browser::matchesDocument)
     }
@@ -494,7 +495,7 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
                             items(saved, key = { "bookmark-" + it.id }, contentType = { "bookmark" }) { row ->
                                 BookmarkRow(row.value, {
                                     if (navigate(row.value.url)) dismiss() else error = "无法打开此网址"
-                                })
+                                }, suggestion = true)
                             }
                             items(visits, key = { "visit-" + it.id }, contentType = { "visit" }) { visit ->
                                 VisitRow(visit, {

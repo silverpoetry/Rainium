@@ -765,6 +765,32 @@ def patch_bundle_location(text):
 """ + key)
 
 
+HISTORY_TAB = "chrome/browser/history/history_tab_helper.cc"
+
+
+def patch_history_tab(text):
+    # The profile decision precedes history insertion and chrome.history.onVisited.
+    key = "void HistoryTabHelper::DidFinishNavigation("
+    text = once(text, key, """bool RainiumRecordNavigation(history::HistoryService*, const GURL&);
+
+""" + key)
+    key = "  UpdateHistoryForNavigation(add_page_args);"
+    text = once(text, key, """  if (auto* service = GetHistoryService()) {
+    if (!RainiumRecordNavigation(service, add_page_args.url)) {
+      return;
+    }
+    for (const auto& redirect : add_page_args.redirects) {
+      if (redirect != add_page_args.url && !RainiumRecordNavigation(service, redirect)) {
+        add_page_args.redirects.clear();
+        break;
+      }
+    }
+  }
+""" + key)
+    return once(text, "    if (hs) {\n      hs->SetPageTitle(",
+                "    if (hs && RainiumRecordNavigation(hs, entry->GetVirtualURL())) {\n      hs->SetPageTitle(")
+
+
 def patch_extension_util(text):
     text = once(text, "import org.chromium.base.ContentUriUtils;",
                 "import org.chromium.base.Callback;\nimport org.chromium.base.ContentUriUtils;")
@@ -779,8 +805,14 @@ def patch_extension_util(text):
     }
 
     public interface LibraryObserver {
+        boolean recordNavigation(String url);
         void added(String url, String title, long time);
         void removed(List<String> urls, long start, long end);
+    }
+
+    @CalledByNative
+    private static boolean recordNavigation(LibraryObserver observer, @JniType("std::string") String url) {
+        return observer.recordNavigation(url);
     }
 
     @CalledByNative
@@ -810,6 +842,18 @@ def patch_extension_util(text):
     public static void importVisits(long token, List<String> urls, List<String> titles, long[] times,
             Runnable finished) {
         ExtensionUtilBridgeJni.get().importVisits(token, urls, titles, times, finished);
+    }
+
+    public static List<String> privateExtensions(Profile profile) {
+        return ExtensionUtilBridgeJni.get().privateExtensions(profile);
+    }
+
+    public static boolean setPrivateAccess(Profile profile, String id, String version, boolean enable) {
+        return ExtensionUtilBridgeJni.get().setPrivateAccess(profile, id, version, enable);
+    }
+
+    public static boolean privateActionAllowed(Profile profile, String id) {
+        return ExtensionUtilBridgeJni.get().privateActionAllowed(profile, id);
     }
 
     public static void ensureBundledActions(Profile profile) {
@@ -842,6 +886,11 @@ def patch_extension_util(text):
         void importVisits(long token, @JniType("std::vector<std::string>") List<String> urls,
                 @JniType("std::vector<std::u16string>") List<String> titles,
                 @JniType("std::vector<int64_t>") long[] times, @JniType("base::OnceClosure") Runnable finished);
+        @JniType("std::vector<std::string>") List<String> privateExtensions(
+                @JniType("Profile*") Profile profile);
+        boolean setPrivateAccess(@JniType("Profile*") Profile profile,
+                @JniType("std::string") String id, @JniType("std::string") String version, boolean enable);
+        boolean privateActionAllowed(@JniType("Profile*") Profile profile, @JniType("std::string") String id);
         void ensureBundledActions(@JniType("Profile*") Profile profile);
 
         @JniType("std::string") String newTabOverride(@JniType("Profile*") Profile profile);
@@ -2472,6 +2521,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         "chrome/renderer/chrome_render_frame_observer.cc":
             "193e6a0d88cd505eb683cba41d4509785e235310560d52b23c8bf394e0430972",
     })
+    lab.PINS[HISTORY_TAB] = "f11b9146060c3aba25dcc893e61b10177f19e0fd2f9ed60a6c906596db094ad3"
     lab.PINS[EXTENSION_UTIL] = "d9da904d88ff7d780d3e7e0e9826ca4033c389129b61b859ac235c43e77f1d04"
     lab.PINS[EXTENSION_UPDATER] = "82c7e4aa919b689c8b3963a15a4406942b338d29fd86bf433ec929bc2564e512"
     lab.PINS[EXTENSION_PREFS] = "8d36e7cd00d6ca4770a47b83a8f2300f5d57d9dcc715379910c849d757877a25"
@@ -2576,6 +2626,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(BUNDLE_CHECK): patch_bundle_origin(
             base[BUNDLE_CHECK], changes.pop(folder / "builtin_identity.inc").decode()).encode(),
         Path(BUNDLE_LOCATION): patch_bundle_location(base[BUNDLE_LOCATION]).encode(),
+        Path(HISTORY_TAB): (patch_history_tab(base[HISTORY_TAB]) if embedded else base[HISTORY_TAB]).encode(),
         Path(EXTENSION_UTIL): patch_extension_util(base[EXTENSION_UTIL]).encode(),
         Path(EXTENSION_PREFS): patch_extension_prefs(base[EXTENSION_PREFS]).encode(),
         Path(EXTENSION_UPDATER): (patch_auto_updates(base[EXTENSION_UPDATER]) if embedded

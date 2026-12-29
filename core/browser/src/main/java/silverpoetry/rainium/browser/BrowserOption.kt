@@ -11,6 +11,14 @@ enum class BrowserOption(val key: String, val initial: Boolean = true) {
     COMPACT_TOP("top_bar_in_compact_windows", false),
     WIDE_BOTTOM("bottom_bar_in_wide_windows", false),
     TAB_LIST("tab_overview_list", false),
+    PRIVATE_BOOKMARKS("private_show_bookmarks"),
+    PRIVATE_HISTORY("private_show_history"),
+    PRIVATE_SITES("private_show_sites"),
+    SAVE_HISTORY("save_browser_history"),
+    SAVE_SEARCH_HISTORY("save_search_history"),
+    SUGGEST_HISTORY("suggest_history"),
+    SUGGEST_BOOKMARKS("suggest_bookmarks"),
+    SUGGEST_TABS("suggest_open_tabs"),
     DESKTOP("new_tab_desktop", false),
     // Preserve the serialized key for existing profile backups. Chromium
     // provides no matching per-window control in this build.
@@ -34,6 +42,8 @@ enum class BrowserOption(val key: String, val initial: Boolean = true) {
     /** Adding an option requires choosing what the user can reset it with. */
     val resetGroup: ResetGroup get() = when (this) {
         MIUIX, DOCK_BLUR, LIQUID_BAR, SWIPE_UP, HOME_EDIT, HOME_EDIT_LEFT, COMPACT_TOP, WIDE_BOTTOM, TAB_LIST -> ResetGroup.APPEARANCE
+        PRIVATE_BOOKMARKS, PRIVATE_HISTORY, PRIVATE_SITES,
+        SAVE_HISTORY, SAVE_SEARCH_HISTORY, SUGGEST_HISTORY, SUGGEST_BOOKMARKS, SUGGEST_TABS,
         DESKTOP, WEB_VIBRATION, AUTO_DARK, WEB_TOP_UNDERLAY -> ResetGroup.WEB
         VIDEO_ASSIST, VIDEO_EXPAND, AUTO_PLAYER, AUTO_PIP, BACKGROUND, DETAILS, ARTWORK,
         SCREEN_ON, AUTO_WIDE, VOLUME, BRIGHTNESS, SCRUB, BOOST -> ResetGroup.VIDEO

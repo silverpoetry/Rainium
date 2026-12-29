@@ -5,18 +5,25 @@ import silverpoetry.rainium.design.R as Icons
 
 /** Settings search and both playback entry points use the same labels and preference keys. */
 internal enum class SettingPage(val title: String, val summary: String, val icon: Int, val keywords: String) : NavKey {
-    WEB("网页与搜索", "搜索引擎、默认浏览器、电脑模式", Icons.drawable.ic_search, "UA 桌面版 电脑版 搜索联想 默认下载器 第三方下载器 系统下载 下载方式 密码 自动填充 暗色 黑夜 夜间模式 深色网页"),
-    BARS("界面设置", "界面风格、工具栏与菜单、标签页", R.drawable.ic_toolbar,
-        "工具栏与菜单 编辑菜单 位置 自定义 风格 外观 主题 样式 Material MIUIX 小米 悬浮底栏 紧凑 平板模式 顶栏 手机 导航 卡片 标签页 扩展 滚动 收起 自动隐藏 长按"),
+    SEARCH("搜索与地址栏", "搜索引擎、搜索历史、输入建议", Icons.drawable.ic_search, "搜索联想 联网建议 关键词 网址 收藏"),
+    WEB("常规与网页", "默认浏览器、下载、网页显示", R.drawable.ic_page, "UA 桌面版 电脑版 默认下载器 第三方下载器 系统下载 下载方式 密码 自动填充 暗色 黑夜 夜间模式 深色网页"),
+    BARS("外观与操作", "界面风格、工具栏与菜单、标签页", R.drawable.ic_toolbar,
+        "界面设置 编辑悬浮底栏 工具栏与菜单 编辑菜单 位置 自定义 风格 外观 主题 样式 Material MIUIX 小米 悬浮底栏 紧凑 平板模式 顶栏 手机 导航 卡片 标签页 扩展 滚动 收起 自动隐藏 长按"),
     DATA("隐私与数据", "网站权限、打开其他应用、数据清理与备份", R.drawable.ic_history,
-        "历史记录 最近关闭 清理 缓存 浏览记录 Cookie 登录状态 网站权限 权限设置 外部应用 打开App 跳转 链接 记住 授权 拦截 通知 摄像头 相机 麦克风 位置 定位 传感器 剪贴板 恢复默认设置 重置 网站存储 空间用量 导出 导入 恢复 书签 资料 备份 迁移"),
+        "无痕模式 无痕扩展 插件 收藏夹 主页图标 桌面图标 快捷方式 历史记录 最近关闭 清理 缓存 浏览记录 Cookie 登录状态 网站权限 权限设置 外部应用 打开App 跳转 链接 记住 授权 拦截 通知 摄像头 相机 麦克风 位置 定位 传感器 剪贴板 恢复默认设置 重置 网站存储 空间用量 导出 导入 恢复 书签 资料 备份 迁移"),
     UPDATES("检查更新", "Rainium 与已安装扩展", R.drawable.ic_refresh, "升级 自动检查更新 自动更新 扩展更新 新版本 GitHub"),
     LICENSES("开源许可", "Chromium、界面和媒体组件", R.drawable.ic_page,
         "关于 授权 第三方 声明 版权 credits license MIUIX AndroidX Media3"),
-    VIDEO("视频播放", "网页视频工具、后台播放、保持亮屏", R.drawable.ic_playback, "智能播放器 独立播放 Rainium"),
-    GESTURES("播放手势", "双击暂停或继续，滑动调节进度", R.drawable.ic_gestures, "快进 倍速 快退 滑动 长按"),
-    MEDIA("系统媒体卡片", "锁屏和通知中的标题、网站与封面", R.drawable.ic_card, "隐私 音频 通知栏")
+    VIDEO("智能播放器", "视频播放、播放手势、系统媒体卡片", R.drawable.ic_playback,
+        "网页视频工具 独立播放 Rainium 快进 倍速 快退 滑动 长按 锁屏 音频 通知栏 封面")
 }
+
+/** The index order also determines the initial pane on wide screens. */
+internal val settingGroups = listOf(
+    listOf(SettingPage.BARS, SettingPage.SEARCH, SettingPage.WEB),
+    listOf(SettingPage.VIDEO, SettingPage.DATA),
+    listOf(SettingPage.UPDATES, SettingPage.LICENSES),
+)
 
 internal data class ToggleEntry(val key: Option, val title: String, val description: String? = null)
 
@@ -32,6 +39,18 @@ internal val settingsByPage = mapOf(
         ToggleEntry(Option.COMPACT_TOP, "平板模式", "窄窗口使用顶部标签和地址栏"),
         ToggleEntry(Option.WIDE_BOTTOM, "平板模式", "宽窗口改用底栏"),
     ),
+    SettingPage.DATA to listOf(
+        ToggleEntry(Option.PRIVATE_BOOKMARKS, "显示书签"),
+        ToggleEntry(Option.PRIVATE_HISTORY, "显示历史记录"),
+        ToggleEntry(Option.PRIVATE_SITES, "显示主页图标", "同步显示普通主页的网站和文件夹"),
+    ),
+    SettingPage.SEARCH to listOf(
+        ToggleEntry(Option.SAVE_HISTORY, "保存浏览历史", "仅记录普通标签页，关闭后保留已有记录"),
+        ToggleEntry(Option.SAVE_SEARCH_HISTORY, "保存搜索历史", "记录已配置搜索引擎的搜索结果页"),
+        ToggleEntry(Option.SUGGEST_HISTORY, "历史记录"),
+        ToggleEntry(Option.SUGGEST_BOOKMARKS, "书签"),
+        ToggleEntry(Option.SUGGEST_TABS, "已打开的标签页"),
+    ),
     SettingPage.WEB to listOf(
         ToggleEntry(Option.DESKTOP, "使用电脑版", "与菜单同步，所有新打开的网页都跟随此设置"),
         ToggleEntry(Option.WEB_TOP_UNDERLAY, "网页顶栏沉浸", "让网页背景和滚动内容延伸到状态栏和悬浮顶栏下方"),
@@ -44,27 +63,29 @@ internal val settingsByPage = mapOf(
         ToggleEntry(Option.AUTO_PIP, "切换应用时进入画中画", "播放中生效，需要系统允许画中画"),
         ToggleEntry(Option.BACKGROUND, "后台播放", "切换应用或锁屏后，Rainium 播放器继续播放。无痕标签始终暂停"),
         ToggleEntry(Option.SCREEN_ON, "播放时保持亮屏"),
-        ToggleEntry(Option.AUTO_WIDE, "横向视频自动横屏", "下次打开播放器时生效")
-    ),
-    SettingPage.GESTURES to listOf(
+        ToggleEntry(Option.AUTO_WIDE, "横向视频自动横屏", "下次打开播放器时生效"),
         ToggleEntry(Option.VOLUME, "右侧滑动调系统音量", "与手机音量键共用媒体音量"),
         ToggleEntry(Option.BRIGHTNESS, "左侧滑动调亮度"),
         ToggleEntry(Option.SCRUB, "横向滑动调进度", "短划微调，长划可快速跳过较长片段"),
-        ToggleEntry(Option.BOOST, "长按加速播放")
-    ),
-    SettingPage.MEDIA to listOf(
+        ToggleEntry(Option.BOOST, "长按加速播放"),
         ToggleEntry(Option.DETAILS, "显示视频标题和网站", "锁屏和已连接的设备也能看到这些信息"),
         ToggleEntry(Option.ARTWORK, "显示视频封面", "从播放画面截取，不保存到相册")
     )
 )
 
 internal val videoEntryOptions = setOf(Option.VIDEO_ASSIST, Option.VIDEO_EXPAND, Option.AUTO_PLAYER)
-internal val playbackOptions = settingsByPage.getValue(SettingPage.VIDEO).map { it.key }.toSet() - videoEntryOptions
+internal val playerGroups = linkedMapOf(
+    "网页视频工具" to videoEntryOptions,
+    "播放行为" to setOf(Option.AUTO_PIP, Option.BACKGROUND, Option.SCREEN_ON, Option.AUTO_WIDE),
+    "播放手势" to setOf(Option.VOLUME, Option.BRIGHTNESS, Option.SCRUB, Option.BOOST),
+    "系统媒体卡片" to setOf(Option.DETAILS, Option.ARTWORK),
+)
 
 private val separator = Regex("\\s+")
 
 internal fun SettingPage.matches(query: String, tablet: Boolean? = null): Boolean {
     if (query.isBlank()) return true
+    if (query.trim() == "无痕" || query.trim() == "无痕模式") return this == SettingPage.DATA
     val terms = query.trim().split(separator)
     if (this == SettingPage.BARS && tablet != null) {
         if (tablet && terms.any { it.contains("底栏") || it.contains("悬浮") }) return false

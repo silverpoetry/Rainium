@@ -41,3 +41,35 @@ private fun decoded(value: String): String? = try {
         text.isNotBlank() && text.none { it.isISOControl() || it == '\uFFFD' || Character.getType(it) == Character.FORMAT.toInt() }
     }
 } catch (_: IllegalArgumentException) { null }
+
+/** History is deliberately more conservative than the editor. Duplicate parameters,
+ * tracking parameters, mobile redirects and non-round-tripping text are still searches. */
+fun SearchCatalog.isResultPage(address: String): Boolean {
+    val url = address.substringBefore('#')
+    if (!url.startsWith("https://", true)) return false
+    val uri = try { URI(url) } catch (_: java.net.URISyntaxException) { return false }
+    if (uri.rawUserInfo != null || uri.host == null) return false
+    if (uri.port in listOf(-1, 443)) {
+        val key = when (uri.host.lowercase()) {
+            "www.google.com", "google.com", "www.bing.com", "cn.bing.com", "bing.com" ->
+                if (uri.rawPath == "/search") setOf("q") else emptySet()
+            "www.baidu.com", "m.baidu.com" ->
+                if (uri.rawPath in listOf("/s", "/from")) setOf("wd", "word") else emptySet()
+            else -> emptySet()
+        }
+        if (key.isNotEmpty() && uri.query.orEmpty().split('&').any { it.substringBefore('=') in key }) return true
+    }
+    return engines.any { engine ->
+        if (engine.builtIn) return@any false
+        val prefix = engine.template.substringBefore("%s")
+        val suffix = engine.template.substringAfter("%s").substringBefore('#')
+        url.startsWith(prefix) && url.length > prefix.length + suffix.length &&
+            (suffix.isEmpty() || url.indexOf(suffix, prefix.length) >= 0)
+    }
+}
+
+fun SearchCatalog.sameSearch(first: String, second: String): Boolean {
+    val previous = termsFor(first) ?: return false
+    val current = termsFor(second) ?: return false
+    return previous.engine.id == current.engine.id && previous.query == current.query
+}

@@ -153,6 +153,9 @@ internal fun NavigationBar(
     val wide = toolbar.kind == ToolbarKind.TABLET
     val height = if (wide) TabletNavigationHeight else NavigationRowHeight
     val dock = fit.floating
+    val liquid = dock && actions.options[Option.LIQUID_BAR] && actions.options[Option.DOCK_BLUR] &&
+        silverpoetry.rainium.design.supportsGlass()
+    val indication = androidx.compose.foundation.LocalIndication.current
     val top = fit.tabletBar
     val editingAddress = editing == null && actions.panel == ADDRESS
     val mode = commands.mode
@@ -220,7 +223,9 @@ internal fun NavigationBar(
                                 else -> base.swipeTarget(actions.gestures, tap, swipes[slot]?.let {
                                     if (it == NEW_TAB) BrowserCommand.newTab(mode) else it
                                 }, tap == ADDRESS && dock)
-                                    .combinedClickable(enabled = enabled || hold != null, role = Role.Button,
+                                    .combinedClickable(interactionSource = null,
+                                        indication = if (liquid && tap == ADDRESS) null else indication,
+                                        enabled = enabled || hold != null, role = Role.Button,
                                         onLongClickLabel = hold?.label,
                                         onLongClick = hold?.let { command -> { actions.run(command); Unit } },
                                         onClick = { if (enabled) actions.run(tap) })

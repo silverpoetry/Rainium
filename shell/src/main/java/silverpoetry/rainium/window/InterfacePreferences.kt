@@ -3,8 +3,6 @@ package silverpoetry.rainium.window
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import silverpoetry.rainium.design.browserVerticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -20,10 +18,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import silverpoetry.rainium.browser.Toolbar
-import silverpoetry.rainium.browser.BrowserCommand
-import silverpoetry.rainium.design.BrowserDialog
-import silverpoetry.rainium.design.DialogChoice
-import silverpoetry.rainium.design.DialogGroup
 import silverpoetry.rainium.browser.WindowLayout
 import silverpoetry.rainium.design.LocalMiuix
 
@@ -60,7 +54,8 @@ internal fun InterfacePreferences(
             SettingsToggle("液态玻璃", when {
                 !glassReady -> "当前设备不支持折射效果"
                 !options[Option.DOCK_BLUR] -> "请先开启背景模糊"
-                else -> "在导航栏边缘折射背景，保留文字清晰度"
+                top -> "在悬浮顶栏折射背景"
+                else -> "左右滑动地址栏切换标签时，玻璃随手势折射和回弹"
             }, options[Option.LIQUID_BAR], glassReady && options[Option.DOCK_BLUR] && !writing) {
                 options.set(Option.LIQUID_BAR, it)
             }
@@ -79,7 +74,6 @@ internal fun InterfacePreferences(
             SettingsToggle(label, hint, bar.autoHide, !writing) { save(bar.copy(autoHide = it)) }
         }
     }
-    if (bar != null) SwipePreferences(options, bar, window.floating, writing, save)
     SettingsGroup("工具栏与菜单") {
         if (bar == null) {
             Text("无法读取布局，原有设置已保留", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
@@ -89,8 +83,11 @@ internal fun InterfacePreferences(
                 window.floating -> "编辑悬浮底栏"
                 else -> "编辑手机底栏"
             }
-            SettingLink(name, if (window.floating) "左右滑动网址切换标签，长按按钮执行快捷操作" else "按钮顺序、长按操作和固定扩展",
+            SettingLink(name, "排列按钮，设置长按和上滑操作",
                 R.drawable.ic_toolbar, enabled = !writing) { edit(bar, ToolbarSection.BUTTONS) }
+            SettingsToggle("上滑快捷方式", "从按钮向上滑动执行，滑回原位取消", options[Option.SWIPE_UP], !writing) {
+                options.set(Option.SWIPE_UP, it)
+            }
             SettingLink("编辑菜单", "排列常用功能和扩展", R.drawable.ic_grid, enabled = !writing) {
                 edit(bar, ToolbarSection.MENU)
             }
@@ -159,40 +156,3 @@ internal fun SettingPair(
         }
     }
 }
-
-@Composable
-private fun SwipePreferences(
-    options: BrowserPreferences, bar: Toolbar, floating: Boolean, writing: Boolean, save: (Toolbar) -> Unit,
-) {
-    val buttons = if (floating) bar.dock.buttons else bar.buttons
-    var selecting by remember(bar.kind, floating) { mutableStateOf<BrowserCommand?>(null) }
-    val enabled = options[Option.SWIPE_UP]
-    SettingsGroup("上滑快捷方式") {
-        SettingsToggle("上滑执行快捷操作", "从导航栏按钮向上滑动，滑回原位可取消", enabled, !writing) {
-            options.set(Option.SWIPE_UP, it)
-        }
-        if (enabled) for (button in buttons) {
-            SettingLink(button.swipeName(), bar.swipes[button]?.label ?: "无操作", R.drawable.ic_gestures,
-                enabled = !writing) { selecting = button }
-        }
-    }
-    val key = selecting?.takeIf { enabled && it in buttons } ?: return
-    BrowserDialog({ selecting = null }, title = { Text("上滑" + key.swipeName()) }, bodyScrolls = true,
-        text = {
-            Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()).selectableGroup()) {
-                DialogGroup {
-                    fun choose(command: BrowserCommand?) {
-                        selecting = null
-                        if (!writing && bar.swipes[key] != command) save(bar.bindSwipe(key, command))
-                    }
-                    DialogChoice("无操作", key !in bar.swipes) { choose(null) }
-                    for (action in Toolbar.swipeActions) if (action != key) {
-                        DialogChoice(action.label, bar.swipes[key] == action) { choose(action) }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton({ selecting = null }) { Text("取消") } })
-}
-
-private fun BrowserCommand.swipeName() = if (this == BrowserCommand.ADDRESS) "搜索与地址栏" else label

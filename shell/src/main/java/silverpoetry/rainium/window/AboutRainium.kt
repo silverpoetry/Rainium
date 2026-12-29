@@ -40,7 +40,7 @@ internal fun AboutRainium(chromiumVersion: String, dismiss: () -> Unit) {
     }.value
     val request = remember(chromiumVersion, exit) {
         val details = listOfNotNull("Rainium", RainiumRelease.DISPLAY,
-            "Chromium " + chromiumVersion + "\nAndroid " + Build.VERSION.RELEASE + "  ·  " + Build.MODEL, exit)
+            "Chromium $chromiumVersion", "Android " + Build.VERSION.RELEASE + "  ·  " + Build.MODEL, exit)
         BrowserPrompt("关于与诊断", details, "完成", "", null, false) { _, _ -> }.asDiagnostics()
     }
     EnginePrompt(request, dismiss = dismiss)

@@ -39,7 +39,7 @@ private val BackupSection.hint: String get() = when (this) {
     BackupSection.BOOKMARKS -> "保留网址、标题和分组"
     BackupSection.HISTORY -> "只包含普通标签的浏览记录"
     BackupSection.HOME -> "快捷网站、组件位置、时钟、普通和无痕壁纸"
-    BackupSection.TOOLBARS -> "手机与平板布局、长按操作、扩展固定位置"
+    BackupSection.TOOLBARS -> "手机与平板布局、长按和上滑操作、扩展固定位置"
     BackupSection.SEARCH -> "模板、图标和默认引擎，不含联网联想开关"
     BackupSection.OPTIONS -> "标签样式、电脑模式、播放和手势设置"
 }

@@ -102,6 +102,10 @@ class SourceLaunchTabs : SourceTabs {
     override fun desktop(key: Int, address: String, enabled: Boolean) = live?.desktop(key, address, enabled) ?: false
     override fun transfer(id: String, command: DownloadCommand) = live?.transfer(id, command) ?: false
     override fun download(key: Int, url: String) = live?.download(key, url) ?: false
+    override fun privateExtensions() = live?.privateExtensions().orEmpty()
+    override fun setPrivateAccess(id: String, version: String, enable: Boolean) =
+        live?.setPrivateAccess(id, version, enable) ?: false
+    override fun matchesAction(key: Int, url: String) = live?.matchesAction(key, url) ?: false
     override fun actions() = live?.actions().orEmpty()
     override fun actionIcon(id: String) = live?.actionIcon(id)
     override fun invoke(id: String) = live?.invoke(id) ?: false

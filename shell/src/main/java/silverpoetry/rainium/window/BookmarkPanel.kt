@@ -42,6 +42,7 @@ import silverpoetry.rainium.design.R as Icons
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, store: Bookmarks, page: Bookmark?, open: (Bookmark) -> Boolean, dismiss: () -> Unit, homePins: HomePins?, openTabs: (List<Bookmark>) -> Boolean) {
+    val readOnly = !actions.regularPage
     val pane = actions.library.books
     val query = pane.query
     var revision by remember { mutableIntStateOf(0) }
@@ -71,7 +72,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
         picked = if (row.id in picked) picked - row.id else picked + (row.id to row)
     }
     fun apply(destination: String?, undo: Boolean = false) {
-        if (busy) return
+        if (busy || !actions.regularPage) return
         val rows = if (undo) removed else picked.values.toList()
         busy = true
         dialog = null
@@ -103,7 +104,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
             if (pane.folder !in folders) pane.filter(null)
         } catch (_: SQLException) { feedback.show("无法读取文件夹") }
     }
-    val files = rememberBookmarkFiles(store) { notice ->
+    val files = if (readOnly) null else rememberBookmarkFiles(store) { notice ->
         feedback.show(notice)
         reload()
     }
@@ -139,17 +140,19 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
                             pane.sort(BookmarkOrder.entries[index])
                             menu = false
                         }
-                        CommandDivider()
-                        CommandItem("导入书签", MenuIcons.Outlined.FileDownload) { menu = false; files.read() }
-                        CommandItem("导出全部书签", MenuIcons.Outlined.FileUpload) { menu = false; files.write() }
+                        if (files != null) {
+                            CommandDivider()
+                            CommandItem("导入书签", MenuIcons.Outlined.FileDownload) { menu = false; files.read() }
+                            CommandItem("导出全部书签", MenuIcons.Outlined.FileUpload) { menu = false; files.write() }
+                        }
                     }
                 }
             }
         }, selectionActions = {
             val enabled = !busy && picked.isNotEmpty()
             TextButton(enabled = enabled, onClick = { dialog = "打开" }) { Text("打开") }
-            TextButton(enabled = enabled, onClick = { dialog = "移动" }) { Text("移动") }
-            TextButton(enabled = enabled, onClick = { dialog = "删除" },
+            if (!readOnly) TextButton(enabled = enabled, onClick = { dialog = "移动" }) { Text("移动") }
+            if (!readOnly) TextButton(enabled = enabled, onClick = { dialog = "删除" },
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("删除") }
         }) { dockSpace ->
         if (folders.isNotEmpty()) BookmarkCategories(pane, folders)
@@ -158,7 +161,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
             key(pane, query, revision, folder, treeRevision) {
                 val underCategories = folders.isNotEmpty() && !openFailed
                 BookmarkRows(store, pane, loaded, dockSpace, underCategories, if (mode) picked.keys else null, ::toggle, homePins,
-                    { if (open(it)) dismiss() else openFailed = true }, { selected = it })
+                    { if (open(it)) dismiss() else openFailed = true }, if (readOnly) null else ({ selected = it }))
             }
         }
     }
@@ -178,7 +181,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
                             }
                         }
                     }
-                    "打开" -> Text("在新的普通标签页中打开这些网站。")
+                    "打开" -> Text(if (readOnly) "在新的无痕标签页中打开这些网站。" else "在新的普通标签页中打开这些网站。")
                     else -> Text("关闭书签面板前可以撤销这次删除。")
                 }
             },
@@ -237,7 +240,7 @@ private fun BookmarkCategories(pane: BookPane, folders: List<String>) {
 @Composable
 private fun BookmarkRows(store: Bookmarks, pane: BookPane, loaded: MutableState<BookmarkPage?>,
     dockSpace: androidx.compose.ui.unit.Dp, underCategories: Boolean, selected: Set<Long>?,
-    toggle: (SavedBookmark) -> Unit, homePins: HomePins?, open: (Bookmark) -> Unit, edit: (SavedBookmark) -> Unit) {
+    toggle: (SavedBookmark) -> Unit, homePins: HomePins?, open: (Bookmark) -> Unit, edit: ((SavedBookmark) -> Unit)?) {
     val query = pane.query
     val folder = pane.folder
     val order = pane.order
@@ -283,7 +286,7 @@ private fun BookmarkRows(store: Bookmarks, pane: BookPane, loaded: MutableState<
             }
             items(shown.items, key = { it.id }, contentType = { "bookmark" }) { row ->
                 BookmarkRow(row.value, { if (selected != null) toggle(row) else open(row.value) },
-                    modifier = Modifier.libraryMotion(this), edit = { edit(row) }, homePins = homePins,
+                    modifier = Modifier.libraryMotion(this), edit = edit?.let { change -> { change(row) } }, homePins = homePins,
                     checked = selected?.contains(row.id))
             }
             if (shown.more) item(key = "more") {
@@ -380,7 +383,7 @@ internal fun bookmarkMatches(store: Bookmarks?, query: String): List<SavedBookma
 
 @Composable
 internal fun BookmarkRow(item: Bookmark, open: () -> Unit, modifier: Modifier = Modifier,
-    edit: (() -> Unit)? = null, homePins: HomePins? = null, checked: Boolean? = null) {
+    edit: (() -> Unit)? = null, homePins: HomePins? = null, checked: Boolean? = null, suggestion: Boolean = false) {
     val subtitle = remember(item.folder, item.origin) {
         if (item.folder.isEmpty()) item.origin.label else item.folder + " · " + item.origin.label
     }
@@ -398,7 +401,7 @@ internal fun BookmarkRow(item: Bookmark, open: () -> Unit, modifier: Modifier = 
             if (homePins != null) HomePinButton(homePins, item.title, item.url)
             if (edit != null) NamedIconButton("编辑书签 " + item.title, edit) {
                 Icon(painterResource(R.drawable.ic_edit), null)
-            } else Icon(painterResource(R.drawable.ic_bookmark), "书签", Modifier.padding(end = 12.dp))
+            } else if (suggestion) Icon(painterResource(R.drawable.ic_bookmark), "书签", Modifier.padding(end = 12.dp))
         }
     }
 }

@@ -42,10 +42,11 @@ class BrowserCommandTest {
         assertEquals(listOf(SITE, DOWNLOADS), MenuPins.migrate(listOf(SITE, DOWNLOADS)).items)
     }
 
-    @Test fun onlyRegularWindowsCanManageExtensions() {
+    @Test fun privateMenuCanListAuthorizedActionsButCannotOpenCatalogs() {
         assertTrue(context(window).enabled(EXTENSIONS))
         assertTrue(context(window.copy(home = true)).enabled(EXTENSIONS))
-        assertFalse(context(window.copy(selected = secret)).enabled(EXTENSIONS))
+        assertTrue(context(window.copy(selected = secret)).enabled(EXTENSIONS))
+        assertFalse(context(window.copy(selected = secret)).hasExtensionCatalogs)
         assertFalse(context(window.copy(selected = null)).enabled(EXTENSIONS))
         assertFalse(CommandContext(window, NavigationPolicy.OFFLINE, false).enabled(EXTENSIONS))
         assertFalse(NavigationPolicy.HTTPS.accepts("chrome://extensions/"))

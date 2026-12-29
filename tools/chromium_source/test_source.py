@@ -114,6 +114,24 @@ class SourceTests(unittest.TestCase):
         self.assertIn("layer.close()", source)
         self.assertIn("layer.bind", source)
 
+    def test_private_grants_use_native_registry_and_action_profile(self):
+        path = Path(__file__).parent
+        native = (path / "library.cc.in").read_text(encoding="utf-8")
+        ui = (path / "SourceExtensions.java").read_text(encoding="utf-8")
+        host = (path / "ChromiumHost.java").read_text(encoding="utf-8")
+        self.assertIn("extensions::util::SetIsIncognitoEnabled(id, profile, enable)", native)
+        self.assertIn("extensions::util::CanBeIncognitoEnabled", native)
+        self.assertIn("item->VersionString() != version", native)
+        self.assertIn("item && UserExtension(*item) && extensions::util::IsIncognitoEnabled", native)
+        self.assertIn("mProfile == profile", ui)
+        self.assertIn("ExtensionUtilBridge.privateActionAllowed(mProfile, id)", ui)
+        self.assertIn("if (!allows(id)) continue", ui)
+        self.assertIn("mExtensions.owns(tab.getProfile())", host)
+        self.assertIn("ExtensionWindowControllerBridge.class, profile, window", ui)
+        self.assertLess(host.index("SourceExtensions.registerWindow(mTask, profile, window)"),
+                        host.index("new SourceExtensions(mActivity"))
+        self.assertIn("!mLibraryBound && !tab.isOffTheRecord()", host)
+
     def test_long_press_menus_keep_browser_commands_only(self):
         model = """void ExtensionMenuModel::PopulateModel() {
   context_menu_helpers::PopulateExtensionItems(browser_context_, *params_, matcher_);
@@ -391,6 +409,23 @@ bool SelectionPopupController::ShowSelectionMenu(
         fixed = apply_source.patch_worker_watcher(old)
         self.assertLess(fixed.index("DisconnectAllServiceWorkerClients(it->second.get()"),
                         fixed.index("std::move(it->second)"))
+
+    def test_history_policy_precedes_add_and_filters_redirects_and_title(self):
+        old = """void HistoryTabHelper::DidFinishNavigation(
+    content::NavigationHandle* navigation_handle) {
+  UpdateHistoryForNavigation(add_page_args);
+}
+    if (hs) {
+      hs->SetPageTitle(entry->GetVirtualURL(), entry->GetTitleForDisplay());
+    }"""
+        patched = apply_source.patch_history_tab(old)
+        add = patched.index("UpdateHistoryForNavigation(add_page_args)")
+        self.assertLess(patched.index("!RainiumRecordNavigation(service, add_page_args.url)"), add)
+        self.assertLess(patched.index("!RainiumRecordNavigation(service, redirect)"), add)
+        self.assertIn("hs && RainiumRecordNavigation(hs, entry->GetVirtualURL())", patched)
+        self.assertNotIn("DeleteURL", patched)
+        with self.assertRaises(ValueError):
+            apply_source.patch_history_tab(old + old)
 
     def test_dock_extends_paint_without_enlarging_layout(self):
         old = """  compositor_view_->SetRootLayer(web_contents_->GetNativeView()->GetLayer());

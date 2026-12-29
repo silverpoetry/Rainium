@@ -123,6 +123,7 @@ private fun VisitRow(line: VisitLine, open: () -> Unit, modifier: Modifier = Mod
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store: VisitHistory, open: (Visit) -> Unit, dismiss: () -> Unit, homePins: HomePins?) {
+    val readOnly = !actions.regularPage
     val profile = actions.profileData
     var period by remember { mutableStateOf(DataPeriod.HOUR) }
     val pane = actions.library.visits
@@ -144,6 +145,7 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun delete(id: String?) {
+        if (!actions.regularPage) return
         scope.launch {
             try {
                 if (id == null && selecting) {
@@ -175,7 +177,7 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
     var more by remember { mutableStateOf(false) }
     CollectionPage(true, actions, ui, if (selecting) ::finish else dismiss,
         if (selecting) "已选择${picked.size}项" else null, header = { compact ->
-            if (!selecting && LocalMiuix.current) NamedIconButton("进入历史多选", { selecting = true },
+            if (!readOnly && !selecting && LocalMiuix.current) NamedIconButton("进入历史多选", { selecting = true },
                 Modifier.libraryControl(compact), enabled = !visits.isNullOrEmpty()) {
                 Icon(MenuIcons.Outlined.CheckBox, null)
             }
@@ -201,13 +203,15 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
                         if (bySite) MenuIcons.Outlined.CalendarToday else MenuIcons.Outlined.Language) {
                         pane.regroup(); more = false
                     }
-                    CommandItem("选择记录", MenuIcons.Outlined.Checklist, enabled = !visits.isNullOrEmpty()) {
-                        selecting = true; more = false
-                    }
-                    CommandDivider()
-                    CommandItem("按时间清除", MenuIcons.Outlined.DeleteOutline,
-                        enabled = !profile.busy && profile.profile != null, destructive = true) {
-                        confirm = true; more = false
+                    if (!readOnly) {
+                        CommandItem("选择记录", MenuIcons.Outlined.Checklist, enabled = !visits.isNullOrEmpty()) {
+                            selecting = true; more = false
+                        }
+                        CommandDivider()
+                        CommandItem("按时间清除", MenuIcons.Outlined.DeleteOutline,
+                            enabled = !profile.busy && profile.profile != null, destructive = true) {
+                            confirm = true; more = false
+                        }
                     }
                 }
             }
@@ -218,7 +222,7 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
             }
         }) { dockSpace ->
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = preferenceGutter)) {
-            if (!selecting && actions.panel == BrowserCommand.HISTORY) profile.result?.let { message ->
+            if (!readOnly && !selecting && actions.panel == BrowserCommand.HISTORY) profile.result?.let { message ->
                 LaunchedEffect(message) {
                     ui.feedback.show(message)
                     if (profile.result == message) profile.acknowledge()
@@ -239,7 +243,7 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
                         items(group, key = { "visit:" + it.visit.id }, contentType = { "visit" }) { line ->
                             val visit = line.visit
                             VisitRow(line, { if (selecting) pick(visit.id) else open(visit) },
-                                modifier = Modifier.libraryMotion(this), remove = { delete(visit.id) }, homePins = homePins,
+                                modifier = Modifier.libraryMotion(this), remove = if (readOnly) null else ({ delete(visit.id) }), homePins = homePins,
                                 checked = if (selecting) visit.id in picked else null)
                         }
                     }

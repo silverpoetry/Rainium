@@ -51,8 +51,10 @@ class BrowserOptionSnapshotTest {
             BrowserOption.WIDE_BOTTOM, BrowserOption.TAB_LIST, BrowserOption.LIQUID_BAR, BrowserOption.SWIPE_UP,
             BrowserOption.HOME_EDIT, BrowserOption.HOME_EDIT_LEFT),
             options.filter { it.resetGroup == ResetGroup.APPEARANCE }.toSet())
-        assertEquals(setOf(BrowserOption.DESKTOP, BrowserOption.WEB_VIBRATION, BrowserOption.AUTO_DARK,
-                BrowserOption.WEB_TOP_UNDERLAY),
+        assertEquals(setOf(BrowserOption.PRIVATE_BOOKMARKS, BrowserOption.PRIVATE_HISTORY, BrowserOption.PRIVATE_SITES,
+            BrowserOption.DESKTOP, BrowserOption.WEB_VIBRATION, BrowserOption.AUTO_DARK,
+                BrowserOption.WEB_TOP_UNDERLAY, BrowserOption.SAVE_HISTORY, BrowserOption.SAVE_SEARCH_HISTORY, BrowserOption.SUGGEST_HISTORY,
+            BrowserOption.SUGGEST_BOOKMARKS, BrowserOption.SUGGEST_TABS),
             options.filter { it.resetGroup == ResetGroup.WEB }.toSet())
         assertEquals(setOf(ResetGroup.VIDEO, ResetGroup.WEB, ResetGroup.APPEARANCE), options.map { it.resetGroup }.toSet())
     }

@@ -8,7 +8,7 @@ import silverpoetry.rainium.browser.*
 internal object LayoutCodec {
     fun home(json: JSONObject): HomeLayout {
         val version = json.getInt("version")
-        require(version in 1..6)
+        require(version in 1..7)
         val positions = if (version < 3) emptyMap() else {
             val byDevice = json.getJSONObject("anchors")
             byDevice.keys().asSequence().associate { device ->
@@ -21,7 +21,9 @@ internal object LayoutCodec {
         val style = if (version == 1) HomeStyle() else with(json.getJSONObject("style")) {
             fun JSONObject.wallpaper() = WallpaperStyle(getString("picture").ifEmpty { null }, getString("credit"),
                 getInt("x"), getInt("y"), getInt("shade"),
-                if (version < 6) WallpaperSet.DUSK else WallpaperSet.valueOf(getString("artwork")))
+                if (version < 6) WallpaperSet.DUSK else WallpaperSet.valueOf(getString("artwork")),
+                if (version >= 7 && has("solid")) getInt("solid") else null,
+                if (version >= 7 && has("darkSolid")) getInt("darkSolid") else null)
             HomeStyle(wallpaper(), if (version < 6) WallpaperStyle() else getJSONObject("incognito").wallpaper(),
                 ClockFace.valueOf(getString("face")), getInt("clockSize"), getInt("spacing"))
         }
@@ -53,6 +55,7 @@ internal object LayoutCodec {
             anchors.put(kind.name, entries)
         }
         val version = when {
+            style.regular.solid != null || style.incognito.solid != null -> 7
             style.regular.artwork != WallpaperSet.DUSK || style.incognito != WallpaperStyle() -> 6
             layout.sites.any { it.icon != ShortcutIcon.Automatic } -> 5
             else -> 4
@@ -60,6 +63,8 @@ internal object LayoutCodec {
         fun WallpaperStyle.json() = JSONObject().put("picture", picture.orEmpty()).put("credit", credit)
             .put("x", horizontal).put("y", vertical).put("shade", shade).apply {
                 if (version >= 6) put("artwork", artwork.name)
+            solid?.let { put("solid", it) }
+            darkSolid?.let { put("darkSolid", it) }
             }
         val sites = layout.sites.map { site ->
             JSONObject().put("name", site.name).put("url", site.url).put("folder", site.folder).apply {

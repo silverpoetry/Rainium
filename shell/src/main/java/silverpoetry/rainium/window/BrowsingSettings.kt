@@ -53,15 +53,24 @@ internal fun PlayerSettings(options: BrowserPreferences, close: () -> Unit, safe
                 }
                 Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    for (page in listOf(SettingPage.VIDEO, SettingPage.MEDIA, SettingPage.GESTURES)) {
-                        SettingsGroup(page.title) {
-                            SettingsSwitches(page, options, fromPlayer = true, document = document)
-                        }
-                    }
+                    PlayerSettingGroups(options, fromPlayer = true, document = document)
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun PlayerSettingGroups(options: BrowserPreferences, fromPlayer: Boolean = false, document: Boolean = false) {
+    for ((name, keys) in playerGroups) {
+        if (fromPlayer && keys == videoEntryOptions && !options[Option.VIDEO_ASSIST]) continue
+        SettingsGroup(name) {
+            SettingsSwitches(SettingPage.VIDEO, options, fromPlayer, document, keys)
+        }
+    }
+    if (!fromPlayer) Text("无痕标签不会在系统媒体卡片中显示。",
+        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -71,7 +80,7 @@ internal fun SettingsGroup(name: String, content: @Composable ColumnScope.() -> 
         return
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(name, Modifier.padding(start = 16.dp).semantics { heading() },
+        if (name.isNotEmpty()) Text(name, Modifier.padding(start = 16.dp).semantics { heading() },
             color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(vertical = 4.dp), content = content)
@@ -85,6 +94,7 @@ internal fun SettingsSwitches(page: SettingPage, options: BrowserPreferences, fr
         if (keys != null && key !in keys) continue
         if (fromPlayer && key == Option.VIDEO_ASSIST) continue
         if (key in videoEntryOptions && key != Option.VIDEO_ASSIST && !options[Option.VIDEO_ASSIST]) continue
+        if (key == Option.SAVE_SEARCH_HISTORY && !options[Option.SAVE_HISTORY]) continue
         if (key == Option.ARTWORK && !options[Option.DETAILS]) continue
         if (document && (key == Option.BACKGROUND || key == Option.ARTWORK || key == Option.SCREEN_ON)) continue
         SettingsToggle(title, description, options[key]) { options.set(key, it) }

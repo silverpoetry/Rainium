@@ -40,6 +40,9 @@ class BrowserActions(
     val updates = ReleaseCheck(preferences)
     val storeUpdates = StoreUpdates(preferences)
     internal var showUpdates by mutableStateOf(false)
+    internal var showPrivateSettings by mutableStateOf(false)
+    internal fun privateExtensions() = browser.privateExtensions()
+    internal fun setPrivateAccess(item: PrivateExtension, enable: Boolean) = browser.setPrivateAccess(item, enable)
     internal val regularPage get() = current().selected?.mode == BrowsingMode.REGULAR
     internal fun releasePage(tag: String?): Boolean {
         val url = tag?.let(RainiumRelease::page) ?: RainiumRelease.PAGE
@@ -104,11 +107,20 @@ class BrowserActions(
     internal var configuring = false
     internal var library by mutableStateOf(LibrarySession())
         private set
-    internal var collectionReturn: Triple<TabId, BrowserCommand, String>? = null
+    private var collectionReturn: Triple<TabInfo, BrowserCommand, String>? = null
+
+    internal fun forgetDetachedLibrary(tab: TabInfo?) {
+        if (library.owner == null || library.owner == tab) return
+        if (panel == BOOKMARKS || panel == HISTORY) dismiss()
+        collectionReturn = null
+        library = LibrarySession()
+    }
     internal fun openFromCollection(command: BrowserCommand, url: String): Boolean {
-        val tab = current().selected?.takeIf { it.mode == BrowsingMode.REGULAR } ?: return false
+        val ctx = context()
+        val tab = ctx.state.selected ?: return false
+        if (library.owner != tab || panel != command || !ctx.enabled(command)) return false
         if (!browser.navigate(url)) return false
-        collectionReturn = Triple(tab.id, command, url)
+        collectionReturn = Triple(tab, command, url)
         dismiss()
         return true
     }
@@ -117,7 +129,7 @@ class BrowserActions(
         val origin = collectionReturn ?: return false
         collectionReturn = null
         val state = current()
-        if (state.selected?.id != origin.first || state.address != origin.third || !context().enabled(origin.second)) return false
+        if (state.selected != origin.first || library.owner != origin.first || state.address != origin.third || !context().enabled(origin.second)) return false
         panel = origin.second
         return true
     }
@@ -310,7 +322,13 @@ class BrowserActions(
         return true
     }
 
-    internal fun context() = CommandContext(current(), browser.policy, browser.historyStore != null, bookmarks != null)
+    internal fun context(): CommandContext {
+        val state = current()
+        val access = options.privateVisibility
+        val visible = if (state.selected?.mode != BrowsingMode.PRIVATE) access else access.copy(
+            extensionIds = state.extensionActions.filter { it.owner == state.selected?.id }.mapTo(mutableSetOf()) { it.id })
+        return CommandContext(state, browser.policy, browser.historyStore != null, bookmarks != null, visible)
+    }
 
     internal fun run(command: BrowserCommand): Boolean {
         val ctx = context()
@@ -322,7 +340,7 @@ class BrowserActions(
         if (command == BACK && restoreCollection()) return true
         if (!ctx.enabled(command)) return false
         if (command in listOf(BOOKMARKS, HISTORY) && panel !in listOf(BOOKMARKS, HISTORY)) {
-            library = LibrarySession()
+            library = LibrarySession(ctx.state.selected)
             collectionReturn = null
         }
         dismiss()
@@ -334,7 +352,10 @@ class BrowserActions(
             CLOSE_TAB -> closeTabs(setOf(checkNotNull(ctx.state.selected).id))
             NEXT_TAB, PREVIOUS_TAB -> browser.select(checkNotNull(ctx.neighbor(command)))
             REFRESH, STOP -> browser.reloadOrStop()
-            EXTENSIONS -> return browser.openExtensions()
+            EXTENSIONS -> if (ctx.mode == BrowsingMode.PRIVATE) {
+                menu.open()
+                menu.showExtensions()
+            } else return browser.openExtensions()
             SHARE -> {
                 shareTarget = checkNotNull(ctx.state.selected) to ctx.state.address
                 panel = SHARE

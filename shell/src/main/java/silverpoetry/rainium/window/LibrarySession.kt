@@ -13,7 +13,7 @@ import silverpoetry.rainium.browser.Bookmarks
 /** One visit to the library. Return destinations hold presentation state only.
  * Never put the records, selection, popups or pending destructive actions here. */
 @Stable
-internal class LibrarySession {
+internal class LibrarySession(val owner: silverpoetry.rainium.browser.TabInfo? = null) {
     // Both panes can stay mounted within a library visit. Ordinary startup needs neither list.
     val books by lazy(LazyThreadSafetyMode.NONE) { BookPane() }
     val visits by lazy(LazyThreadSafetyMode.NONE) { HistoryPane() }
