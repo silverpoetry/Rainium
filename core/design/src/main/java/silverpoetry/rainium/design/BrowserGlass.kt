@@ -22,6 +22,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.LayerOutsets
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.glassSurface
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -55,6 +58,15 @@ fun rememberGlassSource(draw: (DrawScope.() -> Unit)? = null): GlassSource {
 fun Modifier.glassSource(source: GlassSource?): Modifier =
     if (source == null) this else layerBackdrop(source.layer)
 
+// A floating control uses the navigation capsule's shadow, including on a solid backdrop.
+// Animate the whole material in one layer. Reserve paint outside its shape without changing
+// local coordinates, hit targets, or the area sampled from the page.
+private val controlShadow = GlassShadows.Float
+val FloatingSurfaceOutsets = LayerOutsets(
+    maxOf(8.dp, ((controlShadow.radius + maxOf(kotlin.math.abs(controlShadow.offsetX),
+        kotlin.math.abs(controlShadow.offsetY))) / GlassDefaults.SourceDensity).dp)
+)
+
 /** A browser has actions and an editable URL, not mutually exclusive destinations.
  * Use MIUIX's free-content glass toolbar with the navigation bar's material. */
 @Composable
@@ -70,6 +82,7 @@ fun FloatingSurface(modifier: Modifier, color: Color, content: @Composable () ->
         outSidePadding = PaddingValues(0.dp),
         material = GlassNavigationBarDefaults.material(),
         fill = color,
+        shadow = controlShadow,
         content = content,
     )
 }

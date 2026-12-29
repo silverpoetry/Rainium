@@ -24,6 +24,7 @@ import kotlin.math.roundToInt
 import silverpoetry.rainium.browser.*
 import silverpoetry.rainium.browser.BrowserCommand.*
 import silverpoetry.rainium.design.FloatingSurface
+import silverpoetry.rainium.design.FloatingSurfaceOutsets
 
 /** Width, hit targets and glass use the same integer edge, including on fractional densities. */
 @Stable
@@ -68,12 +69,14 @@ internal fun Modifier.beforeTabletAddress(top: TabletBar, history: HistoryMotion
         layout(width, spacer.height) { spacer.place(0, 0) }
     }
 
-internal fun Modifier.retreat(progress: State<Float>?, tabs: Boolean = false): Modifier {
+internal fun Modifier.retreat(progress: State<Float>?, tabs: Boolean = false, tablet: Boolean = false): Modifier {
     if (progress == null) return this
     return graphicsLayer {
         val p = progress.value
         alpha = (1f - p / DockMotion.COMPACT).coerceIn(0f, 1f)
+        if (tablet) translationY = -(TabletNavigationHeight - CompactTabletHeight).toPx() * p / 2f
         if (tabs) {
+            outsets = FloatingSurfaceOutsets
             // Keep the entire strip between the moving address and the viewport
             // until it fades. A translation alone crops titles halfway through.
             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 0f)
@@ -152,8 +155,13 @@ internal fun ToolbarSurfaces(
         val restingY = height / 2
         val finalY = if (wide) CompactTabletHeight.roundToPx() / 2 else height - CompactBarHeight.roundToPx() / 2
         val cy = lerp(restingY, finalY, p)
-        val begin = children[0].measure(Constraints.fixed(start, normalHeight))
-        val last = children[1].measure(Constraints.fixed(end, normalHeight))
+        val pillHeight = lerp(normalHeight, smallHeight, p)
+        // The tablet row shortens as it moves. Keep every face within the row so only
+        // its shadow extends into the page. The phone row keeps its original height.
+        val sideHeight = if (wide) pillHeight else normalHeight
+        val sideY = (if (wide) cy else restingY) - sideHeight / 2
+        val begin = children[0].measure(Constraints.fixed(start, sideHeight))
+        val last = children[1].measure(Constraints.fixed(end, sideHeight))
         val before = pageStart * button
         val after = pageEnd * button
         val available = (expanded - before - after - 12.dp.roundToPx()).coerceAtLeast(0)
@@ -168,15 +176,20 @@ internal fun ToolbarSurfaces(
         val small = maxOf(88.dp.roundToPx(), (textWidth * smallScale).roundToInt() + 2 * inset).coerceAtMost(expanded)
         val pillWidth = lerp(expanded, small, p)
         val pillX = lerp(left, (width - small) / 2, p)
-        val pillHeight = lerp(normalHeight, smallHeight, p)
         val surface = children[2].measure(Constraints.fixed(pillWidth, pillHeight))
         val target = children.getOrNull(5)?.measure(Constraints.fixed(pillWidth,
             if (wide) CompactTabletHeight.roundToPx() else CompactBarHeight.roundToPx()))
         layout(width, height) {
             val sideOpacity = (1f - p / DockMotion.COMPACT).coerceIn(0f, 1f)
             if (sideOpacity > 0f) {
-                begin.placeRelativeWithLayer(0, restingY - normalHeight / 2) { alpha = sideOpacity }
-                last.placeRelativeWithLayer(width - end, restingY - normalHeight / 2) { alpha = sideOpacity }
+                // Alpha below one makes Compose flatten each group into a bounded texture.
+                // Keep the shadow in that texture on both sides, including during reversals.
+                val fade: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = {
+                    outsets = FloatingSurfaceOutsets
+                    alpha = sideOpacity
+                }
+                begin.placeRelativeWithLayer(0, sideY, layerBlock = fade)
+                last.placeRelativeWithLayer(width - end, sideY, layerBlock = fade)
             }
             surface.placeRelative(pillX, cy - pillHeight / 2)
             if (text != null) {

@@ -183,7 +183,7 @@ internal fun NavigationBar(
                     compactHost || !online, origin, caution)
             }
             if (moving?.compact != true) Row(
-                Modifier.fillMaxWidth().retreat(moving?.progress), verticalAlignment = Alignment.CenterVertically,
+                Modifier.fillMaxWidth().retreat(moving?.progress, tablet = wide), verticalAlignment = Alignment.CenterVertically,
             ) {
                 for ((i, cell) in cells.withIndex()) {
                     val slot = cell.command

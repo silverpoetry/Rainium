@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import silverpoetry.rainium.browser.*
 import silverpoetry.rainium.browser.BrowserCommand.*
 import silverpoetry.rainium.design.FloatingSurface
+import silverpoetry.rainium.design.FloatingSurfaceOutsets
 import kotlin.math.abs
 
 internal val CompactBarHeight = 48.dp
@@ -132,19 +133,21 @@ internal fun CollapsibleTabletBar(
     val hidden = Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false }
     // Always measure the controls at their resting size. Only the space presented
     // to the browser column changes; buttons and tab titles cannot wrap mid-flight.
-    Box(Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
+    val movingRow = Modifier.fillMaxWidth().layout { measurable, constraints ->
         val child = measurable.measure(constraints.copy(minHeight = 0, maxHeight = transition.full))
         layout(child.width, transition.heightPx().coerceIn(constraints.minHeight, constraints.maxHeight)) {
             child.place(0, 0)
         }
-    }) {
-        // The grouped bar owns the single moving origin and its compact hit area.
-        if (grouped) {
-            Column(Modifier.fillMaxWidth()) { content() }
-            return@Box
-        }
-        // Keep the tab strip and icon subscriptions alive across reversals.
-        Column(Modifier.fillMaxWidth().then(if (compact) hidden.blockMovingTouches(true) else Modifier)
+    }
+    // Floating surfaces draw past their measured height. Only the outgoing fixed
+    // toolbar needs a hard crop. Keep the compact pill outside that crop as well.
+    if (grouped) {
+        Column(movingRow) { content() }
+        return
+    }
+    Box(Modifier.fillMaxWidth()) {
+        Column(Modifier.clipToBounds().then(movingRow)
+            .then(if (compact) hidden.blockMovingTouches(true) else Modifier)
             .graphicsLayer {
                 val p = transition.progress.value.coerceIn(0f, 1f)
                 transformOrigin = TransformOrigin(.5f, 0f)
@@ -159,6 +162,7 @@ internal fun CollapsibleTabletBar(
             Box(Modifier.fillMaxWidth().height(CompactTabletHeight)
                 .then(if (!compact) hidden else Modifier).graphicsLayer {
                     val p = ((transition.progress.value - .30f) / .70f).coerceIn(0f, 1f)
+                    outsets = FloatingSurfaceOutsets
                     alpha = p
                     scaleX = .92f + .08f * p
                     scaleY = scaleX

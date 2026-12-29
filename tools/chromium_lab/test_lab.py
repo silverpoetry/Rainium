@@ -42,6 +42,13 @@ class LabTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             assert_gesture([820] * 4, [0] * 4, 820)
 
+    def test_shadow_must_reach_past_both_the_control_and_its_parent(self):
+        from verify_toolbar_shadow import check_profile
+        self.assertEqual(check_profile([241, 242, 242, 244, 246, 247, 247, 247]), (5, 2))
+        for clipped in ([247] * 8, [234, 235, 236, 238, 247, 247, 247]):
+            with self.assertRaises(AssertionError):
+                check_profile(clipped)
+
     def test_new_window_fixture_requires_the_original_method_and_body(self):
         with serve(18765) as (site, port):
             conn = HTTPConnection("127.0.0.1", port, timeout=3)
@@ -73,6 +80,8 @@ class LabTests(unittest.TestCase):
                     "apps": (f"http://localhost:{port}/lab/only", "rainiumcheck://", "intent://",
                              "browser_fallback_url", 'target="_blank"', "setTimeout"),
                     "only": ("Stayed on the web",),
+                    "toolbar": ("#f7f8fa", "/lab/toolbar-dark"),
+                    "toolbar-dark": ("#23313c",),
                     "inputs": ("<optgroup", "disabled", "multiple", "type=date", "type=time",
                                "type=color", "method=post", "requestDevice", "prompt("),
                 }.items():

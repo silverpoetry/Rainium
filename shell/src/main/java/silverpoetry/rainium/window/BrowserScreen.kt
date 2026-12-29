@@ -713,7 +713,9 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 .then(if (android.os.Build.VERSION.SDK_INT < 30 && showBars && !editing && !settling)
                     Modifier.imePadding() else Modifier)) {
                 if (wide && showBars) {
-                    Box(Modifier.fillMaxWidth()) {
+                    // Paint the rail's overhanging shadow after the web surface. Its
+                    // measured bounds still determine the same viewport and touch area.
+                    Box(Modifier.fillMaxWidth().zIndex(1f)) {
                         Spacer(Modifier.matchParentSize().glassSource(localGlass)
                             .background(when {
                                 homeCommands != null || groupedTop && homeVisible || holdTop -> androidx.compose.ui.graphics.Color.Transparent
