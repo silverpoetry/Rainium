@@ -31,8 +31,8 @@ fun PreferenceBarButton(onClick: () -> Unit, content: @Composable () -> Unit) {
     else IconButton(onClick = onClick, content = content)
 }
 
-/** The parent owns safe drawing and IME padding. The title consumes scroll
- * from the visible list, never a second scroll view around that list. */
+/** The page and its animated parent cover the window. Only their interactive
+ * contents consume insets. The glass band starts at the physical window edge. */
 @Composable
 fun PreferenceScaffold(
     title: String, modifier: Modifier = Modifier,
@@ -47,9 +47,12 @@ fun PreferenceScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val miuix = LocalMiuix.current
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val large = expand && maxWidth >= 326.dp && maxHeight >= 490.dp &&
-            LocalDensity.current.fontScale <= 1.36f
+    val safe = WindowInsets.safeDrawing
+    BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(
+        safe.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+        val density = LocalDensity.current
+        val usable = maxHeight - with(density) { safe.getTop(this).toDp() }
+        val large = expand && maxWidth >= 326.dp && usable >= 490.dp && density.fontScale <= 1.36f
         val behavior = if (miuix && large && collapseOnScroll) MiuixScrollBehavior() else null
         val frame = Modifier.fillMaxSize().then(if (behavior == null) Modifier else
             Modifier.nestedScroll(behavior.nestedScrollConnection))
@@ -77,7 +80,7 @@ fun PreferenceScaffold(
                     CompositionLocalProvider(LocalGlassHeader provides true) {
                         GlassTopAppBar(
                             title = title, expandable = large, scrollBehavior = behavior,
-                            defaultWindowInsetsPadding = false,
+                            defaultWindowInsetsPadding = true,
                             // Progressive blur bypasses the band's brush and smears
                             // the departing section label across the header.
                             backdrop = buttons, progressiveBlur = false,
@@ -95,7 +98,7 @@ fun PreferenceScaffold(
             return@BoxWithConstraints
         }
         Column(
-            frame,
+            frame.windowInsetsPadding(safe.only(WindowInsetsSides.Top)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (miuix) {

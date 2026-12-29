@@ -5,6 +5,17 @@ import org.junit.Test
 import silverpoetry.rainium.browser.BrowserCommand.*
 
 class ToolbarTest {
+    @Test fun swipeIsIndependentOfPressAndCanBeDisabled() {
+        val bar = Toolbar.initial(ToolbarKind.PHONE)
+        assertEquals(mapOf(ADDRESS to TABS), bar.swipes)
+        assertTrue(Toolbar.initial(ToolbarKind.TABLET).swipes.isEmpty())
+        val changed = bar.bindSwipe(ADDRESS, null).bindSwipe(HOME, HISTORY).bindSwipe(MENU, BOOKMARKS)
+        assertEquals(mapOf(HOME to HISTORY, MENU to BOOKMARKS), changed.resetOrder().swipes)
+        assertEquals(bar.holds, changed.holds)
+        assertTrue(bar.bindSwipe(ADDRESS, null).swipes.isEmpty())
+        assertThrows(IllegalArgumentException::class.java) { bar.bindSwipe(HOME, HOME) }
+        assertThrows(IllegalArgumentException::class.java) { bar.bindSwipe(MENU, BACK) }
+    }
     private val phone = Toolbar.defaults(ToolbarKind.PHONE)
     private val tablet = Toolbar.defaults(ToolbarKind.TABLET)
 

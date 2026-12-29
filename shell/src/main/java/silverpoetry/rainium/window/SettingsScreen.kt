@@ -190,7 +190,9 @@ private fun SettingsLayout(
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxSize().then(if (active) Modifier.semantics { paneTitle = "浏览器设置" }
         else Modifier.clearAndSetSemantics {}), color = colors.surfaceContainerLow) {
-        val content = Modifier.fillMaxSize().windowInsetsPadding(insets).imePadding()
+        // Keep the route stack at window size, including its dimmer and exit layers.
+        // Each scaffold reserves the safe area inside the moving page.
+        val content = Modifier.fillMaxSize()
             .focusProperties { canFocus = active }.focusRequester(requester).onPreviewKeyEvent {
                 if (!active || it.key != Key.Escape) false else {
                     if (it.type == KeyEventType.KeyUp) back()
@@ -199,7 +201,7 @@ private fun SettingsLayout(
             }.focusable(enabled = active)
         if (split) {
             // Search and category selection should never replace the left-hand pane.
-            Row(content) {
+            Row(content.windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal))) {
                 Box(Modifier.width((width * .4f).coerceIn(272.dp, 358.dp)).fillMaxHeight()) { index() }
                 VerticalDivider(Modifier.fillMaxHeight(), color = colors.outlineVariant.copy(alpha = .45f))
                 AnimatedContent(destination, modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds(),
@@ -314,6 +316,7 @@ private fun SettingsCategory(
                             Icons.drawable.ic_search) { actions.run(BrowserCommand.SEARCH_SETTINGS) }
                         PasswordSettings(actions)
                         DefaultBrowserPreference()
+                        DownloaderPreference()
                     }
                 }
                 if (current == SettingPage.VIDEO) {

@@ -52,7 +52,7 @@ private class Band(
 @Composable
 internal fun rememberDockBackdrop(
     enabled: Boolean, browser: BrowserViewport, state: WindowState, homeVisible: Boolean, viewport: IntSize,
-    bottomInset: Int, siteInset: Int, overlayOnly: Boolean, expanded: Boolean, backdropUpdates: Channel<Unit>,
+    bottomInset: Int, siteInset: Int, topInset: Int, overlayOnly: Boolean, expanded: Boolean, backdropUpdates: Channel<Unit>,
 ): DockBackdrop? {
     if (!enabled || viewport.width <= 0 || viewport.height <= 0 || !supportsGlass()) return null
     if (homeVisible) {
@@ -62,8 +62,8 @@ internal fun rememberDockBackdrop(
     if (state.failure != null || state.networkFailure != null || state.awaitingFirstFrame || state.extensionManager ||
         state.certificateWarning != null || state.address.isEmpty()) return null
 
-    // The tablet header owns space above Chromium. Only an overlapping
-    // popup needs the page. Keep its backdrop through the exit animation.
+    // A rail needs only the strip underneath it. Popups keep their larger
+    // capture through the exit animation, without an extra sampling loop.
     val retained = remember(browser, state.selected, state.address, overlayOnly) { mutableStateOf(false) }
     LaunchedEffect(retained, expanded) {
         if (!expanded && retained.value) delay(420)
@@ -74,7 +74,7 @@ internal fun rememberDockBackdrop(
 
     val density = LocalDensity.current.density
     return key(browser, state.selected, state.address, state.documentEpoch, state.appearanceRevision,
-        viewport, density, bottomInset, siteInset, overlayOnly) {
+        viewport, density, bottomInset, siteInset, topInset, overlayOnly) {
         var band by remember { mutableStateOf<Band?>(null) }
         var root by remember { mutableStateOf(IntOffset.Zero) }
         val backing = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
@@ -110,7 +110,7 @@ internal fun rememberDockBackdrop(
             if (state.showProgress) return@LaunchedEffect
             suspend fun refresh(): Boolean {
                 withFrameNanos { }
-                val frame = pageBand(browser, density, bottomInset, siteInset, coverWindow) ?: return false
+                val frame = pageBand(browser, density, bottomInset, siteInset, coverWindow, topInset) ?: return false
                 // Settled scroll and load callbacks can describe the same frame.
                 // Recycle only unpresented copies. RenderThread owns any published pixels.
                 if (band?.matches(frame) == true) frame.pixels.recycle() else {
@@ -140,32 +140,42 @@ internal fun rememberDockBackdrop(
     }
 }
 
-internal data class PageBandCrop(val top: Int, val depth: Int, val columns: Int, val rows: Int, val full: Boolean) {
-    val bottomPixels get() = if (full) 0 else depth
+internal data class PageBandCrop(val top: Int, val depth: Int, val columns: Int, val rows: Int, val full: Boolean,
+    val fromTop: Boolean = false) {
+    val bottomPixels get() = when {
+        full -> 0
+        fromTop -> -depth
+        else -> depth
+    }
 }
 
 /** The native viewport already excludes siteInset. Use it once to locate the
  * visible edge in pane coordinates, never a second time in the native crop. */
 internal fun pageBandCrop(width: Int, height: Int, density: Float, bottomInset: Int, siteInset: Int,
-    full: Boolean): PageBandCrop? {
+    full: Boolean, topInset: Int = 0): PageBandCrop? {
     val end = height - siteInset
     if (width < 2 || end < 2) return null
     // Include the dock, notices and blur kernel. Only popups need the full page.
-    val depth = if (full) end else minOf(end, bottomInset + (154 * density).roundToInt())
+    val fromTop = topInset > 0 && !full
+    val depth = when {
+        full -> end
+        fromTop -> minOf(end, topInset + (32 * density).roundToInt(), 8192).coerceAtLeast(2)
+        else -> minOf(end, bottomInset + (154 * density).roundToInt())
+    }
     val scale = if (full) density * 1.5f else density
     val columns = (width / scale).roundToInt().coerceIn(1, 696)
     val rows = (depth / scale).roundToInt().coerceIn(1, if (full) 832 else 192)
-    return PageBandCrop(end - depth, depth, columns, rows, full)
+    return PageBandCrop(if (fromTop) 0 else end - depth, depth, columns, rows, full, fromTop)
 }
 
 /** Blink can be a child surface absent from both Compose and Java PixelCopy. */
 private suspend fun pageBand(browser: BrowserViewport, density: Float, bottomInset: Int, siteInset: Int,
-    full: Boolean): Band? {
+    full: Boolean, topInset: Int): Band? {
     val pane = browser.view
     if (!pane.isShown) return null
     val width = pane.width
     val height = pane.height
-    val crop = pageBandCrop(width, height, density, bottomInset, siteInset, full) ?: return null
+    val crop = pageBandCrop(width, height, density, bottomInset, siteInset, full, topInset) ?: return null
     val (top, depth, columns, rows) = crop
     val position = IntArray(2)
     pane.getLocationInWindow(position)

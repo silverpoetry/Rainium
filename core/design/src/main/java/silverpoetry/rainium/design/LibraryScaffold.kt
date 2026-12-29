@@ -56,12 +56,13 @@ fun LibraryScaffold(
     Column(Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection)) {
         if (miuix) {
             SmallTopAppBar(title = label, color = colors.background, titleColor = colors.onSurface,
-                defaultWindowInsetsPadding = false, navigationIconPadding = 12.dp, actionIconPadding = 12.dp,
+                defaultWindowInsetsPadding = true, navigationIconPadding = 12.dp, actionIconPadding = 12.dp,
                 navigationIcon = { navigation(compact) },
                 actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically) { actions(compact) } })
         } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 52.dp),
+            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .padding(horizontal = 4.dp).heightIn(min = 52.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 navigation(false)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {

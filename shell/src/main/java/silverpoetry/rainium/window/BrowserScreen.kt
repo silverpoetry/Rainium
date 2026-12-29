@@ -49,7 +49,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.zIndex
 import android.view.MotionEvent
 import androidx.compose.ui.input.pointer.motionEventSpy
@@ -106,7 +107,7 @@ fun BrowserScreen(browser: BrowserViewport, state: WindowState, catalog: SearchC
     ) {
         BrowserStyle(actions.options[Option.MIUIX], PrivateBrowserColors.takeIf { visibleMode == BrowsingMode.PRIVATE },
             popupBlur = actions.options[Option.DOCK_BLUR]) {
-            BoxWithConstraints(Modifier.fillMaxSize().scrollPerformance(playerWindow)) {
+            BoxWithConstraints(Modifier.fillMaxSize().scrollPerformance(playerWindow).navigationSwipes(actions)) {
                 val window = WindowLayout.resolve(maxWidth.value, maxHeight.value, actions.options::get)
                 WindowContent(browser, state, catalog, exit, actions, homeStore, toolbarStore, playerWindow,
                     searchModel, bindController, window, androidx.compose.ui.unit.DpSize(maxWidth, maxHeight), initial)
@@ -332,7 +333,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val document = if (panel == OPEN_FILE) rememberDocumentRoute(actions.document) else null
     // Capture the live tab before the overview enters. Its busy flag also flips
     // before selecting a returning tab, so the first exit frame is never blank.
-    val overview = if (panel == TABS) remember(browser) { OverviewPresentation() } else null
+    val overview = if (panel == TABS) remember(browser) { OverviewPresentation(actions.gestures.pull) } else null
     val settingsRendering = rendering
         .behind(searchSettingsOpen, searchMotion, colors.surfaceContainerLow)
         .behind(editingBar && toolbarStore != null, toolbarMotion, colors.surfaceContainerLow)
@@ -351,8 +352,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val viewport = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
     val tabletWindow = window.tablet
     val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-    // The status bar and the tablet toolbar share one sampled page color.
-    // The gesture inset only affects the lower sample and safe viewport.
+    // A single window owns the physical surface. Safe insets constrain controls
+    // and document layout independently of the compositor's paint bounds.
     val gestureNavigation = WindowInsets.tappableElement.getBottom(LocalDensity.current) == 0
     // A hidden gesture indicator may leave zero system inset even on a rounded screen.
     // Share one floor between the controls and web hit testing, including during collapse.
@@ -373,13 +374,13 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     } else insets
     val gestureInset = if (gestureNavigation) dockInsets.getBottom(LocalDensity.current) else 0
     val dockDepth = if (window.floating) with(LocalDensity.current) { NavigationRowHeight.roundToPx() } else 0
-    val sampleEdges = (online || window.floating) && !immersivePlayer && certificate == null
+    // Only the web document opts in. Home, menus, overview and all native
+    // destinations always own their full-window backgrounds.
+    val webUnderlay = online && actions.options[Option.WEB_TOP_UNDERLAY] &&
+        (!tabletWindow || window.floatingTop)
+    val sampleEdges = (online || window.floating) &&
+        !immersivePlayer && certificate == null
     val edge = pageEdge(browser, state, sampleEdges, samplePage, viewport, backdropUpdates)
-    // The document may already be visible while the compositor is still
-    // delivering its first edge. Keep only the backing behind the status
-    // glyphs. Never block the web surface or paint a white placeholder.
-    val holdTop = !homeVisible && edge != null && edge.top == null
-    val leftHome = remember(browser, state.selected, state.documentEpoch) { homeVisible }
     val orientation = androidx.compose.ui.platform.LocalLayoutDirection.current
     val toolbarWidth = with(LocalDensity.current) {
         (frame.width.roundToPx() - insets.getLeft(this, orientation) - insets.getRight(this, orientation))
@@ -389,8 +390,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val darkStatusIcons = when {
         immersivePlayer || scannerVisible -> false
         plainBars || certificate != null -> !darkSystemTheme && barMode != BrowsingMode.PRIVATE
-        homeEdit != null || holdTop -> false
+        homeEdit != null -> false
         window.floatingTop && homeVisible -> false
+        !homeVisible && (!webUnderlay || state.extensionManager || state.failure != null ||
+            state.networkFailure?.replacePage == true) -> colors.surface.luminance() >= .179f
         tabletWindow && edge?.top != null -> edge.darkIcons == true
         tabletWindow && mode == BrowsingMode.PRIVATE -> false
         tabletWindow -> !darkSystemTheme
@@ -459,7 +462,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val privateWallpaper = mode == BrowsingMode.PRIVATE || editor?.framingPrivate == true
             val style = editor?.framing ?: displayed?.style?.wallpaper(privateWallpaper) ?: WallpaperStyle()
             val customPicture = online &&
-                (homeVisible || holdTop && leftHome) && style.picture != null
+                homeVisible && style.picture != null
             val wallpaperSize = remember(viewport) {
                 WallpaperSize(viewport.width.coerceAtLeast(1), viewport.height.coerceAtLeast(1)).bucket()
             }
@@ -469,6 +472,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val homeReady = layout != null || readFailed || homeStore == null || !online
             val homeImageReady = decoded.ready
             val homeContentReady = homeReady && homeImageReady && toolbarLoaded
+            // Retain only an identity in the preview cache, never a wallpaper or layout.
+            val homeIdentity = remember(displayed, picture, window.kind, actions.options[Option.HOME_EDIT],
+                actions.options[Option.HOME_EDIT_LEFT]) { Any() }
+            SideEffect { previews.homeLayout = homeIdentity }
             if (overview != null) {
                 val home = state.selected.takeIf { state.home && homeContentReady && contentRendering.active }
                 LaunchedEffect(overview, home) {
@@ -491,7 +498,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 !actions.menuOpen && actions.panel == null && editor == null && !configure &&
                 !imeVisible && !imeHasHeight && opening == null && state.connection != Connection.DANGEROUS
             LaunchedEffect(browser, canPrepareCard, state.selected, state.documentEpoch,
-                state.address, state.appearanceRevision) {
+                state.address, state.appearanceRevision, homeIdentity) {
                 if (canPrepareCard) {
                     kotlinx.coroutines.delay(500)
                     previews.capture(state, browser, playerWindow, rootView, warm = true)
@@ -526,7 +533,13 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             var barY by remember { mutableFloatStateOf(0f) }
             var addressSlot by remember(wide, state.selected, viewport) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
             val hideActions = !wide || fit.tabletBar?.let { it.editingWidth < TabletInputMinDp } == true
-            val barAnchor = Modifier.onGloballyPositioned { barY = it.positionInRoot().y }
+            val barAnchor = Modifier.onGloballyPositioned { barY = it.positionInRoot().y }.then(
+                // Fade as a single unit before the grid begins to crop the bottom
+                // of the live home. Tablet previews retain the top controls.
+                if (fit.floating && !wide && liveCard != null) Modifier.graphicsLayer {
+                    alpha = (1f - overview.motion.progress.value / .18f).coerceIn(0f, 1f)
+                } else Modifier
+            )
                 .alpha(if (addressInput && hideActions) 0f else 1f)
             val slotAnchor = if (!wide && !fit.floating) Modifier else Modifier.onGloballyPositioned {
                 addressSlot = it.boundsInRoot()
@@ -630,42 +643,57 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     rememberTabletCollapse(dockMotion?.progress ?: expandedProgress, showTabs)
                 }
             } else null
+            val statusInset = WindowInsets.statusBars.union(WindowInsets.displayCutout)
+            val statusHeight = if (showBars) statusInset.getTop(density) else 0
+            val railHeight = if (wide && showBars) with(density) {
+                TabletNavigationHeight.roundToPx() + if (showTabs) TabletStripHeight.roundToPx() else 0
+            } else 0
+            // Lay out interactive HTML below the safe edge. Keep its rendering surface
+            // anchored to y=0, including while the tablet rail is collapsing.
+            val webWindow = webUnderlay && showBars && !state.extensionManager && certificate == null &&
+                state.failure == null && network?.replacePage != true
+            val railInset = if (topMotion != null && !topMotion.atFullHeight) topMotion.small else railHeight
+            val webTop = if (webWindow) statusHeight + railInset else 0
             val overlap = when {
-                topMotion != null -> if (!topMotion.atFullHeight) topMotion.small else topMotion.full
+                wide -> if (webWindow) 0 else if (topMotion != null) railInset else 0
                 stableToolbar && !collapsed.value -> with(density) { NavigationRowHeight.roundToPx() }
                 else -> 0
             }
-            DisposableEffect(browser, state.selected, overlap, nativeInset, underlay, pageSize) {
-                if (pageSize == null) browser.setToolbarOverlap(overlap + nativeInset, underlay)
+            DisposableEffect(browser, state.selected, webTop, overlap, nativeInset, underlay, pageSize) {
+                if (pageSize == null) browser.setViewportInsets(webTop, overlap + nativeInset, underlay)
                 onDispose { }
             }
-            // Tablets without a bottom bar only need the small bottom sample during a notice.
+            // Only the active toolbar's narrow band feeds its glass. Popup and
+            // notice captures share the same conflated channel.
+            val topGlass = webWindow && groupedTop && !homeVisible
             val glass = rememberDockBackdrop(
                 showBars && actions.options[Option.DOCK_BLUR] &&
                     !immersivePlayer && (!webIme || finding) && contentRendering.canDrawBackdrop(homeVisible) &&
                     (homeVisible || dock || groupedTop || modalSample || finding || selectionVisible || notice != null),
                 browser, state, homeVisible, viewport, safeBottom, overlap + nativeInset - underlay, backdropUpdates = backdropUpdates,
-                overlayOnly = (groupedTop || extendBottom) && notice == null,
-                expanded = modalSample || finding || selectionVisible || actions.menuOpen || actions.panel == ADDRESS || actions.panel == HOME_SEARCH ||
+                topInset = if (topGlass) statusHeight + railHeight else 0,
+                overlayOnly = !topGlass && (wide || extendBottom) && notice == null,
+                expanded = modalSample || topGlass && notice != null || finding || selectionVisible || actions.menuOpen || actions.panel == ADDRESS || actions.panel == HOME_SEARCH ||
                     state.extensionPanel != null || state.copyProposal != null,
             )
             if (pageBackdrop) silverpoetry.rainium.design.BindPageBackdrop(glass?.popupSource)
-            // The extended color is already drawn by Compose. Reuse that small
-            // layer for glass without asking Chromium for the pixels behind it.
-            val solidBar = (groupedTop || extendBottom) && !homeVisible
+            // Some pages have an opaque fixed footer. That fallback must not
+            // replace the tablet's live, independent top backdrop.
+            val solidBar = !wide && extendBottom && !homeVisible
             val localGlass = if (solidBar && showBars && !webIme && samplePage &&
                 actions.options[Option.DOCK_BLUR] && supportsGlass()) rememberGlassSource() else null
-            val toolbarGlass = if (solidBar) localGlass else glass?.source
+            // A popup can require a full-page sample even with immersion off.
+            // That sample belongs to the popup, never the opaque tablet rail.
+            val toolbarGlass = when {
+                solidBar -> localGlass
+                wide && !homeVisible && !topGlass -> null
+                else -> glass?.source
+            }
             val controls: @Composable () -> Unit = {
                 CompositionLocalProvider(LocalGlassSource provides toolbarGlass) { drawControls() }
             }
-            val statusInset = WindowInsets.statusBars.union(WindowInsets.displayCutout)
-            if (homeVisible || holdTop) {
-                val backing = if (homeVisible) Modifier.glassSource(glass?.source)
-                    else if (wide) Modifier else Modifier.drawWithContent {
-                        clipRect(bottom = statusInset.getTop(this).toFloat()) { this@drawWithContent.drawContent() }
-                    }
-                Box(Modifier.matchParentSize().then(backing)) {
+            if (homeVisible) {
+                Box(Modifier.matchParentSize().glassSource(glass?.source)) {
                     HomeScene(editor, style, wallpaper, privateWallpaper)
                     if (wallpaper != null && (!wide || groupedTop || editor != null)) StatusContrast()
                 }
@@ -700,8 +728,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 }
                 onDispose { if (observe) browser.observeScroll(null) }
             }
-            // Reserve status and cutout space for HTML and controls. Only decorative backdrops
-            // extend behind the system glyphs. A fullscreen player owns the entire window.
+            // Only the interactive column starts at the safe edge. The native
+            // surface reaches through that edge without scaling the document.
             Column(Modifier.fillMaxSize()
                 .then(if (!showBars) Modifier
                     else Modifier.windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal))
@@ -716,23 +744,20 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     // Paint the rail's overhanging shadow after the web surface. Its
                     // measured bounds still determine the same viewport and touch area.
                     Box(Modifier.fillMaxWidth().zIndex(1f)) {
-                        Spacer(Modifier.matchParentSize().glassSource(localGlass)
-                            .background(when {
-                                homeCommands != null || groupedTop && homeVisible || holdTop -> androidx.compose.ui.graphics.Color.Transparent
-                                !homeVisible && edge?.top != null -> edge.top
-                                groupedTop -> colors.surfaceContainerLow
-                                mode == BrowsingMode.PRIVATE -> colors.surfaceContainerLowest
-                                else -> colors.surfaceContainer
-                            }))
-                        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+                        if (homeCommands == null && !groupedTop) {
+                            Spacer(Modifier.matchParentSize().background(if (mode == BrowsingMode.PRIVATE)
+                                colors.surfaceContainerLowest else colors.surfaceContainer))
+                        } else if (topGlass) {
+                            StatusLegibility(statusHeight, edge?.top, darkStatusIcons)
+                        }
+                        Column(Modifier.fillMaxWidth().windowInsetsPadding(statusInset.only(WindowInsetsSides.Top))) {
                             if (homeCommands != null) {
                                 // Keep the canvas fixed as the top bar gives way to bottom edit controls.
                                 Spacer(Modifier.height(if (showTabs) TabletNavigationHeight + TabletStripHeight else TabletNavigationHeight))
                             } else {
                                 CompositionLocalProvider(LocalGlassSource provides toolbarGlass) {
                                     val topRows: @Composable () -> Unit = {
-                                        Box(Modifier.fillMaxWidth().background(if (groupedTop || edge != null)
-                                            androidx.compose.ui.graphics.Color.Transparent else colors.surface)) { controls() }
+                                        Box(Modifier.fillMaxWidth()) { controls() }
                                         if (showTabs) {
                                             if (groupedTop && topMotion != null) {
                                                 if (!compact) Box(Modifier.retreat(topMotion.progress, tabs = true)) {
@@ -756,13 +781,13 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         // buffer through the home while waiting for the new frame.
                         .drawWithContent { if (!homeVisible) drawContent() }
                         .layout { measurable, constraints ->
-                            // Compensate for exactly the pixels occupied by the animated rail.
-                            // The compositor keeps its backing size throughout the gesture.
-                            val covered = topMotion?.heightPx() ?: overlap
+                            val rail = topMotion?.heightPx() ?: railHeight
+                            val origin = if (webWindow) statusHeight + rail else 0
+                            val extra = if (webWindow) origin + overlap else topMotion?.heightPx() ?: overlap
                             val buffer = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(
                                 pageSize?.width ?: constraints.maxWidth,
-                                pageSize?.height ?: (constraints.maxHeight + covered)))
-                            layout(constraints.maxWidth, constraints.maxHeight) { buffer.place(0, 0) }
+                                pageSize?.height ?: (constraints.maxHeight + extra)))
+                            layout(constraints.maxWidth, constraints.maxHeight) { buffer.place(0, -origin) }
                         })
                     // Match a reserved viewport with one solid color. No copies of
                     // text, page buttons or stretched scanlines under the controls.
@@ -905,7 +930,11 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                 // the empty site row would reflow the home before first paint.
                                 Box(if (interactive) arrival else Modifier.blockMovingTouches(true).clearAndSetSemantics {}) {
                                     LocalHome(privateWallpaper, { if (interactive) actions.run(HOME_SEARCH) },
-                                        displayed ?: HomeLayout(), contentRendering.active,
+                                        displayed ?: HomeLayout(),
+                                        // Keep the captured minute for a long pull, resume the live
+                                        // clock when leaving the grid, before the page expands.
+                                        contentRendering.active && (overview == null || overview.returningState.value),
+                                        actions.options[Option.HOME_EDIT], actions.options[Option.HOME_EDIT_LEFT],
                                         if (layout != null || readFailed) ({
                                             val saved = layout
                                             when {
@@ -965,9 +994,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     controls()
                 }
             }
-            if (!wide && showBars && !homeVisible && !holdTop) {
-                Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(statusInset)
-                    .background(edge?.top ?: colors.surface))
+            if (!wide && webWindow && !homeVisible) {
+                StatusLegibility(statusHeight, edge?.top, darkStatusIcons)
             }
             CompositionLocalProvider(LocalGlassSource provides glass?.popupSource) {
                 if (finding) {
@@ -1075,6 +1103,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     if (libraryMotion != null) LibraryNavigation(actions, state, browser, commands, homePins,
         libraryMotion, inLibrary, canShowLibrary)
     when (actions.panel) {
+        DIAGNOSTICS -> AboutRainium(actions.chromiumVersion, actions::dismiss)
         TABS -> if (overview != null) TabOverview(browser, state, actions, previews, playerWindow, window.tablet, overview)
         PIN_HOME -> LaunchedEffect(state.selected, state.address) {
             if (commands.enabled(PIN_HOME)) homePins?.add(state.title, state.address)
@@ -1114,6 +1143,9 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             } else LaunchedEffect(Unit) { actions.dismiss() }
         }
         else -> Unit
+    }
+    if (actions.gestures.hint != null) Box(Modifier.fillMaxSize()) {
+        SwipeHint(actions.gestures, window.tablet)
     }
     if (scannerVisible) {
         Box(Modifier.fillMaxSize()
@@ -1297,6 +1329,29 @@ private fun PreparedMenu(
     if (anchor != null || prepared || actions.menuOpen) BrowserMenu(commands, actions, bar, choices, settings, edit, anchor)
 }
 
+
+/** Keep the document visible behind status icons, including over a gradient. */
+@Composable
+private fun StatusLegibility(heightPx: Int, tone: Color?, darkIcons: Boolean) {
+    if (heightPx <= 0) return
+    StatusLegibility(with(LocalDensity.current) { heightPx.toDp() },
+        tone ?: if (darkIcons) Color.White else Color.Black, if (darkIcons) .44f else .54f)
+}
+
+@Composable
+internal fun StatusLegibility(height: androidx.compose.ui.unit.Dp, tint: Color, strength: Float = .80f) {
+    if (height <= 0.dp) return
+    val extent = height + 16.dp
+    val brush = remember(tint, height, strength) {
+        Brush.verticalGradient(
+            0f to tint.copy(alpha = strength),
+            (height / extent) * .6f to tint.copy(alpha = strength * .91f),
+            height / extent to tint.copy(alpha = strength * .44f),
+            1f to tint.copy(alpha = 0f),
+        )
+    }
+    Spacer(Modifier.fillMaxWidth().height(extent).background(brush))
+}
 
 /** Fade below the icon area so there is no hard boundary at the window inset. */
 @Composable

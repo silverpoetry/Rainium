@@ -8,7 +8,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import silverpoetry.rainium.design.ActionStyle
 import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.BrowserProgress
-import silverpoetry.rainium.design.DialogChoice
+import silverpoetry.rainium.platform.DownloadTarget
 import silverpoetry.rainium.design.DialogLink
 import silverpoetry.rainium.design.LocalMiuix
 import silverpoetry.rainium.design.PreferenceScaffold
@@ -20,7 +20,6 @@ import silverpoetry.rainium.design.BrowserDialog
 import silverpoetry.rainium.design.DialogGroup
 import silverpoetry.rainium.design.MiuixLink
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.text.style.TextOverflow
 import silverpoetry.rainium.design.CommandMenuButton
 import silverpoetry.rainium.design.CommandItem
@@ -84,6 +83,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
     val directories = remember(context) { silverpoetry.rainium.platform.DownloadFolders(context) }
     var location by remember { mutableStateOf(silverpoetry.rainium.browser.DownloadFolder.ROOT) }
     var locationsVisible by remember { mutableStateOf(false) }
+    var defaultsVisible by remember { mutableStateOf(false) }
     var toolsVisible by remember { mutableStateOf(false) }
     LaunchedEffect(directories) {
         location = withContext(Dispatchers.IO) { silverpoetry.rainium.platform.DownloadFolders.current(context) }
@@ -405,6 +405,10 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                 CommandMenuButton(toolsVisible, { toolsVisible = it }, "下载选项", icon = {
                     Icon(Icons.Outlined.MoreVert, null)
                 }) {
+                    CommandItem("默认下载器", Icons.Outlined.Link) {
+                        toolsVisible = false
+                        defaultsVisible = true
+                    }
                     CommandItem("下载位置", Icons.Outlined.FolderOpen) {
                         toolsVisible = false
                         locationsVisible = true
@@ -422,7 +426,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
     }
     feedback.Host(Modifier.fillMaxSize()) { layer ->
         Surface(layer.fillMaxSize().renderContent(listRendering), color = collectionPaper()) {
-            PreferenceScaffold(title, Modifier.safeDrawingPadding(), expand = !selecting && (miuix || filter == null),
+            PreferenceScaffold(title, expand = !selecting && (miuix || filter == null),
                 navigation = navigation, actions = { Row(verticalAlignment = Alignment.CenterVertically, content = commands) },
                 materialBar = {
                     TopAppBar(title = { Text(title, maxLines = 1) }, windowInsets = WindowInsets(0),
@@ -524,27 +528,54 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
             action(item, type, true)
         }
     }
+    if (defaultsVisible && !privateMode) {
+        DownloaderPicker(DownloadTarget.preferred(context), true, { defaultsVisible = false }) {
+            it.save(context)
+            defaultsVisible = false
+        }
+    }
     url?.let { input ->
-        // The system downloader is opt-in. The native controller can appear asynchronously.
-        var useBrowser by remember(owner) { mutableStateOf(true) }
+        var target by remember(owner) { mutableStateOf(DownloadTarget.preferred(context)) }
+        var picker by remember { mutableStateOf(false) }
+        var problem by remember { mutableStateOf<String?>(null) }
+        val useBrowser = target == DownloadTarget.Rainium
+        val external = target as? DownloadTarget.App
+        val label = downloaderLabel(target)
+        val reselect = label.missing || problem != null
         val browserAvailable = owner?.mode == BrowsingMode.REGULAR && controller != null
         val endpoint = remember(input) { NavigationPolicy.WEB.resolve(input.trim()) }
         fun clearEntry() { url = null; retry = null }
         // A folder picker temporarily owns the surface. The draft stays with this page.
-        if (!locationsVisible) BrowserDialog({ if (!writing) clearEntry() },
+        if (picker) DownloaderPicker(target, false, { picker = false }) {
+            target = it
+            problem = null
+            picker = false
+        } else if (!locationsVisible) BrowserDialog({ if (!writing) clearEntry() },
             title = { Text(if (retry == null) "新建下载" else "重新下载") },
             bodyScrolls = true, text = {
                 DownloadEditor(input, endpoint, address, location.label, !writing, browserAvailable,
-                    useBrowser, change = { url = it.take(8192) }, chooseFolder = { locationsVisible = true },
-                    chooseBrowser = { useBrowser = it })
+                    target, label, problem, change = { url = it.take(8192); problem = null },
+                    chooseFolder = { locationsVisible = true }, chooseTarget = { picker = true })
             }, confirmButton = {
                 Action({
+                    if (writing || label.loading) return@Action
+                    if (reselect) {
+                        picker = true
+                        return@Action
+                    }
                     val destination = endpoint ?: return@Action
                     writing = true
                     fun enqueue(allowed: Boolean) {
                         if (!scope.isActive) return
                         if (!allowed) {
                             writing = false
+                            return
+                        }
+                        if (external != null) {
+                            try {
+                                if (external.send(context, destination)) clearEntry()
+                                else problem = "无法交给此应用，请选择其他下载器"
+                            } finally { writing = false }
                             return
                         }
                         val native = useBrowser
@@ -570,7 +601,14 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                     val access = context as? LocalNetworkHost
                     if (destination.localNetwork && access != null) access.requestLocalAccess(destination.authority, ::enqueue)
                     else enqueue(true)
-                }, enabled = endpoint != null && !writing && (!useBrowser || browserAvailable), prominent = true) { Text("下载") }
+                }, enabled = !writing && !label.loading && (reselect || endpoint != null &&
+                    (!useBrowser || browserAvailable)), prominent = true) {
+                    Text(when {
+                        reselect -> "重新选择"
+                        external != null -> "交给应用"
+                        else -> "下载"
+                    })
+                }
             }, dismissButton = { Action({ clearEntry() }, enabled = !writing) { Text("取消") } })
     }
 }
@@ -580,7 +618,8 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
 internal fun DownloadEditor(
     input: String, endpoint: WebAddress?, address: String?, folder: String,
     enabled: Boolean, browserAvailable: Boolean,
-    useBrowser: Boolean, change: (String) -> Unit, chooseFolder: () -> Unit, chooseBrowser: (Boolean) -> Unit,
+    target: DownloadTarget, label: DownloaderLabel, problem: String?, change: (String) -> Unit,
+    chooseFolder: () -> Unit, chooseTarget: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -597,7 +636,7 @@ internal fun DownloadEditor(
             if (endpoint?.secure == false) Text("此链接使用未加密的 HTTP 连接", Modifier.padding(6.dp),
                 color = colors.onSurfaceVariant, style = type.bodyMedium)
         }
-        DialogGroup {
+        if (target !is DownloadTarget.App) DialogGroup {
             if (LocalMiuix.current) MiuixLink("保存位置", folder, enabled, action = chooseFolder)
             else ListItem(
                 supportingContent = { Text(folder, maxLines = 2, overflow = TextOverflow.MiddleEllipsis) },
@@ -607,13 +646,15 @@ internal fun DownloadEditor(
             ) { Text("保存位置") }
         }
         DialogGroup {
-            Column(Modifier.fillMaxWidth().selectableGroup()) {
-                DialogChoice("用 Rainium 下载", useBrowser,
-                    if (browserAvailable) "沿用登录状态，可暂停和继续" else "暂时不可用",
-                    enabled && browserAvailable) { chooseBrowser(true) }
-                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant)
-                DialogChoice("用系统下载", !useBrowser, "交给系统，不带登录信息", enabled) { chooseBrowser(false) }
-            }
+            DialogLink("下载器 · " + label.text, Icons.Outlined.Link, enabled, chooseTarget)
         }
+        val detail = when (target) {
+            DownloadTarget.Rainium -> if (browserAvailable) "沿用登录状态，可暂停和继续" else "浏览器下载暂时不可用"
+            DownloadTarget.System -> "交给系统下载，不带登录信息"
+            is DownloadTarget.App -> if (label.missing) "原来的下载器已移除或停用，请选择其他下载器。"
+                else target.component.packageName + "\n只发送完整链接，链接可能含临时凭证。不会发送 Cookie、请求头和来源页。"
+        }
+        Text(detail, Modifier.padding(horizontal = 8.dp), color = colors.onSurfaceVariant, style = type.bodyMedium)
+        if (problem != null) Text(problem, color = colors.error, style = type.bodyMedium)
     }
 }

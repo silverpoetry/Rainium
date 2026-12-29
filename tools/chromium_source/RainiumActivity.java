@@ -106,6 +106,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
     private boolean mTop;
     private final java.util.ArrayDeque<Intent> mIncoming = new java.util.ArrayDeque<>();
     private @Nullable ThinWebView mView;
+    private int mViewportTop;
     private int mViewportBottom;
     private int mDockHeight;
     private int mContentWidth;
@@ -153,7 +154,8 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
                 }.startBackgroundTasks(true, false);
             }
             mHome = new SourceWindow(this, mLaunchTabs, mPane, mLaunch,
-                    silverpoetry.rainium.resources.Icons.notices);
+                    silverpoetry.rainium.resources.Icons.notices,
+                        org.chromium.base.version_info.VersionInfo.getProductVersion());
         } else {
             // External links go straight to their destination without showing home.
             if (!initializer.isFullBrowserInitialized()) initializer.handleSynchronousStartupWithGpuWarmUp();
@@ -310,12 +312,15 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
     @Override public ActivityWindowAndroid window() { return mWindow; }
     @Override public TabModelSelector tabs() { return mSelector; }
     @Override public FrameLayout viewport() { return mPane; }
+    int topHeight() { return mViewportTop; }
     int dockHeight() { return mDockHeight; }
 
-    @Override public void insetViewport(int bottom, int dock) {
+    @Override public void insetViewport(int top, int bottom, int dock) {
         mViewportBottom = Math.max(0, bottom);
         int height = Math.min(mViewportBottom, Math.max(0, dock));
-        boolean changed = mDockHeight != height;
+        boolean changed = mDockHeight != height || mViewportTop != top;
+        mViewportTop = Math.max(0, top);
+        mPane.contentTop(mViewportTop);
         mDockHeight = height;
         if (changed) mContentHeight = 0;
         sizeContent();
@@ -324,11 +329,26 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         }
     }
 
+    private int documentHeight() {
+        return mPane.getHeight() - mViewportTop - mViewportBottom;
+    }
+
+    // A home tab has WebContents but no ThinWebView. Give its renderer the
+    // window geometry before the first inline script can measure the page.
+    @Override public void prepareViewport(@Nullable WebContents page) {
+        if (page == null || page == mAttached || page.isDestroyed()) return;
+        int width = mPane.getWidth();
+        int height = documentHeight();
+        if (width > 0 && height > 0 && (page.getWidth() == 0 || page.getHeight() == 0)) {
+            page.setSize(width, height);
+        }
+    }
+
     // Only the document viewport has insets. Keep the compositor SurfaceView
     // at its parent size through toolbar, keyboard and safe-area transitions.
     private void sizeContent() {
         int width = mPane.getWidth();
-        int height = mPane.getHeight() - mViewportBottom;
+        int height = documentHeight();
         if (mView == null || width <= 0 || height <= 0
                 || (mContentWidth == width && mContentHeight == height)) return;
         mView.resizeWebContents(width, height);

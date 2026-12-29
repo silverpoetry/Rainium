@@ -17,6 +17,25 @@ import silverpoetry.rainium.browser.BrowsingMode
 import silverpoetry.rainium.browser.TabInfo
 import silverpoetry.rainium.browser.WindowState
 
+/** Lift first, steer towards the grid afterwards. Keep the original aspect
+ * during the initial pull, then crop to the preview's TopCenter framing. */
+internal fun interpolateBounds(start: Rect, end: Rect, progress: Float): Rect {
+    val p = progress.coerceIn(0f, 1f)
+    if (p == 0f || start.isEmpty) return start
+    if (p == 1f) return end
+    val steer = p * p * (2f - p)
+    val width = start.width + (end.width - start.width) * p
+    val center = start.center.x + (end.center.x - start.center.x) * steer
+    val y = start.top + (end.top - start.top) * steer + start.height * .18f * p * (1f - p)
+    val linear = start.height + (end.height - start.height) * p
+    val full = maxOf(linear, start.height * width / start.width)
+    val t = ((p - .18f) / .64f).coerceIn(0f, 1f)
+    val height = full + (linear - full) * t * t * (3f - 2f * t)
+    return Rect(center - width * .5f, y, center + width * .5f, y + height)
+}
+
+internal fun cornerProgress(p: Float): Float = 1f - (1f - p) * (1f - p) * (1f - p)
+
 /** Only the selected, local, regular home can be the moving preview. Web
  * surfaces stay at native size. Private cards never contain live content. */
 internal class HomeCard(val owner: TabInfo, val preview: Rect) {
@@ -28,7 +47,7 @@ internal class HomeCard(val owner: TabInfo, val preview: Rect) {
     fun frame(window: Rect, viewport: Rect, progress: Float): HomeFrame {
         val p = progress.coerceIn(0f, 1f)
         val crop = lerp(window, viewport, p)
-        val clip = lerp(window, preview, p)
+        val clip = interpolateBounds(window, preview, p)
         val scale = maxOf(clip.width / crop.width, clip.height / crop.height)
         return HomeFrame(clip, scale, clip.center.x - crop.center.x * scale, clip.top - crop.top * scale)
     }
@@ -52,7 +71,7 @@ internal fun Modifier.movingHome(card: HomeCard?, progress: State<Float>, previe
             } else {
                 val frame = card.frame(window, viewport, p)
                 path.reset()
-                path.addRoundRect(RoundRect(frame.clip, CornerRadius(radius * p)))
+                path.addRoundRect(RoundRect(frame.clip, CornerRadius(radius * cornerProgress(p))))
                 withTransform({
                     clipPath(path)
                     translate(frame.x, frame.y)

@@ -36,7 +36,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -60,20 +59,32 @@ private class TabCardGeometry {
     }
 }
 
-private fun interpolateBounds(start: Rect, end: Rect, progress: Float) = Rect(
-    lerp(start.left, end.left, progress), lerp(start.top, end.top, progress),
-    lerp(start.right, end.right, progress), lerp(start.bottom, end.bottom, progress)
-)
-
 internal class OverviewMotion {
     private val position = Animatable(0f)
-    val progress = position.asState()
+    private var following by mutableStateOf<OverviewPull?>(null)
+    val progress = derivedStateOf { following?.fraction ?: position.value }
 
-    suspend fun settle(open: Boolean) {
+    suspend fun follow(pull: OverviewPull): Boolean {
+        // If the finger has left during first layout or capture, there was
+        // no displayed drag to inherit. Start from the actual displayed frame.
+        if (pull.release.isCompleted) return pull.release.await()
+        following = pull
+        val open = pull.release.await()
+        position.snapTo(pull.fraction)
+        following = null
+        return open
+    }
+
+    suspend fun settle(open: Boolean, velocity: Float? = null) {
         position.stop()
         val target = if (open) 1f else 0f
         val distance = abs(position.value - target)
         if (distance == 0f) return
+        if (velocity != null) {
+            position.animateTo(target, spring(dampingRatio = .93f, stiffness = 510f, visibilityThreshold = .001f),
+                initialVelocity = velocity)
+            return
+        }
         val spec = BrowserMotion.overview(open)
         val duration = (spec.durationMillis * distance).roundToInt().coerceAtLeast(1)
         position.animateTo(target, tween(duration, easing = spec.easing))
@@ -82,9 +93,10 @@ internal class OverviewMotion {
 
 /** A selected tab can precede its decoded wallpaper. Only the exact live home
  * may release the grid, including when returning from another privacy mode. */
-internal class OverviewPresentation {
+internal class OverviewPresentation(val pull: OverviewPull? = null) {
     val motion = OverviewMotion()
     val busy = mutableStateOf(true)
+    val returningState = mutableStateOf(false)
     var liveCard by mutableStateOf<HomeCard?>(null)
     val homeBars by derivedStateOf { motion.progress.value < .45f }
     var presentedHome by mutableStateOf<TabInfo?>(null)
@@ -116,11 +128,11 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
     var query by remember(mode) { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var busy by presentation.busy
+    var returning by presentation.returningState
     var anchor by remember { mutableStateOf<TabCardBounds?>(null) }
     var movingTitle by remember { mutableStateOf("") }
     var zoom by remember { mutableStateOf(false) }
     var active by remember { mutableStateOf<TabId?>(null) }
-    var returning by remember { mutableStateOf(false) }
     val viewport = remember { previews.viewport }
     var ready by remember { mutableStateOf(false) }
     var gridBounds by remember { mutableStateOf(Rect.Zero) }
@@ -159,8 +171,8 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
             tab.mode == BrowsingMode.REGULAR && latest.home && latest.selected == tab && previews[tab.id] != null
         ) HomeCard(tab, bounds.preview) else null
     }
-    suspend fun settle(open: Boolean) {
-        motion.settle(open)
+    suspend fun settle(open: Boolean, velocity: Float? = null) {
+        motion.settle(open, velocity)
         if (open) {
             zoom = false
             presentation.liveCard = null
@@ -175,14 +187,30 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
         if (!list) previews.checkBackground(latest, browser)
     }
     LaunchedEffect(Unit) {
-        if (!list) previews.capture(latest, browser, window, root)
+        val pull = presentation.pull
+        if (pull != null && pull.tab != latest.selected) {
+            actions.dismissOverview()
+            return@LaunchedEffect
+        }
+        // The live home can follow immediately when its resting image still
+        // matches this layout, viewport and clock minute.
+        if (!list) previews.capture(latest, browser, window, root,
+            warm = pull != null && latest.home && previews[pull.tab.id] != null)
         ready = true
         repeat(3) {
             if (!list && latest.selected?.id?.let(targets::get)?.preview?.isAttached != true) withFrameNanos { }
         }
         if (returning) return@LaunchedEffect
+        if (pull != null && pull.tab != latest.selected) {
+            actions.dismissOverview()
+            return@LaunchedEffect
+        }
         start(latest.selected)
-        settle(true)
+        if (pull == null) settle(true) else {
+            val open = motion.follow(pull) && pull.tab == latest.selected && !returning
+            returning = !open
+            settle(open, pull.velocity)
+        }
     }
     fun leave(target: TabInfo?, create: Boolean = false) {
         if (busy) return
@@ -213,6 +241,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
         when {
             returning -> return
             !ready -> actions.dismiss()
+            busy && presentation.pull?.release?.isCompleted == false -> presentation.pull.finish(false)
             busy -> {
                 returning = true
                 scope.launch { settle(false) }
@@ -260,13 +289,16 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
             val live = if (returning) previews.viewport else viewport
             drawRect(paper, live.topLeft, live.size, alpha = cardOpacity(progress.value, bitmap != null, home = false))
         }
+        val safe = WindowInsets.safeDrawing
+        val contentInsets = if (floating) safe.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom) else safe
+        val topInset = if (floating) safe.asPaddingValues().calculateTopPadding() else 0.dp
         Box(Modifier.fillMaxSize().graphicsLayer {
             alpha = when {
                 liveHome -> 1f
                 zoom -> (progress.value * 1.35f).coerceAtMost(1f)
                 else -> progress.value
             }
-        }.background(paper).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        }.background(paper).windowInsetsPadding(contentInsets), contentAlignment = Alignment.TopCenter) {
             val addLabel = if (mode == BrowsingMode.PRIVATE) "新建无痕标签" else "新建标签"
             val openRecent: () -> Unit = { recent = true; searching = false; query = "" }
             val title = when {
@@ -318,7 +350,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                         if (floating && countRoom < needs) label else label + "  " + count
                     }
                 }
-                val topSpace = when {
+                val topSpace = topInset + when {
                     !floating -> TabGridSize.edge.dp
                     searching -> 82.dp
                     else -> 72.dp
@@ -350,7 +382,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                             if (searching && !selecting) LibrarySearch(query, "搜索标签页", Modifier.padding(14.dp)) { query = it }
                         }
                         BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val sizing = TabGridSize.fit(maxWidth.value, maxHeight.value,
+                            val sizing = TabGridSize.fit(maxWidth.value, (maxHeight - topInset).value.coerceAtLeast(1f),
                                 viewport.width / viewport.height.coerceAtLeast(1f))
                             val cols = if (list) 1 else sizing.columns
                             if (entries.isEmpty()) Text(if (query.isBlank()) "暂无标签页" else "没有匹配的标签页",
@@ -422,14 +454,24 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                         TabUndo(actions, Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp)
                             .padding(bottom = if (floating) bottomSpace else 94.dp).widthIn(max = 480.dp))
                     }
-                    if (floating) OverviewChrome(upper, groups, mode.ordinal, { actions.showTabGroup(BrowsingMode.entries[it]) },
-                        addLabel, { leave(null, create = true) }, openRecent.takeIf { closed.isNotEmpty() },
-                        done = {
-                            val target = entries.firstOrNull { it == state.selected }
-                                ?: entries.firstOrNull { it.id in state.highlighted } ?: entries.lastOrNull()
-                            leave(target ?: state.selected)
-                        },
-                        selecting, recent, title, tools, searching, { searching = true }, query, { query = it }, ::back)
+                    if (floating) {
+                        // Only the controls are inset. Let scrolling cards and shadows
+                        // travel through the same full-height transition as the page.
+                        StatusLegibility(topInset, paper)
+                        val entering = if (liveHome) Modifier.graphicsLayer {
+                            alpha = ((progress.value - .14f) / .32f).coerceIn(0f, 1f)
+                        } else Modifier
+                        Box(Modifier.matchParentSize().then(entering).windowInsetsPadding(safe.only(WindowInsetsSides.Top))) {
+                            OverviewChrome(upper, groups, mode.ordinal, { actions.showTabGroup(BrowsingMode.entries[it]) },
+                                addLabel, { leave(null, create = true) }, openRecent.takeIf { closed.isNotEmpty() },
+                                done = {
+                                    val target = entries.firstOrNull { it == state.selected }
+                                        ?: entries.firstOrNull { it.id in state.highlighted } ?: entries.lastOrNull()
+                                    leave(target ?: state.selected)
+                                },
+                                selecting, recent, title, tools, searching, { searching = true }, query, { query = it }, ::back)
+                        }
+                    }
                 }
             }
         }
@@ -509,7 +551,7 @@ private fun MovingTabCard(bitmap: ImageBitmap?, privateMode: Boolean, home: Bool
     val width = with(density) { bounds.card.width.toDp() }
     val miuix = LocalMiuix.current
     val header = with(density) { (bounds.preview.top - bounds.card.top).coerceAtLeast(0f).toDp() }
-    fun chromeAlpha(p: Float) = ((p - .15f) / .7f).coerceIn(0f, 1f)
+    fun chromeAlpha(p: Float) = ((p - .36f) / .54f).coerceIn(0f, 1f)
     Box(Modifier.fillMaxSize().clearAndSetSemantics {}.drawWithCache {
         val pixels = if (liveHome) null else bitmap?.asAndroidBitmap()
         val imagePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or
@@ -546,10 +588,10 @@ private fun MovingTabCard(bitmap: ImageBitmap?, privateMode: Boolean, home: Bool
             shader?.setLocalMatrix(transform)
             drawIntoCanvas { canvas ->
                 val native = canvas.nativeCanvas
-                val radius = round * p
+                val radius = round * cornerProgress(p)
                 shellPaint.color = (if (miuix) colors.surfaceContainerLowest else colors.secondaryContainer).copy(alpha = alpha).toArgb()
                 native.drawRoundRect(card.left, card.top, card.right, card.bottom, radius, radius, shellPaint)
-                if (opacity > 0) native.drawRoundRect(destination, imageRound * p, imageRound * p, imagePaint)
+                if (opacity > 0) native.drawRoundRect(destination, imageRound * cornerProgress(p), imageRound * cornerProgress(p), imagePaint)
                 borderPaint.color = colors.primary.copy(alpha = alpha).toArgb()
                 borderPaint.strokeWidth = stroke * p
                 val inset = borderPaint.strokeWidth / 2f
@@ -572,16 +614,22 @@ private fun MovingTabCard(bitmap: ImageBitmap?, privateMode: Boolean, home: Bool
             val card = interpolateBounds(origin, bounds.card, p)
             val preview = interpolateBounds(origin, bounds.preview, p)
             transformOrigin = TransformOrigin(0f, 0f)
-            translationX = card.left
-            translationY = card.top
-            scaleX = card.width / bounds.card.width
-            scaleY = (preview.top - card.top).coerceAtLeast(0f) / size.height.coerceAtLeast(1f)
-            alpha = chromeAlpha(p)
+            // The label only appears once the header has room. Keep the
+            // glyphs and close icon at the same aspect ratio at every scale.
+            val space = (preview.top - card.top).coerceAtLeast(0f)
+            val scale = (space / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            translationX = card.center.x - size.width * scale / 2f
+            translationY = card.top + (space - size.height * scale) / 2f
+            scaleX = scale
+            scaleY = scale
+            alpha = ((scale - .52f) / .42f).coerceIn(0f, 1f)
         }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-                color = colors.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = if (miuix) colors.onSurface else colors.onSecondaryContainer,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Close, null, tint = colors.onSecondaryContainer)
+                Icon(Icons.Outlined.Close, null, if (miuix) Modifier.size(18.dp) else Modifier,
+                    tint = if (miuix) colors.onSurfaceVariant else colors.onSecondaryContainer)
             }
         }
     }

@@ -23,7 +23,7 @@ import androidx.compose.ui.util.lerp
 import kotlin.math.roundToInt
 import silverpoetry.rainium.browser.*
 import silverpoetry.rainium.browser.BrowserCommand.*
-import silverpoetry.rainium.design.FloatingSurface
+import silverpoetry.rainium.design.NavigationSurface
 import silverpoetry.rainium.design.FloatingSurfaceOutsets
 
 /** Width, hit targets and glass use the same integer edge, including on fractional densities. */
@@ -75,8 +75,8 @@ internal fun Modifier.retreat(progress: State<Float>?, tabs: Boolean = false, ta
         val p = progress.value
         alpha = (1f - p / DockMotion.COMPACT).coerceIn(0f, 1f)
         if (tablet) translationY = -(TabletNavigationHeight - CompactTabletHeight).toPx() * p / 2f
+        outsets = FloatingSurfaceOutsets
         if (tabs) {
-            outsets = FloatingSurfaceOutsets
             // Keep the entire strip between the moving address and the viewport
             // until it fades. A translation alone crops titles halfway through.
             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 0f)
@@ -93,13 +93,14 @@ internal fun Modifier.retreat(progress: State<Float>?, tabs: Boolean = false, ta
 internal fun ToolbarSurfaces(
     fit: ToolbarFit, commands: CommandContext, actions: BrowserActions, history: HistoryMotion?,
     motion: DockMotion?, shortcut: Boolean, loading: Boolean, editingAddress: Boolean,
-    modifier: Modifier, compactHost: Boolean, label: String, caution: String?,
+    modifier: Modifier, compactHost: Boolean, label: String, caution: String?, swipe: silverpoetry.rainium.browser.BrowserCommand?,
 ) {
     val top = fit.tabletBar
     val wide = top != null
     val color = if (wide) MaterialTheme.colorScheme.tabletControl else dockColor(commands.mode)
     val ink = MaterialTheme.colorScheme.onSurface
     val privateMode = commands.mode == BrowsingMode.PRIVATE
+    val liquid = actions.options[Option.LIQUID_BAR] && actions.options[Option.DOCK_BLUR]
     val hasIcon = motion != null && !privateMode && caution == null && !compactHost
     val compact = motion?.compact == true
     val slot = fit.addressIndex
@@ -107,12 +108,12 @@ internal fun ToolbarSurfaces(
     val pageEnd = fit.cells.lastIndex - slot - fit.toolCount + if (shortcut) 1 else 0
     Layout(modifier = Modifier.fillMaxWidth().height(if (wide) TabletNavigationHeight else NavigationRowHeight),
         content = {
-            Box { if (fit.navigationCount > 0) FloatingSurface(Modifier.fillMaxSize(), color) {} }
-            Box { if (fit.toolCount > 0 || top?.newTab == true) FloatingSurface(Modifier.fillMaxSize(), color) {} }
+            Box { if (fit.navigationCount > 0) NavigationSurface(Modifier.fillMaxSize(), color, liquid) {} }
+            Box { if (fit.toolCount > 0 || top?.newTab == true) NavigationSurface(Modifier.fillMaxSize(), color, liquid) {} }
             // Keep measuring the source slot while its editor is visible. The
             // address, favicon and compact hit target belong to one owner.
             Box(if (wide) modifier else Modifier) {
-                if (!editingAddress) FloatingSurface(Modifier.fillMaxSize(), color) {
+                if (!editingAddress) NavigationSurface(Modifier.fillMaxSize(), color, liquid) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                         PageProgress(loading, Modifier.retreat(motion?.progress))
                     }
@@ -132,7 +133,9 @@ internal fun ToolbarSurfaces(
                         Modifier.size(18.dp)) {}
                 }
                 if (compact) Box(Modifier.clip(CircleShape).semantics { contentDescription = label }
-                    .then(if (wide) Modifier else Modifier.dockGestures(actions))
+                    .swipeTarget(actions.gestures, silverpoetry.rainium.browser.BrowserCommand.ADDRESS,
+                            swipe?.let { if (it == silverpoetry.rainium.browser.BrowserCommand.NEW_TAB)
+                                silverpoetry.rainium.browser.BrowserCommand.newTab(commands.mode) else it }, !wide)
                     .clickable(role = Role.Button, onClickLabel = if (wide) "展开顶栏" else "展开底栏",
                         onClick = motion::expand))
             }

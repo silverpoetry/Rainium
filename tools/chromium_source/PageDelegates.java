@@ -43,9 +43,11 @@ final class PageDelegates implements TabDelegateFactory {
 
     @Override public TabWebContentsDelegateAndroid createWebContentsDelegate(Tab tab) {
         return new TabWebContentsDelegateAndroid() {
+            @Override public int getTopControlsHeight() { return mOwner.topHeight(); }
+            @Override public int getTopControlsMinHeight() { return mOwner.topHeight(); }
             @Override public int getBottomControlsHeight() { return mOwner.dockHeight(); }
             @Override public int getBottomControlsMinHeight() { return mOwner.dockHeight(); }
-            @Override public boolean controlsResizeView() { return mOwner.dockHeight() != 0; }
+            @Override public boolean controlsResizeView() { return mOwner.topHeight() != 0 || mOwner.dockHeight() != 0; }
 
             @Override public void destroy() { mOwner.fullscreen(tab, false); }
             @Override protected boolean shouldResumeRequestsForCreatedWindow() { return true; }

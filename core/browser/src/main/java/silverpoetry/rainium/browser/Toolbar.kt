@@ -29,6 +29,8 @@ data class Toolbar(
     val pageButtons: Set<BrowserCommand> = emptySet(),
     /** Menu actions are visible by default. Keep explicit opt-outs across disable/enable. */
     val hiddenMenuExtensions: Set<String> = emptySet(),
+    // An absent key in the file means legacy defaults. An empty map is a deliberate opt-out.
+    val swipes: Map<BrowserCommand, BrowserCommand> = defaultSwipes(kind),
 ) {
     init {
         require(extensions.size <= kind.extensionLimit && extensions.distinct().size == extensions.size)
@@ -45,6 +47,7 @@ data class Toolbar(
         require(buttons.containsAll(anchors) && choices.containsAll(buttons))
         require(pageButtons.isEmpty() || kind == ToolbarKind.TABLET && ADDRESS !in pageButtons && buttons.containsAll(pageButtons))
         require(holds.all { (key, action) -> key in buttons && action in shortcuts && action != key })
+        require(swipes.all { (button, action) -> button in DockLayout.choices && action in swipeActions && action != button })
     }
 
     val slots: List<BrowserCommand?> get() {
@@ -106,6 +109,9 @@ data class Toolbar(
         return copy(buttons = buttons.map { if (it == button) replacement else it }, holds = holds - button,
             pageButtons = if (button in pageButtons) pageButtons - button + replacement else pageButtons)
     }
+
+    fun bindSwipe(button: BrowserCommand, action: BrowserCommand?) =
+        copy(swipes = if (action == null) swipes - button else swipes + (button to action))
 
     fun bind(button: BrowserCommand, action: BrowserCommand?) =
         copy(holds = if (action == null) holds - button else holds + (button to action))
@@ -185,6 +191,11 @@ data class Toolbar(
         val choices = listOf(BACK, FORWARD, MENU, ADDRESS, TABS, HOME, REFRESH, NEW_TAB, HISTORY,
             BOOKMARKS, SAVE_BOOKMARK, SHARE, SITE, EXTENSIONS, SEARCH_SETTINGS)
         val shortcuts = choices + listOf(NEW_PRIVATE, CLOSE_TAB, NEXT_TAB, PREVIOUS_TAB)
+        val swipeActions = listOf(TABS, ADDRESS, HOME, MENU, NEW_TAB, NEW_PRIVATE, HISTORY, BOOKMARKS,
+            DOWNLOADS, FIND, SAVE_BOOKMARK, REFRESH, NEXT_TAB, PREVIOUS_TAB, SHARE, EXTENSIONS, CLOSE_TAB)
+
+        fun defaultSwipes(kind: ToolbarKind) =
+            if (kind == ToolbarKind.PHONE) mapOf(ADDRESS to TABS) else emptyMap()
 
         fun initial(kind: ToolbarKind) = defaults(kind).let { base ->
             base.copy(buttons = if (kind == ToolbarKind.PHONE) listOf(BACK, MENU, ADDRESS, TABS, HOME)

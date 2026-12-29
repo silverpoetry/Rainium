@@ -5,7 +5,7 @@ import silverpoetry.rainium.design.R as Icons
 
 /** Settings search and both playback entry points use the same labels and preference keys. */
 internal enum class SettingPage(val title: String, val summary: String, val icon: Int, val keywords: String) : NavKey {
-    WEB("网页与搜索", "搜索引擎、默认浏览器、电脑模式", Icons.drawable.ic_search, "UA 桌面版 电脑版 搜索联想 密码 自动填充 暗色 黑夜 夜间模式 深色网页"),
+    WEB("网页与搜索", "搜索引擎、默认浏览器、电脑模式", Icons.drawable.ic_search, "UA 桌面版 电脑版 搜索联想 默认下载器 第三方下载器 系统下载 下载方式 密码 自动填充 暗色 黑夜 夜间模式 深色网页"),
     BARS("界面设置", "界面风格、工具栏与菜单、标签页", R.drawable.ic_toolbar,
         "工具栏与菜单 编辑菜单 位置 自定义 风格 外观 主题 样式 Material MIUIX 小米 悬浮底栏 紧凑 平板模式 顶栏 手机 导航 卡片 标签页 扩展 滚动 收起 自动隐藏 长按"),
     DATA("隐私与数据", "网站权限、打开其他应用、数据清理与备份", R.drawable.ic_history,
@@ -25,11 +25,16 @@ internal val settingsByPage = mapOf(
         ToggleEntry(Option.MIUIX, "界面风格", "Material MIUIX"),
         ToggleEntry(Option.TAB_LIST, "标签页视图", "列表 卡片"),
         ToggleEntry(Option.DOCK_BLUR, "底栏背景模糊", "悬浮底栏 顶栏背景模糊 主页工具栏 搜索建议 毛玻璃 滑动地址栏切换标签页"),
+        ToggleEntry(Option.LIQUID_BAR, "液态玻璃", "导航栏 玻璃 折射 高光 透明"),
+        ToggleEntry(Option.SWIPE_UP, "上滑快捷方式", "上滑手势 上划 地址栏 搜索 主页 菜单 多标签页 卡片"),
+        ToggleEntry(Option.HOME_EDIT, "主页编辑按钮", "自定义主页 隐藏 铅笔"),
+        ToggleEntry(Option.HOME_EDIT_LEFT, "编辑按钮位置", "左侧 右侧"),
         ToggleEntry(Option.COMPACT_TOP, "平板模式", "窄窗口使用顶部标签和地址栏"),
         ToggleEntry(Option.WIDE_BOTTOM, "平板模式", "宽窗口改用底栏"),
     ),
     SettingPage.WEB to listOf(
         ToggleEntry(Option.DESKTOP, "使用电脑版", "与菜单同步，所有新打开的网页都跟随此设置"),
+        ToggleEntry(Option.WEB_TOP_UNDERLAY, "网页顶栏沉浸", "让网页背景和滚动内容延伸到状态栏和悬浮顶栏下方"),
         ToggleEntry(Option.AUTO_DARK, "自动深色网页", "系统使用深色模式时，自动调暗未适配的网页。可在网站设置中单独关闭"),
     ),
     SettingPage.VIDEO to listOf(

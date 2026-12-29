@@ -11,6 +11,20 @@ from package_ui import archive, resources, gn_targets
 
 
 class SourceTests(unittest.TestCase):
+    def test_downloader_only_replaces_an_eligible_transfer_after_acceptance(self):
+        body = "if (delegate_->InterceptDownloadIfApplicable(...)) {\n    DropDownload();\n    return true;\n  }\n  return false;"
+        updated = apply_source.patch_download_offer(body)
+        self.assertLess(updated.index("InterceptDownloadIfApplicable"), updated.index("OfferLinkDownload"))
+        self.assertEqual(updated.count("DropDownload()"), 2)
+        for token in ("info.is_new_download", "!info.transient", "info.has_user_gesture",
+                      'info.method == "GET"', "DOWNLOAD_INTERRUPT_REASON_NONE", "SchemeIsHTTPOrHTTPS()",
+                      "DownloadSource::NAVIGATION", "DownloadSource::FROM_RENDERER",
+                      "!info.url_chain.front().has_password()", "!info.url_chain.front().has_username()"):
+            self.assertIn(token, updated)
+        self.assertIn("delegate_->OfferLinkDownload(web_contents, info.url_chain.front())) {", updated)
+        bridge = apply_source.patch_download_controller_java("public class DownloadController {")
+        self.assertIn("tab.isOffTheRecord()", bridge)
+        self.assertIn("host.offerLinkDownload(page, url, false)", bridge)
     def test_engine_version_uses_numeric_chromium_milestone(self):
         pinned = "MAJOR=159\nMINOR=0\nBUILD=8154\nPATCH=112\n"
         self.assertEqual(apply_source.engine_version(pinned), "159.0.8154.112")
@@ -379,11 +393,15 @@ bool SelectionPopupController::ShowSelectionMenu(
                         fixed.index("std::move(it->second)"))
 
     def test_dock_extends_paint_without_enlarging_layout(self):
-        old = """  web_contents_->GetNativeView()->OnPhysicalBackingSizeChanged(size);
+        old = """  compositor_view_->SetRootLayer(web_contents_->GetNativeView()->GetLayer());
+  ResizeWebContents(view_size_);
+  web_contents_->GetNativeView()->OnPhysicalBackingSizeChanged(size);
   web_contents_->GetNativeView()->OnSizeChanged(size.width(), size.height());"""
         patched = apply_source.patch_thin_view(old)
         self.assertIn("OnPhysicalBackingSizeChanged(backing)", patched)
+        self.assertIn("if (!view_size_.IsEmpty()) {\n    ResizeWebContents(view_size_);", patched)
         self.assertIn("OnSizeChanged(size.width(), size.height())", patched)
+        self.assertIn("delegate->GetTopControlsMinHeight()", patched)
         self.assertIn("delegate->GetBottomControlsMinHeight()", patched)
         root = apply_source.patch_root_clip(
             '#include "third_party/blink/renderer/core/frame/local_frame.h"\n'
@@ -419,14 +437,35 @@ bool SelectionPopupController::ShowSelectionMenu(
                   'static jni_zero::JniUniquePtr<TabContentManager> JNI_TabContentManager_Init(')
         native = apply_source.patch_edge_native(target)
         self.assertIn("depth == -1 && width == 29 && height == 2", native)
-        self.assertIn("depth < 0 && !cover", native)
-        self.assertIn("cover ? 0 : size.height() - band", native)
+        self.assertIn("depth == -1 && !cover", native)
+        self.assertIn("depth < -8192", native)
+        self.assertIn("depth < 0 ? 0 : size.height() - band", native)
         blink = apply_source.patch_blink_edges(
             '#include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"\n'
             '}  // namespace blink\n')
         self.assertIn("GetScrollOffset().y() == 0", blink)
         self.assertIn("!at_origin && !forced && bar->Style().HasBackgroundImage()", blink)
         self.assertIn("result[3] &= ~(4u | 8u)", blink)
+
+    def test_web_origin_updates_even_when_inner_height_is_constant(self):
+        changed = apply_source.patch_origin_change("  GetBrowserControls().SetParams(params);")
+        self.assertIn("old_top != new_top && visual.IsActiveViewport()", changed)
+        self.assertIn("visual.SetNeedsPaintPropertyUpdate()", changed)
+        self.assertIn("view->SetNeedsPaintPropertyUpdate()", changed)
+        self.assertIn("(old_top > 0) != (new_top > 0)", changed)
+        self.assertNotIn("SetNeedsLayout", changed)
+        shape = apply_source.patch_visual_origin(
+            "    const auto& device_emulation_transform =\n"
+            "        GetChromeClient()->GetDeviceEmulationTransform();")
+        self.assertIn("controls.TopMinHeight() > 0", shape)
+        self.assertIn("LocalMainFrame().IsOutermostMainFrame()", shape)
+        self.assertIn("Translate(0, controls.TopMinHeight())", shape)
+        clip = apply_source.patch_scroll_visibility("    return gfx::RectF(scroll->ContentsRect());")
+        self.assertIn("parent->Parent() == &ScrollPaintPropertyNode::Root()", clip)
+        self.assertIn("if (y < 0)", clip)
+        layer = apply_source.patch_layer_tree("    outer_clip_node->clip.set_height(adjusted_container_height);")
+        self.assertIn("outer_clip_node->clip.set_y(-top)", layer)
+        self.assertIn("bottom_content_offset / min_page_scale_factor()", layer)
 
     def test_backdrop_reads_only_the_requested_visible_strip(self):
         target = ('#include "chrome/browser/android/compositor/tab_content_manager.h"\n'
@@ -437,7 +476,9 @@ bool SelectionPopupController::ShowSelectionMenu(
         self.assertIn("IsSurfaceAvailableForCopy", source)
         self.assertIn("strip, gfx::Size(width, height)", source)
         self.assertIn("width * height > 1610000", source)
-        self.assertIn("size.height() - band", source)
+        self.assertIn("depth < 0 ? 0 : size.height() - band", source)
+        self.assertIn("depth < -8192", source)
+        self.assertIn("depth == -1 && !cover", source)
         self.assertNotIn("thumbnail_cache_", source)
         self.assertNotIn("WriteFile", source)
 

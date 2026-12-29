@@ -96,6 +96,54 @@ class TabTransitionTest {
         assertEquals(HomeFrame(window, 1f, 0f, 0f), previous)
     }
 
+    @Test fun beginningOfPullStaysNearFingerBeforeFramingATallOrWideCard() {
+        val window = Rect(0f, 0f, 1200f, 2608f)
+        val target = Rect(65f, 340f, 567f, 933f)
+        assertEquals(window, interpolateBounds(window, target, -1f))
+        assertEquals(target, interpolateBounds(window, target, 1.1f))
+        val lifted = interpolateBounds(window, target, .16f)
+        assertEquals(window.width / window.height, lifted.width / lifted.height, .001f)
+        assertTrue(lifted.bottom < window.bottom)
+        assertTrue(lifted.center.x > window.center.x + (target.center.x - window.center.x) * .16f)
+        val wide = Rect(0f, 0f, 2240f, 1400f)
+        assertEquals(wide, interpolateBounds(wide, target, 0f))
+        for (tick in 1..100) {
+            val frame = interpolateBounds(wide, target, tick / 100f)
+            assertTrue(frame.width > 0 && frame.height > 0)
+        }
+    }
+
+    @Test fun aWarmHomeMustMatchTheVisibleClockAndWindow() {
+        val layout = Any()
+        val view = Rect(0f, 0f, 1200f, 2608f)
+        val frame = HomePreviewStamp(layout, view, 119_990L)
+        assertTrue(frame.matches(layout, view, 119_999L))
+        assertFalse(frame.matches(layout, view, 120_000L))
+        assertFalse(frame.matches(layout, view, 59_999L))
+        assertFalse(frame.matches(Any(), view, 119_999L))
+        assertFalse(frame.matches(layout, Rect(0f, 0f, 2240f, 1400f), 119_999L))
+    }
+
+    @Test fun pullReleasesFromLastVisiblePositionOrSkipsAnInvisibleDrag() = runBlocking {
+        val beforeLayout = OverviewPull(first, 400f)
+        beforeLayout.seek(180f)
+        beforeLayout.finish(false)
+        val motion = OverviewMotion()
+        assertFalse(motion.follow(beforeLayout))
+        assertEquals(0f, motion.progress.value)
+        val drag = OverviewPull(first, 400f)
+        val open = async(start = CoroutineStart.UNDISPATCHED) { motion.follow(drag) }
+        drag.seek(170f)
+        val visible = motion.progress.value
+        assertTrue(visible > 0f)
+        drag.finish(true, 170f, 740f)
+        drag.finish(false)
+        drag.seek(0f)
+        assertTrue(open.await())
+        assertEquals(visible, motion.progress.value)
+        assertTrue(drag.velocity > 0f)
+    }
+
     @Test fun newTabOverrideReleasesGridWithoutAnimatingLocalHome() = runBlocking {
         val request = NewTabRequest(home, BrowsingMode.REGULAR, TransformOrigin.Center)
         val third = TabInfo(TabId(), BrowsingMode.REGULAR)

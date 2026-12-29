@@ -16,6 +16,7 @@ class SourceLaunchTabs : SourceTabs {
     private var active = true
     private var desktop: Boolean? = null
     private var dark: Boolean? = null
+    private var topInset = 0
     private var inset = 0
     private var underlay = 0
     private var tracking = ScrollTracking.OFF
@@ -32,7 +33,7 @@ class SourceLaunchTabs : SourceTabs {
         source.attach(checkNotNull(viewport))
         source.setActive(active)
         source.trackScroll(tracking)
-        source.insetViewport(inset, underlay)
+        source.insetViewport(topInset, inset, underlay)
     }
 
     fun ready() {
@@ -78,10 +79,11 @@ class SourceLaunchTabs : SourceTabs {
         this.tracking = tracking
         live?.trackScroll(tracking)
     }
-    override fun insetViewport(bottom: Int, dock: Int) {
+    override fun insetViewport(top: Int, bottom: Int, dock: Int) {
+        topInset = top
         inset = bottom
         underlay = dock
-        live?.insetViewport(bottom, dock)
+        live?.insetViewport(top, bottom, dock)
     }
 
     // There is no web surface, previous page, download or extension before bind.

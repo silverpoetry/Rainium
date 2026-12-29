@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BrowserOptionSnapshotTest {
+    @Test fun navigationDefaultsKeepExistingBehavior() {
+        val options = BrowserOption.snapshot(emptyMap<String, Any>())
+        assertEquals(true, options[BrowserOption.SWIPE_UP])
+        assertEquals(true, options[BrowserOption.HOME_EDIT])
+        assertEquals(false, options[BrowserOption.HOME_EDIT_LEFT])
+        assertEquals(false, options[BrowserOption.LIQUID_BAR])
+        assertEquals(false, BrowserOption.snapshot(mapOf("toolbar_swipe_up" to false))[BrowserOption.SWIPE_UP])
+    }
     @Test fun defaultsMissingValuesAndStoredFalseStayDistinct() {
         val options = BrowserOption.entries
         val defaults = BrowserOption.snapshot(emptyMap<String, Any>())
@@ -23,6 +31,16 @@ class BrowserOptionSnapshotTest {
         assertEquals("keep", data["unrelated"])
     }
 
+    @Test fun webTopIsOptInForFreshAndUpgradedProfiles() {
+        val top = BrowserOption.WEB_TOP_UNDERLAY
+        val old = mapOf(BrowserOption.DOCK_BLUR.key to true, BrowserOption.MIUIX.key to true)
+        assertFalse(BrowserOption.snapshot(emptyMap<String, Boolean>()).getValue(top))
+        assertFalse(BrowserOption.snapshot(old).getValue(top))
+        assertFalse(BrowserOption.snapshot(mapOf(top.key to "true")).getValue(top))
+        assertTrue(BrowserOption.snapshot(old + (top.key to true)).getValue(top))
+        assertFalse(BrowserOption.snapshot(old, includeDefaults = false).containsKey(top))
+    }
+
     @Test fun resetKeysAreUniqueAndBelongToOnlyOneGroup() {
         val options = BrowserOption.entries
         assertEquals(options.size, options.map { it.key }.distinct().size)
@@ -30,9 +48,11 @@ class BrowserOptionSnapshotTest {
         assertFalse(BrowserOption.snapshot(mapOf("web_vibration" to "true")).getValue(BrowserOption.WEB_VIBRATION))
         assertTrue(BrowserOption.AUTO_DARK.initial)
         assertEquals(setOf(BrowserOption.MIUIX, BrowserOption.DOCK_BLUR, BrowserOption.COMPACT_TOP,
-            BrowserOption.WIDE_BOTTOM, BrowserOption.TAB_LIST),
+            BrowserOption.WIDE_BOTTOM, BrowserOption.TAB_LIST, BrowserOption.LIQUID_BAR, BrowserOption.SWIPE_UP,
+            BrowserOption.HOME_EDIT, BrowserOption.HOME_EDIT_LEFT),
             options.filter { it.resetGroup == ResetGroup.APPEARANCE }.toSet())
-        assertEquals(setOf(BrowserOption.DESKTOP, BrowserOption.WEB_VIBRATION, BrowserOption.AUTO_DARK),
+        assertEquals(setOf(BrowserOption.DESKTOP, BrowserOption.WEB_VIBRATION, BrowserOption.AUTO_DARK,
+                BrowserOption.WEB_TOP_UNDERLAY),
             options.filter { it.resetGroup == ResetGroup.WEB }.toSet())
         assertEquals(setOf(ResetGroup.VIDEO, ResetGroup.WEB, ResetGroup.APPEARANCE), options.map { it.resetGroup }.toSet())
     }

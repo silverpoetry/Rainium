@@ -130,6 +130,99 @@ def patch_native_page(text):
             }""")
 
 
+def patch_download_offer(text):
+    # This runs after the policy / offline interceptors, before creating a
+    # transfer. Only new, user-initiated, repeatable links may leave this path.
+    anchor = "    DropDownload();\n    return true;\n  }\n  return false;"
+    return once(text, anchor, """    DropDownload();
+    return true;
+  }
+  if (delegate_ && web_contents && info.is_new_download && !info.transient &&
+      info.result == download::DOWNLOAD_INTERRUPT_REASON_NONE &&
+      info.has_user_gesture && info.method == "GET" &&
+      (info.download_source == download::DownloadSource::NAVIGATION ||
+       info.download_source == download::DownloadSource::FROM_RENDERER) &&
+      !info.url_chain.empty() && info.url_chain.front().SchemeIsHTTPOrHTTPS() &&
+      !info.url_chain.front().has_username() && !info.url_chain.front().has_password() &&
+      delegate_->OfferLinkDownload(web_contents, info.url_chain.front())) {
+    DropDownload();
+    return true;
+  }
+  return false;""")
+
+
+def patch_download_delegate(text):
+    anchor = "  // Checks and hands off the downloading to be handled by another system based"
+    return once(text, anchor, """  // Only for eligible user-initiated network links after the usual interceptors.
+  virtual bool OfferLinkDownload(WebContents*, const GURL&);
+
+""" + anchor)
+
+
+def patch_download_default(text):
+    anchor = "bool DownloadManagerDelegate::InterceptDownloadIfApplicable("
+    return once(text, anchor, """bool DownloadManagerDelegate::OfferLinkDownload(WebContents*, const GURL&) {
+  return false;
+}
+
+""" + anchor)
+
+
+def patch_download_override(text):
+    anchor = "  bool InterceptDownloadIfApplicable("
+    return once(text, anchor, """  bool OfferLinkDownload(content::WebContents*, const GURL&) override;
+""" + anchor)
+
+
+def patch_download_bridge(text):
+    anchor = "  static DownloadController* GetInstance();"
+    return once(text, anchor, anchor + """
+  static bool OfferLinkDownload(content::WebContents* contents, const GURL& url);""")
+
+
+def patch_download_controller(text):
+    anchor = "void DownloadController::OnDownloadStarted(DownloadItem* download_item) {"
+    return once(text, anchor, """bool DownloadController::OfferLinkDownload(WebContents* contents, const GURL& url) {
+  TabAndroid* tab = TabAndroid::FromWebContents(contents);
+  if (!tab || contents->GetBrowserContext()->IsOffTheRecord()) {
+    return false;
+  }
+  return Java_DownloadController_offerLinkDownload(
+      base::android::AttachCurrentThread(), tab->GetJavaObject(), url.spec());
+}
+
+""" + anchor)
+
+
+def patch_download_controller_java(text):
+    anchor = "public class DownloadController {"
+    return once(text, anchor, anchor + """
+    @CalledByNative
+    private static boolean offerLinkDownload(
+            @Nullable Tab tab, @JniType("std::string") String url) {
+        if (tab == null || tab.isOffTheRecord()) return false;
+        WebContents page = tab.getWebContents();
+        if (page == null || page.isDestroyed()) return false;
+        var window = page.getTopLevelNativeWindow();
+        if (window == null || !(window.getActivity().get()
+                instanceof silverpoetry.rainium.source.RainiumActivity activity)) return false;
+        var host = activity.rainiumHost();
+        return host != null && host.offerLinkDownload(page, url, false);
+    }
+""")
+
+
+def patch_download_route(text):
+    anchor = "bool ChromeDownloadManagerDelegate::InterceptDownloadIfApplicable("
+    return once(text, anchor, """bool ChromeDownloadManagerDelegate::OfferLinkDownload(
+    content::WebContents* contents, const GURL& url) {
+  return !profile_->IsOffTheRecord() &&
+         DownloadController::OfferLinkDownload(contents, url);
+}
+
+""" + anchor)
+
+
 def patch_download_target(text):
     # Reserve a distinct path up front. Never overwrite an existing file or
     # change an explicit picker, extension conflict action, or managed policy.
@@ -966,13 +1059,21 @@ def patch_worker_watcher(text):
 
 
 def patch_thin_view(text):
+    # A new thin host may not have had its first layout yet. Do not clear the
+    # size already supplied to a navigating document during attachment.
+    text = once(text, """  compositor_view_->SetRootLayer(web_contents_->GetNativeView()->GetLayer());
+  ResizeWebContents(view_size_);""", """  compositor_view_->SetRootLayer(web_contents_->GetNativeView()->GetLayer());
+  if (!view_size_.IsEmpty()) {
+    ResizeWebContents(view_size_);
+  }""")
     return once(text, "  web_contents_->GetNativeView()->OnPhysicalBackingSizeChanged(size);",
-                """  // Fixed elements, sticky positioning and the end of the document
-  // use the unobscured size. Paint into the full backing behind the dock.
+                """  // Layout and hit testing use the unobscured viewport. The compositor
+  // must still cover the whole physical view above and below that viewport.
   gfx::Size backing = size;
   if (auto* delegate = web_contents_->GetDelegate();
       delegate && !size.IsEmpty()) {
-    backing.Enlarge(0, delegate->GetBottomControlsMinHeight());
+    backing.Enlarge(0, delegate->GetTopControlsMinHeight() +
+                           delegate->GetBottomControlsMinHeight());
   }
   web_contents_->GetNativeView()->OnPhysicalBackingSizeChanged(backing);""")
 
@@ -984,28 +1085,184 @@ def patch_root_clip(text):
 """ + include)
     anchor = "            box_fragment.OverflowClipRect(FindPreviousBreakToken(box_fragment));"
     return once(text, anchor, anchor + """
-        // An always-visible bottom control reserves layout space. Only extend
-        // the root paint clip. Never change child scrollers or hit testing.
+        // Layout, descendant clips and hit testing retain their safe bounds.
+        // Only the main scrolling paint can pass behind fixed browser controls.
         if (object_.IsLayoutView() && object_.GetFrame()->IsOutermostMainFrame() &&
             !object_.GetDocument().Printing()) {
           auto* page = object_.GetFrame()->GetPage();
           const auto& controls = page->GetBrowserControls();
-          if (controls.BottomMinHeight() > 0 && controls.ShrinkViewport() &&
-              controls.BottomMinHeight() == controls.BottomHeight()) {
+          if (controls.ShrinkViewport() &&
+              (controls.TopMinHeight() > 0 || controls.BottomMinHeight() > 0)) {
             const float scale = page->GetPageScaleConstraintsSet()
                                     .FinalConstraints().minimum_scale;
             if (scale > 0) {
-              clip_rect.size.height +=
-                  LayoutUnit::FromFloatCeil(controls.BottomMinHeight() / scale);
+              if (controls.TopMinHeight() == controls.TopHeight()) {
+                const LayoutUnit top =
+                    LayoutUnit::FromFloatCeil(controls.TopMinHeight() / scale);
+                clip_rect.offset.top -= top;
+                clip_rect.size.height += top;
+              }
+              if (controls.BottomMinHeight() == controls.BottomHeight()) {
+                clip_rect.size.height +=
+                    LayoutUnit::FromFloatCeil(controls.BottomMinHeight() / scale);
+              }
             }
           }
         }""")
 
 
+def patch_origin_change(text):
+    # The Android backing grows by the top inset while innerHeight stays put.
+    # Blink's ordinary resize invalidation cannot see a same-size opt-in/out.
+    anchor = "  GetBrowserControls().SetParams(params);"
+    return once(text, anchor, """  const float old_top = GetBrowserControls().TopMinHeight();
+  GetBrowserControls().SetParams(params);
+  const float new_top = GetBrowserControls().TopMinHeight();
+  auto& visual = GetPage()->GetVisualViewport();
+  if (old_top != new_top && visual.IsActiveViewport()) {
+    visual.SetNeedsPaintPropertyUpdate();
+    if (auto* view = MainFrameImpl()->GetFrameView()) {
+      view->SetNeedsPaintPropertyUpdate();
+      // Invalidate cached header backgrounds only on entering/leaving
+      // edge-to-edge. The collapsing rail uses normal viewport resize.
+      if ((old_top > 0) != (new_top > 0)) {
+        if (auto* layout = view->GetLayoutView()) {
+          layout->SetSubtreeShouldDoFullPaintInvalidation();
+        }
+      }
+    }
+  }""")
+
+
+def patch_visual_origin(text):
+    # The thin host has no Chrome toolbar scene layer. Its content origin lives
+    # above page scale so zoom, fixed-position boxes and scrolling agree.
+    anchor = """    const auto& device_emulation_transform =
+        GetChromeClient()->GetDeviceEmulationTransform();"""
+    return once(text, anchor, """    auto device_emulation_transform =
+        GetChromeClient()->GetDeviceEmulationTransform();
+    const auto& controls = GetPage().GetBrowserControls();
+    if (controls.ShrinkViewport() && controls.TopMinHeight() > 0 &&
+        controls.TopMinHeight() == controls.TopHeight() &&
+        LocalMainFrame().IsOutermostMainFrame()) {
+      device_emulation_transform.Translate(0, controls.TopMinHeight());
+    }""")
+
+
+def patch_canvas_background(text):
+    include = '#include "third_party/blink/renderer/core/frame/local_frame.h"'
+    text = once(text, include, """#include "third_party/blink/renderer/core/frame/browser_controls.h"
+#include "third_party/blink/renderer/core/frame/page_scale_constraints_set.h"
+#include "third_party/blink/renderer/core/page/page.h"
+""" + include)
+    anchor = "  PhysicalRect background_rect(BackgroundRect());"
+    return once(text, anchor, anchor + """
+  // At scroll zero there is no preceding row. Continue the canvas itself.
+  // Never synthesize a strip from a copy of the page or move DOM content.
+  if (layout_view.GetFrame()->IsOutermostMainFrame() &&
+      !layout_view.GetDocument().IsPrintingOrPaintingPreview()) {
+    auto* page = layout_view.GetFrame()->GetPage();
+    const auto& controls = page->GetBrowserControls();
+    const float minimum = page->GetPageScaleConstraintsSet()
+                              .FinalConstraints().minimum_scale;
+    if (controls.ShrinkViewport() && controls.TopMinHeight() > 0 &&
+        controls.TopMinHeight() == controls.TopHeight() && minimum > 0) {
+      const LayoutUnit top =
+          LayoutUnit::FromFloatCeil(controls.TopMinHeight() / minimum);
+      background_rect.offset.top -= top;
+      background_rect.size.height += top;
+    }
+  }""")
+
+
+def patch_header_background(text):
+    include = '#include "third_party/blink/renderer/core/frame/local_frame.h"'
+    text = once(text, include, """#include "third_party/blink/renderer/core/frame/browser_controls.h"
+#include "third_party/blink/renderer/core/frame/local_frame_view.h"
+#include "third_party/blink/renderer/core/frame/page_scale_constraints_set.h"
+""" + include)
+    # This geometry is only for the CSS background. It cannot change a border,
+    # selection, hit region, nested scroller or the size of an interactive box.
+    anchor = "void BoxFragmentPainter::PaintBoxDecorationBackground("
+    text = once(text, anchor, """// A continuous background may reach behind the window controls at the
+// document origin. Do not expand borders, shadow bounds or hit-test data.
+static LayoutUnit TopBackgroundOutset(const LayoutBox& box,
+                                      const PhysicalRect& rect) {
+  if (rect.offset.top != LayoutUnit() || rect.offset.left != LayoutUnit() ||
+      !box.GetFrame()->IsOutermostMainFrame() ||
+      rect.Width() < box.GetFrameView()->GetLayoutSize().width() ||
+      rect.Height().ToFloat() < 24.f * box.GetFrame()->LayoutZoomFactor() ||
+      box.GetDocument().IsPrintingOrPaintingPreview() ||
+      !box.Style().HasBackground() || box.Style().HasBorderRadius()) {
+    return LayoutUnit();
+  }
+  auto* page = box.GetFrame()->GetPage();
+  const auto& controls = page->GetBrowserControls();
+  if (!controls.ShrinkViewport() || controls.TopMinHeight() <= 0 ||
+      controls.TopMinHeight() != controls.TopHeight()) {
+    return LayoutUnit();
+  }
+  const auto bounds = box.LocalRectToAbsoluteQuad(
+      box.PhysicalBorderBoxRect()).BoundingBox();
+  const float minimum =
+      page->GetPageScaleConstraintsSet().FinalConstraints().minimum_scale;
+  if (bounds.y() != 0 || bounds.x() != 0 || minimum <= 0) {
+    return LayoutUnit();
+  }
+  return LayoutUnit::FromFloatCeil(controls.TopMinHeight() / minimum);
+}
+
+""" + anchor)
+    anchor = """    visual_rect = VisualRect(paint_offset);
+  }
+
+  if (!suppress_box_decoration_background &&"""
+    text = once(text, anchor, """    visual_rect = VisualRect(paint_offset);
+    if (!suppress_box_decoration_background && layout_object.IsBox()) {
+      const auto top = TopBackgroundOutset(To<LayoutBox>(layout_object), paint_rect);
+      if (top > 0) {
+        visual_rect.Inset(gfx::Insets::TLBR(-top.Ceil(), 0, 0, 0));
+      }
+    }
+  }
+
+  if (!suppress_box_decoration_background &&""")
+    return once(text, "      PaintBackground(paint_info, paint_rect,", """      PhysicalRect fill(paint_rect);
+      if (!paint_info.IsPaintingBackgroundInContentsSpace()) {
+        const auto top = TopBackgroundOutset(layout_box, paint_rect);
+        fill.offset.top -= top;
+        fill.size.height += top;
+      }
+      PaintBackground(paint_info, fill,""")
+
+
+def patch_scroll_visibility(text):
+    # A non-composited background shares the document scrolling layer. Its
+    # paint bounds are independent of the scrolling range and scroll origin.
+    return once(text, "    return gfx::RectF(scroll->ContentsRect());", """    gfx::RectF visible(scroll->ContentsRect());
+    const auto* clip = scroll->OverflowClipNode();
+    const auto* parent = scroll->Parent();
+    if (clip && parent && parent->Parent() == &ScrollPaintPropertyNode::Root() &&
+        scroll->ContainerRect().y() == 0 && visible.y() == 0) {
+      const float y = clip->PaintClipRect().Rect().y();
+      if (y < 0) {
+        visible.set_y(y);
+        visible.set_height(visible.height() - y);
+      }
+    }
+    return visible;""")
+
+
 def patch_layer_tree(text):
     anchor = "    outer_clip_node->clip.set_height(adjusted_container_height);"
     return once(text, anchor, """    // Keep Blink's paint extension when the compositor adjusts the
-    // viewport. The scroll node still ends above the controls.
+    // viewport. Start from the unextended container on every update.
+    if (browser_controls_shrink_blink_size() && top_controls_height() > 0 &&
+        top_controls_height() == top_controls_min_height()) {
+      const float top = top_controls_height() / min_page_scale_factor();
+      outer_clip_node->clip.set_y(-top);
+      adjusted_container_height += top;
+    }
     if (browser_controls_shrink_blink_size() && bottom_controls_height() > 0 &&
         bottom_controls_height() == bottom_controls_min_height()) {
       adjusted_container_height += bottom_content_offset / min_page_scale_factor();
@@ -1070,6 +1327,7 @@ def patch_blink_edges(text):
     text = once(text, include, include + """
 
 #include "third_party/blink/public/web/web_rainium_edges.h"
+#include "third_party/blink/renderer/core/frame/browser_controls.h"
 #include "third_party/blink/public/platform/web_media_player.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_html_video_element.h"
 #include "third_party/blink/renderer/core/html/media/html_video_element.h"
@@ -1363,7 +1621,8 @@ std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* web_frame) {
     return true;
   };
 
-  if (read_edge(false, result[1])) {
+  if (frame->GetPage()->GetBrowserControls().TopMinHeight() > 0 &&
+      read_edge(false, result[1])) {
     result[3] |= 1;
   }
   // A known opaque strip needs no composited sample. A transparent
@@ -1559,12 +1818,13 @@ static void JNI_TabContentManager_ReadViewportPixels(
   }
   const bool cover = depth == -1 && width == 29 && height == 2;
   if (width <= 0 || height <= 0 || width > 4096 || height > 4096 ||
-      width * height > 1610000 || (depth < 0 && !cover)) {
+      width * height > 1610000 || depth < -8192 || (depth == -1 && !cover)) {
     std::move(callback).Run(nullptr);
     return;
   }
-  const int band = cover ? 2 : depth == 0 ? size.height() : std::min(depth, size.height());
-  const gfx::Rect strip(0, cover ? 0 : size.height() - band, size.width(), band);
+  const int band = cover ? 2 : depth == 0 ? size.height() :
+      std::min(depth < 0 ? -depth : depth, size.height());
+  const gfx::Rect strip(0, depth < 0 ? 0 : size.height() - band, size.width(), band);
   view->CopyFromSurface(
       strip, gfx::Size(width, height), base::Milliseconds(180),
       base::BindOnce(
@@ -1857,6 +2117,14 @@ def patch_context_menu(text, embedded=False):
                 rows.add(new silverpoetry.rainium.browser.WebChoice.Row(label.toString(), false,
                         item.model.get(org.chromium.ui.listmenu.ListMenuItemProperties.ENABLED), false));
                 commands.add(click.bind(id));
+            if (id == R.id.contextmenu_save_link_as
+                    && item.model.get(org.chromium.ui.listmenu.ListMenuItemProperties.ENABLED)
+                    && host.canChooseDownloader(page, params.getLinkUrl().getSpec())) {
+                String address = params.getLinkUrl().getSpec();
+                rows.add(new silverpoetry.rainium.browser.WebChoice.Row(
+                        "选择下载器…", false, true, false));
+                commands.add(() -> host.offerLinkDownload(page, address, true));
+            }
             }
         }
         if (rows.isEmpty()) return false;
@@ -2165,10 +2433,34 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
             "eb6bdf6befdd3cac26e84cfd66d53dd75ce5e4bc4a1d1d7adc5f409b0051712e",
         "components/performance_manager/worker_watcher.cc":
             "4715031b7f6b345613df67a5a20a26ff8cec958ec771f0344877460e9da94566",
+        "content/browser/download/download_manager_impl.cc":
+            "d2c756f581549fabcea324b08a6768e2ce30fe041b768bb70be7d0548a6619e3",
+        "content/public/browser/download_manager_delegate.cc":
+            "d9c0475e2a4570e6301555feb4cf2013b9a6224ae505004051ad9464652766dd",
+        "content/public/browser/download_manager_delegate.h":
+            "2d085bc4bebdbe9cf4e0ef6a22eb22c61b004ba2f1b575eabfb694532fd98820",
+        "chrome/browser/download/chrome_download_manager_delegate.h":
+            "b737530b01ea743997cbcc3baa4a18e9130aab28357f396af316f16cab8a50bc",
+        "chrome/browser/download/android/download_controller.cc":
+            "9d5a2cdf35848e3aa400379abfe3ebe19e571ce53cb8968c10b3437787c2ac87",
+        "chrome/browser/download/android/download_controller.h":
+            "2652e90c5edf8fdb107df4da3ddd700b70297711ce05644732727ac0d69e01fb",
+        "chrome/android/java/src/org/chromium/chrome/browser/download/DownloadController.java":
+            "e9604a363d97a7faed38c38bd7ea2b33b3c15fe7c5d2ab34c9fc15123d0da953",
         "components/thin_webview/internal/thin_webview.cc":
             "36ef3875d967d618d5f355ec5bbf5c0e81812c31cfe6bd06c98d8384231472d4",
         "third_party/blink/renderer/core/paint/paint_property_tree_builder.cc":
             "a1215f9b824144f7d6cb187507dbe4aff022a605cc21161fae900e567ff8b7aa",
+        "third_party/blink/renderer/core/exported/web_view_impl.cc":
+            "a0b4a135e111e1efbded17adc06d594862c9653eb1f68f9eed4694f7948a9287",
+        "third_party/blink/renderer/core/frame/visual_viewport.cc":
+            "7e8d9bb3170c864c8047d243ccb5eb2a8ab94f78cfa7fee01ca1c568a0e3b097",
+        "third_party/blink/renderer/core/paint/view_painter.cc":
+            "ef647e9b6cf23c8fa002fa9b97312f5037e0b07f1741b9cb874717eee5ba7d41",
+        "third_party/blink/renderer/core/paint/box_fragment_painter.cc":
+            "df3c0350cdb35d345461834342032630b1ba49b5fe9838976d3d8fd3a6696ba1",
+        "third_party/blink/renderer/platform/graphics/paint/geometry_mapper.cc":
+            "48b9ae08e63b5195e8e94b483e9e75c1a5df62461f88b3b0b0fc6d2d970b1636",
         "cc/trees/layer_tree_impl.cc":
             "ece554c434379df043e7ba95a5d502b9fda1613659f568ddaead49ce850c8d6c",
         "third_party/blink/renderer/platform/media/web_media_player_impl.cc":
@@ -2244,7 +2536,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(FIRST_RUN): patch_first_run(base[FIRST_RUN]).encode(),
         Path(NATIVE_PAGE): patch_native_page(base[NATIVE_PAGE]).encode(),
         Path(NOTIFICATIONS): patch_notifications(base[NOTIFICATIONS]).encode(),
-        Path(DOWNLOAD_TARGET): (patch_download_target(base[DOWNLOAD_TARGET]) if embedded else base[DOWNLOAD_TARGET]).encode(),
+        Path(DOWNLOAD_TARGET): (patch_download_route(patch_download_target(base[DOWNLOAD_TARGET])) if embedded else base[DOWNLOAD_TARGET]).encode(),
         Path(REVIEW_JAVA): patch_review_java(base[REVIEW_JAVA]).encode(),
         Path(REVIEW_NATIVE): (patch_review_native(base[REVIEW_NATIVE]) if embedded else base[REVIEW_NATIVE]).encode(),
         Path(DOWNLOAD_MESSAGE): patch_download_message(base[DOWNLOAD_MESSAGE]).encode(),
@@ -2321,6 +2613,22 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
             "{% block application_label %}Rainium 预览{% endblock %}").encode()
     if embedded:
         changes[manifest] = patch_embedded_manifest(changes[manifest].decode(), extract).encode()
+        # Limit package visibility to the two intents the downloader picker sends.
+        queries = '''        <intent>
+          <action android:name="android.intent.action.VIEW" />
+          <data android:scheme="https" android:mimeType="application/octet-stream" />
+        </intent>
+        <intent>
+          <action android:name="android.intent.action.VIEW" />
+          <data android:scheme="http" android:mimeType="application/octet-stream" />
+        </intent>
+        <intent>
+          <action android:name="android.intent.action.SEND" />
+          <data android:mimeType="text/plain" />
+        </intent>
+'''
+        changes[manifest] = once(changes[manifest].decode(), "      </queries>",
+                                 queries + "      </queries>").encode()
         # No product window attached inside the upstream tabbed activity. Revert
         # the toolbar, strip, NTP, overview and system bar overrides as a group.
         for path in (lab.ACTIVITY, NATIVE_PAGE, TOOLBAR, PHONE_LAYOUT, HUB_LAYOUT, STATUS,
@@ -2331,10 +2639,34 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
          patch_touch_queue),
         ("components/performance_manager/worker_watcher.cc",
          patch_worker_watcher),
+        ("content/browser/download/download_manager_impl.cc",
+         patch_download_offer),
+        ("content/public/browser/download_manager_delegate.h",
+         patch_download_delegate),
+        ("content/public/browser/download_manager_delegate.cc",
+         patch_download_default),
+        ("chrome/browser/download/chrome_download_manager_delegate.h",
+         patch_download_override),
+        ("chrome/browser/download/android/download_controller.cc",
+         patch_download_controller),
+        ("chrome/browser/download/android/download_controller.h",
+         patch_download_bridge),
+        ("chrome/android/java/src/org/chromium/chrome/browser/download/DownloadController.java",
+         patch_download_controller_java),
         ("components/thin_webview/internal/thin_webview.cc",
          patch_thin_view),
         ("third_party/blink/renderer/core/paint/paint_property_tree_builder.cc",
          patch_root_clip),
+        ("third_party/blink/renderer/core/exported/web_view_impl.cc",
+         patch_origin_change),
+        ("third_party/blink/renderer/core/frame/visual_viewport.cc",
+         patch_visual_origin),
+        ("third_party/blink/renderer/core/paint/view_painter.cc",
+         patch_canvas_background),
+        ("third_party/blink/renderer/core/paint/box_fragment_painter.cc",
+         patch_header_background),
+        ("third_party/blink/renderer/platform/graphics/paint/geometry_mapper.cc",
+         patch_scroll_visibility),
         ("cc/trees/layer_tree_impl.cc",
          patch_layer_tree),
     ):

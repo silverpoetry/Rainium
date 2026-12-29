@@ -113,12 +113,20 @@ internal object LayoutCodec {
             require(a.length() <= kind.limit)
             List(a.length()) { a.getInt(it) }.toSet()
         }.orEmpty()
+        val swipes = if (!json.has("swipeUp")) Toolbar.defaultSwipes(kind) else {
+            val mapping = json.getJSONObject("swipeUp")
+            require(mapping.length() <= DockLayout.choices.size)
+            mapping.keys().asSequence().associate { key ->
+                requireNotNull(BrowserCommand.fromKey(key)) to
+                    requireNotNull(BrowserCommand.fromKey(mapping.getString(key)))
+            }
+        }
         val base = Toolbar(kind, buttons, holds, json.optBoolean("autoHide", true),
             pins, extensions, gaps, shortcuts, positions, overflow,
             dock = if (kind == ToolbarKind.PHONE && json.has("dock")) dock(json.getJSONObject("dock")) else DockLayout(),
             hiddenMenuExtensions = json.optJSONArray("hiddenMenuExtensions")?.let { a ->
                 List(a.length()) { a.getString(it) }.toSet()
-            }.orEmpty(), pageButtons = pageButtons).compactTablet()
+            }.orEmpty(), pageButtons = pageButtons, swipes = swipes).compactTablet()
         return if (!json.has("order27")) {
             val order = if (pins.items == MenuPins.legacy) MenuPins()
                 else MenuPins((pins.items + MenuPins.defaults).distinct())
@@ -184,6 +192,7 @@ internal object LayoutCodec {
             .put("overflow", JSONArray(toolbar.overflow.sorted()))
             .put("extensions", JSONArray(toolbar.extensions))
             .put("menu", JSONArray(toolbar.pins.items.map { it.key }))
+            .put("swipeUp", JSONObject().apply { toolbar.swipes.forEach { (key, action) -> put(key.key, action.key) } })
             .put("autoHide", toolbar.autoHide)
     }
 }

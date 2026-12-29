@@ -134,11 +134,12 @@ internal fun DocumentViewer(file: DocumentSource, privateMode: Boolean, close: (
         }
     }
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
             TopAppBar(
                 title = { Text(file.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                     style = MaterialTheme.typography.titleMedium) },
-                windowInsets = WindowInsets(0),
+                windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
                 navigationIcon = { IconButton(onClick = close) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
                 actions = {
                     IconButton(onClick = { openElsewhere() }) { Icon(Icons.Outlined.OpenInNew, "用其他应用打开") }

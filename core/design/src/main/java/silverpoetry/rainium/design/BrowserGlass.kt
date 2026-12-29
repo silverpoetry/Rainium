@@ -34,6 +34,10 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
+import top.yukonga.miuix.kmp.glass.glassShadow
+import top.yukonga.miuix.kmp.glass.glass
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
@@ -85,6 +89,24 @@ fun FloatingSurface(modifier: Modifier, color: Color, content: @Composable () ->
         shadow = controlShadow,
         content = content,
     )
+}
+
+/** Only the material is refracted. Toolbar text and controls live above this
+ * surface. Reuse the same bounded backdrop, including during collapse. */
+@Composable
+fun NavigationSurface(modifier: Modifier, color: Color, liquid: Boolean, content: @Composable () -> Unit) {
+    val source = LocalGlassSource.current
+    if (!liquid || source == null || !supportsGlass()) {
+        FloatingSurface(modifier, color, content)
+        return
+    }
+    val shape = remember { GlassShape(32.dp) }
+    val normal = GlassNavigationBarDefaults.material()
+    val material = remember(normal) { normal.copy(blurRadius = 5.dp) }
+    Box(modifier.glassShadow(shape, controlShadow)
+        .glass(backdrop = source.layer, shape = shape, style = GlassStyles.BionicMediumThin,
+            material = material, shading = true)
+        .clip(shape)) { content() }
 }
 
 /** Glyphs are the affordance. A disabled action changes only the ink, so a

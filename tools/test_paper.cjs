@@ -44,6 +44,17 @@ async function open(t, html, select) {
   return {page, run, read, before, requests}
 }
 
+test('reader starts with the system font and respects a saved serif choice', async t => {
+  const html = '<article><h1>雨天</h1><p>今天下雨。</p></article>'
+  const family = page => page.evaluate(() => getComputedStyle(window.readerShadow.querySelector('article')).fontFamily)
+  const fresh = await open(t, html)
+  assert.match(await family(fresh.page), /^system-ui/)
+  const saved = await open(t, html, () => {
+    chrome.storage.local.get = async () => ({typography: {font: 'serif'}})
+  })
+  assert.match(await family(saved.page), /Noto Serif/)
+})
+
 test('single short article keeps its one line, date and title, without the site UI', async t => {
   const {read, page, run, before} = await open(t, '<header><h1>网站</h1></header><main><article>' +
     '<nav>上篇</nav><header><h1>雨天</h1><time datetime="2026-03-08T13:00:00+08:00">今天</time></header>' +

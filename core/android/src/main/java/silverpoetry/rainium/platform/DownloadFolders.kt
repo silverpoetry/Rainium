@@ -3,7 +3,7 @@ package silverpoetry.rainium.platform
 import android.content.Context
 import silverpoetry.rainium.browser.DownloadFolder
 
-/** No broad filesystem permissions. Only the user's chosen subfolder names are stored. */
+/** No broad filesystem permissions. Download preferences stay on this device. */
 class DownloadFolders(context: Context) {
     private val app = context.applicationContext
     private val prefs by lazy { app.getSharedPreferences("download-folders", Context.MODE_PRIVATE) }
@@ -37,7 +37,7 @@ class DownloadFolders(context: Context) {
 
     /** Reset the picker only. Never open or modify anything in the selected folder. */
     fun reset() = synchronized(DownloadFolders::class.java) {
-        check(prefs.edit().remove("locations").remove("selected").commit())
+        check(prefs.edit().remove("locations").remove("selected").remove(DownloadTarget.KEY).commit())
         check(read() == Choices(DownloadFolder.ROOT, listOf(DownloadFolder.ROOT)))
     }
 

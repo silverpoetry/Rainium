@@ -4,6 +4,10 @@ package silverpoetry.rainium.browser
 enum class BrowserOption(val key: String, val initial: Boolean = true) {
     MIUIX("appearance_miuix"),
     DOCK_BLUR("dock_blur"),
+    LIQUID_BAR("liquid_navigation", false),
+    SWIPE_UP("toolbar_swipe_up"),
+    HOME_EDIT("home_edit_button"),
+    HOME_EDIT_LEFT("home_edit_left", false),
     COMPACT_TOP("top_bar_in_compact_windows", false),
     WIDE_BOTTOM("bottom_bar_in_wide_windows", false),
     TAB_LIST("tab_overview_list", false),
@@ -12,6 +16,7 @@ enum class BrowserOption(val key: String, val initial: Boolean = true) {
     // provides no matching per-window control in this build.
     WEB_VIBRATION("web_vibration", false),
     AUTO_DARK("auto_dark_web"),
+    WEB_TOP_UNDERLAY("web_top_underlay", false),
     VIDEO_ASSIST("video_assist"),
     VIDEO_EXPAND("video_tools_expanded"),
     AUTO_PLAYER("video_player_automatic", false),
@@ -28,8 +33,8 @@ enum class BrowserOption(val key: String, val initial: Boolean = true) {
 
     /** Adding an option requires choosing what the user can reset it with. */
     val resetGroup: ResetGroup get() = when (this) {
-        MIUIX, DOCK_BLUR, COMPACT_TOP, WIDE_BOTTOM, TAB_LIST -> ResetGroup.APPEARANCE
-        DESKTOP, WEB_VIBRATION, AUTO_DARK -> ResetGroup.WEB
+        MIUIX, DOCK_BLUR, LIQUID_BAR, SWIPE_UP, HOME_EDIT, HOME_EDIT_LEFT, COMPACT_TOP, WIDE_BOTTOM, TAB_LIST -> ResetGroup.APPEARANCE
+        DESKTOP, WEB_VIBRATION, AUTO_DARK, WEB_TOP_UNDERLAY -> ResetGroup.WEB
         VIDEO_ASSIST, VIDEO_EXPAND, AUTO_PLAYER, AUTO_PIP, BACKGROUND, DETAILS, ARTWORK,
         SCREEN_ON, AUTO_WIDE, VOLUME, BRIGHTNESS, SCRUB, BOOST -> ResetGroup.VIDEO
     }

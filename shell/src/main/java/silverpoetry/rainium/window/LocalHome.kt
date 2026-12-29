@@ -55,7 +55,7 @@ import androidx.compose.ui.draw.clip
 
 @Composable
 internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
-    layout: HomeLayout, active: Boolean, customize: (() -> HomeEditSession?)?, navigate: (String) -> Unit,
+    layout: HomeLayout, active: Boolean, showEdit: Boolean, editLeft: Boolean, customize: (() -> HomeEditSession?)?, navigate: (String) -> Unit,
     picture: android.graphics.Bitmap?, restorableTabs: Int, editingAddress: Boolean,
     onSearchPosition: (Rect) -> Unit, kind: ToolbarKind, editing: HomeEditCommands?, pins: HomePins?,
     scan: (() -> Unit)?, moveSite: (Int, Int) -> Unit, resume: () -> Unit) {
@@ -160,9 +160,11 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
             if (topBar) TabletHomeEditor(editing, stacked, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
             else HomeEditHeader(editing, Modifier.align(Alignment.TopCenter).padding(top = 6.dp))
         }
-        if (edit != null) {
-            val position = if (topBar) Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp)
-                else Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 6.dp)
+        if (showEdit && edit != null) {
+            val position = if (topBar) Modifier.align(if (editLeft) Alignment.BottomStart else Alignment.BottomEnd)
+                .padding(horizontal = 16.dp).padding(bottom = 16.dp)
+            else Modifier.align(if (editLeft) Alignment.TopStart else Alignment.TopEnd)
+                .padding(horizontal = 12.dp).padding(top = 6.dp)
             HomeCapsule(position, privateMode = false) {
                 IconButton(onClick = edit, modifier = Modifier.size(48.dp)) {
                     Icon(painterResource(R.drawable.ic_edit), "自定义主页", Modifier.size(20.dp))
@@ -170,8 +172,8 @@ internal fun LocalHome(privateMode: Boolean, search: () -> Unit,
             }
         }
         if (editor == null && canResume && !editingAddress) {
-            HomeCapsule(Modifier.align(Alignment.BottomCenter).padding(start = 20.dp,
-                end = if (topBar && edit != null && maxWidth < 600.dp) 80.dp else 20.dp, bottom = 16.dp)
+            HomeCapsule(Modifier.align(Alignment.BottomCenter).padding(horizontal =
+                if (topBar && showEdit && edit != null && maxWidth < 600.dp) 80.dp else 20.dp, vertical = 16.dp)
                 .widthIn(max = 440.dp), privateMode = false) {
                 Row(Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = resume)
                     .heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 10.dp),

@@ -177,10 +177,11 @@ internal fun NavigationBar(
                 else shortcut || hostWidth < 88 || dock && fit.cells.count { it.zone == DockZone.PAGE } > 2
             val caution = if (online) addressCaution(commands.state) else null
             val origin = if (moving != null) commands.originLabel(caution) else ""
+            val swipes = toolbar.swipes.takeIf { editing == null && actions.options[Option.SWIPE_UP] }.orEmpty()
             if (top != null || dock) {
                 ToolbarSurfaces(fit, commands, actions, history, moving, shortcut,
                     commands.state.showProgress && editing == null, editingAddress, addressSlot,
-                    compactHost || !online, origin, caution)
+                    compactHost || !online, origin, caution, swipes[ADDRESS])
             }
             if (moving?.compact != true) Row(
                 Modifier.fillMaxWidth().retreat(moving?.progress, tablet = wide), verticalAlignment = Alignment.CenterVertically,
@@ -216,7 +217,9 @@ internal fun NavigationBar(
                                 tap == null -> base.clickable(enabled = editGap != null, role = Role.Button) {
                                     editGap?.invoke(cell.position)
                                 }
-                                else -> base.then(if (tap == ADDRESS && dock) Modifier.dockGestures(actions) else Modifier)
+                                else -> base.swipeTarget(actions.gestures, tap, swipes[slot]?.let {
+                                    if (it == NEW_TAB) BrowserCommand.newTab(mode) else it
+                                }, tap == ADDRESS && dock)
                                     .combinedClickable(enabled = enabled || hold != null, role = Role.Button,
                                         onLongClickLabel = hold?.label,
                                         onLongClick = hold?.let { command -> { actions.run(command); Unit } },
@@ -361,10 +364,11 @@ private fun AddressPill(
     val state = commands.state
     val colors = MaterialTheme.colorScheme
     val privateMode = commands.mode == BrowsingMode.PRIVATE
-    Surface(shape = CircleShape, modifier = modifier.heightIn(min = if (wide && !dock) 40.dp else 48.dp),
+    val controlHeight = if (wide && !dock) 40.dp else 48.dp
+    Surface(shape = CircleShape, modifier = modifier.height(controlHeight),
         color = if (dock) Color.Transparent else if (privateMode) PrivateBarField else colors.surfaceContainer,
         contentColor = if (privateMode) PrivateBarInk else colors.onSurface) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = if (dock) 6.dp else 12.dp),
+        Row(Modifier.fillMaxSize().padding(horizontal = if (dock) 6.dp else 12.dp),
             horizontalArrangement = if (wide) remember(offsetDp) { CenterHost(offsetDp) } else Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically) {
             val label = when {

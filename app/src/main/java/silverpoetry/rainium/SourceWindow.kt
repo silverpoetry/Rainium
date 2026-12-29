@@ -34,7 +34,7 @@ import silverpoetry.rainium.window.BrowserActions
 
 /** Single editable window, bound to Chromium as soon as the profile is ready. */
 class SourceWindow(private val host: ComponentActivity, private val source: SourceTabs,
-                   nativePane: FrameLayout, private val launch: SourceLaunch, notices: Int) : AutoCloseable {
+                   nativePane: FrameLayout, private val launch: SourceLaunch, notices: Int, chromiumVersion: String) : AutoCloseable {
     private var state by mutableStateOf(WindowState())
     private var mounted = false
     private var privateRecents: Boolean? = null
@@ -70,7 +70,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     val appLinks = AppLinkRouter(host, session, appDecisions)
     private val commands = BrowserActions(
         session, { state }, settings = null,
-        diagnostics = { source.load("chrome://version/") },
+        chromiumVersion = chromiumVersion,
         noticeResource = notices,
         openCredits = { source.load("chrome://credits/") },
         returnToCaller = ::leaveExternal,
@@ -129,6 +129,14 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     }
 
     private var library: ProfileLibrary? = null
+    fun canChooseDownloader(url: String): Boolean =
+        silverpoetry.rainium.address.WebAddress.parse(url) != null && url.length <= 8192
+
+    fun chooseDownloader(url: String, explicit: Boolean): Boolean {
+        if (!explicit && !silverpoetry.rainium.platform.DownloadTarget.hasPreference(host)) return false
+        return commands.editDownload(url)
+    }
+
     fun bindLibrary(engine: LibraryEngine) {
         library?.close()
         library = ProfileLibrary(engine, profile, commands, host.lifecycleScope)

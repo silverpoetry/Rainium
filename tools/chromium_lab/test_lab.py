@@ -49,6 +49,31 @@ class LabTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 check_profile(clipped)
 
+    def test_window_edge_geometry_rejects_stale_inset_and_solid_header(self):
+        from verify_window_edge import verify
+        image = Mock(size=(2240, 1400))
+        image.convert.return_value = image
+        top = 105
+        def pixel(point):
+            x, y = point
+            if (x == 15 and top <= y < top + 81) or (x == 2210 and y > 1320):
+                return (207, 53, 105)
+            if y < top and solid:
+                return (255, 255, 255)
+            return (30, 115, 141) if x < 1000 else (178, 191, 157)
+        image.getpixel.side_effect = pixel
+        solid = True
+        verify(image, "off")
+        with self.assertRaises(AssertionError):
+            verify(image, "on")
+        solid = False
+        verify(image, "on")
+        with self.assertRaises(AssertionError):
+            verify(image, "on", clicked=True)
+        top = 210
+        with self.assertRaises(AssertionError):
+            verify(image, "on")
+
     def test_new_window_fixture_requires_the_original_method_and_body(self):
         with serve(18765) as (site, port):
             conn = HTTPConnection("127.0.0.1", port, timeout=3)
@@ -82,6 +107,7 @@ class LabTests(unittest.TestCase):
                     "only": ("Stayed on the web",),
                     "toolbar": ("#f7f8fa", "/lab/toolbar-dark"),
                     "toolbar-dark": ("#23313c",),
+                    "window-edge": ("linear-gradient", "position:sticky", "id=first", "id=last", "innerHeight"),
                     "inputs": ("<optgroup", "disabled", "multiple", "type=date", "type=time",
                                "type=color", "method=post", "requestDevice", "prompt("),
                 }.items():

@@ -52,9 +52,16 @@ internal data class PreviewOwner private constructor(
     }
 }
 
+/** Compare on an existing capture request. A clock tick never initiates a capture. */
+internal class HomePreviewStamp(val layout: Any, private val viewport: Rect, capturedAt: Long) {
+    private val minute = capturedAt / 60_000L
+    fun matches(current: Any, rect: Rect, now: Long) =
+        layout === current && viewport == rect && minute == now / 60_000L
+}
+
 /** Per window, RAM only. Published frames can still be in use by a drawing layer after eviction. */
 internal class TabPreviews {
-    private class Frame(val owner: PreviewOwner, val image: ImageBitmap) {
+    private class Frame(val owner: PreviewOwner, val image: ImageBitmap, val home: HomePreviewStamp?) {
         val bytes = image.asAndroidBitmap().allocationByteCount
     }
 
@@ -64,6 +71,7 @@ internal class TabPreviews {
     private var tabs: List<TabInfo>? = null
     private var appearance = 0
     var viewport by mutableStateOf(Rect.Zero)
+    var homeLayout: Any = Any()
     operator fun get(id: TabId) = frames[id]?.image
 
     fun update(state: WindowState) {
@@ -90,7 +98,11 @@ internal class TabPreviews {
         val source = owner ?: return
         val rect = viewport
         if (source != PreviewOwner.from(state) || rect.width < 1 || rect.height < 1) return
-        if (warm && source.tab.id in frames) return
+        val now = if (source.home) System.currentTimeMillis() else 0L
+        if (warm) frames[source.tab.id]?.let {
+            if (!source.home || it.home?.matches(homeLayout, rect, now) == true) return
+        }
+        val home = if (source.home) HomePreviewStamp(homeLayout, rect, now) else null
         // The home transition uses the live layer at display resolution.
         // Its snapshot is only ever drawn at resting card size.
         val budget = when {
@@ -101,7 +113,8 @@ internal class TabPreviews {
         val scale = minOf(1f, sqrt(budget / (rect.width * rect.height)))
         val width = (rect.width * scale).roundToInt().coerceAtLeast(1)
         val height = (rect.height * scale).roundToInt().coerceAtLeast(1)
-        fun current() = owner === source && viewport == rect && root.isShown
+        fun current() = owner === source && viewport == rect && root.isShown &&
+            (home == null || home.layout === homeLayout)
         if (!current()) return
         // An existing card belongs to this exact document. Replace it atomically.
         val id = source.tab.id
@@ -152,7 +165,7 @@ internal class TabPreviews {
             bytes -= checkNotNull(next.remove(next.keys.first())).bytes
         }
         pixels.prepareToDraw()
-        next[id] = Frame(source, pixels.asImageBitmap())
+        next[id] = Frame(source, pixels.asImageBitmap(), home)
         frames = next
     }
 }

@@ -155,7 +155,8 @@ public final class ChromiumHost implements SourceTabs {
         mSettings = new SourceSettings(mActivity, this::current);
         mWindow = launcher != null ? launcher
                 : new SourceWindow(mActivity, this, port.viewport(), port.launch(),
-                        silverpoetry.rainium.resources.Icons.notices);
+                        silverpoetry.rainium.resources.Icons.notices,
+                        org.chromium.base.version_info.VersionInfo.getProductVersion());
     }
 
     silverpoetry.rainium.AppLinkRouter appLinks() { return mWindow.getAppLinks(); }
@@ -217,6 +218,7 @@ public final class ChromiumHost implements SourceTabs {
             }
             @Override public void onUrlUpdated(Tab tab) { schedule(); }
             @Override public void onLoadStarted(Tab tab, boolean different) {
+                if (different && tab == current()) mPort.prepareViewport(tab.getWebContents());
                 viewport.pageLoading(tab.getId());
                 schedule();
             }
@@ -598,7 +600,7 @@ public final class ChromiumHost implements SourceTabs {
         Tab tab = current();
         WebContents page = currentPage();
         boolean cover = depth == -1 && width == 29 && height == 2;
-        if (tab == null || page == null || (depth < 0 && !cover) || (cover && mScrolling)) {
+        if (tab == null || page == null || (depth == -1 && !cover) || depth < -8192 || (cover && mScrolling)) {
             done.accept(null);
             return;
         }
@@ -615,8 +617,8 @@ public final class ChromiumHost implements SourceTabs {
                 });
     }
 
-    @Override public void insetViewport(int bottom, int dock) {
-        mPort.insetViewport(bottom, dock);
+    @Override public void insetViewport(int top, int bottom, int dock) {
+        mPort.insetViewport(top, bottom, dock);
     }
 
     @Override public void edges(Consumer<int @Nullable []> done) {
@@ -820,6 +822,16 @@ public final class ChromiumHost implements SourceTabs {
         }
         var dialog = new Dialog();
         return viewport.prompt(owner.getId(), dialog.mPrompt) ? dialog : null;
+    }
+
+    public boolean canChooseDownloader(WebContents page, String url) {
+        Tab owner = current();
+        return mActive && owner != null && !owner.isOffTheRecord() && page == currentPage()
+                && mWindow.canChooseDownloader(url);
+    }
+
+    public boolean offerLinkDownload(WebContents page, String url, boolean explicit) {
+        return canChooseDownloader(page, url) && mWindow.chooseDownloader(url, explicit);
     }
 
     public @Nullable Runnable presentPageActions(WebContents page, String title, List<WebChoice.Row> rows,

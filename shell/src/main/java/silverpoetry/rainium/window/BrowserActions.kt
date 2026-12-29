@@ -27,7 +27,7 @@ class BrowserActions(
     private val browser: BrowserViewport,
     private val current: () -> WindowState,
     private val settings: (() -> Unit)?,
-    private val diagnostics: () -> Unit,
+    internal val chromiumVersion: String,
     internal val noticeResource: Int,
     internal val openCredits: () -> Boolean,
     internal val bookmarks: Bookmarks? = null,
@@ -97,6 +97,7 @@ class BrowserActions(
     /** A home can still be expanding from the Add button as the grid finishes fading out. */
     internal fun dismissOverview() {
         if (panel != TABS) return
+        gestures.reset()
         overviewMode = null
         panel = null
     }
@@ -124,6 +125,7 @@ class BrowserActions(
     internal val profileData = ProfileDataActions(browser, appDecisions)
     internal val menu = BrowserMenuState()
     internal val menuOpen get() = menu.visible
+    internal val gestures = BarGestures()
     internal var panel by mutableStateOf<BrowserCommand?>(null)
         private set
     /** The overview may show a different group without making its tabs active. */
@@ -254,6 +256,7 @@ class BrowserActions(
     }
 
     fun dismiss() {
+        gestures.reset()
         newTab = null
         downloadAddress = null
         document = null
@@ -350,7 +353,7 @@ class BrowserActions(
             }
             MENU -> menu.open()
             SEARCH_SETTINGS -> if (settings == null) panel = SEARCH_SETTINGS else settings.invoke()
-            DIAGNOSTICS -> diagnostics()
+            DIAGNOSTICS -> panel = DIAGNOSTICS
         }
         return true
     }

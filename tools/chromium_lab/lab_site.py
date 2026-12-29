@@ -46,6 +46,28 @@ TOOLBAR = b"""<!doctype html><meta charset=utf-8>
 <style>html{background:#f7f8fa;font:18px system-ui;color:#222}body{height:660vh;margin:0}
 h3{margin:0;padding:24vh 18vw}a{display:block;color:#4880bf;font-size:1rem;padding:2em 0}</style>
 <h3>Rainium<a href="/lab/toolbar-dark">Details</a></h3>"""
+WINDOW_EDGE = b"""<!doctype html><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Rainium | Window geometry</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:18px system-ui}
+header{height:180px;background:linear-gradient(90deg,#176c88 10%,#74c5c6 65%,#edbb75)}
+button{border:none;background:#cf3569;width:90px;height:40px;padding:0;color:white}
+main{height:300vh;background:repeating-linear-gradient(#a2ebd5 0 42px,#529ed8 42px 84px)}
+footer{position:fixed;bottom:0;right:0}output{position:fixed;left:15%;bottom:20%;background:white;color:black}
+body.stuck header{position:sticky;top:0;height:68px}
+</style>
+<header><button id=first>Top</button></header><main></main>
+<footer><button id=last>Bottom</button></footer><output></output>
+<script>
+if(location.search=='?sticky')document.body.className='stuck';
+const label=document.querySelector('output');
+function show(name){label.textContent=name+' '+innerWidth+' x '+innerHeight+' @ '+scrollY}
+for(const button of document.querySelectorAll('button'))button.onclick=()=>{
+  button.style.background='#289753';show(button.id)
+};
+show('Ready');onscroll=()=>show('Scroll');
+</script>"""
 APP_LINKS = b"""<!doctype html><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>App link checks</title>
 <style>body{margin:0}a,button{box-sizing:border-box;display:block;width:100%;height:64px;
@@ -192,7 +214,7 @@ class LabSite:
                 self.details = {}
                 if self.headers.get("Host") not in self.server.hosts:
                     return self._respond(400)
-                if not re.fullmatch(r"/lab/(index|next|edges|protected|post|ready|metrics|dnr-test|media|avc[.]mp4|playback|picture|toolbar|toolbar-dark|apps|only|inputs|login|links|land|redirect|file-review|sample[.](?:apk|txt)|rainium-tile[.]svg)", url.path):
+                if not re.fullmatch(r"/lab/(index|next|edges|protected|post|ready|metrics|dnr-test|media|avc[.]mp4|playback|picture|toolbar|toolbar-dark|window-edge|apps|only|inputs|login|links|land|redirect|file-review|sample[.](?:apk|txt)|rainium-tile[.]svg)", url.path):
                     return self._respond(404)
                 self.resource = url.path
                 is_post = self.command == "POST"
@@ -246,6 +268,8 @@ class LabSite:
                     return self._respond(200, INPUTS, "text/html; charset=utf-8")
                 if url.path == "/lab/login":
                     return self._respond(401, headers=(("WWW-Authenticate", 'Basic realm="Rainium lab"'),))
+                if url.path == "/lab/window-edge":
+                    return self._respond(200, WINDOW_EDGE, "text/html; charset=utf-8")
                 if url.path in ("/lab/toolbar", "/lab/toolbar-dark"):
                     body = TOOLBAR
                     if url.path.endswith("-dark"):

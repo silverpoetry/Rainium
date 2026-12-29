@@ -233,8 +233,8 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
         // Visibility follows the search state. Insets only control its geometry.
         if (!fromTop && !floating) Spacer(Modifier.align(Alignment.BottomCenter)
             .fillMaxWidth().windowInsetsBottomHeight(insets).background(colors.surfaceContainerLow))
-        Box(Modifier.fillMaxSize().windowInsetsPadding(insets.only(WindowInsetsSides.Top))
-            .clipToBounds().windowInsetsPadding(insets).layout { measurable, constraints ->
+        // Clip the moving editor at the window, outside its interaction insets.
+        Box(Modifier.fillMaxSize().clipToBounds().windowInsetsPadding(insets).layout { measurable, constraints ->
             val scale = this
             val bottom = insets.getBottom(scale)
             val limit = (constraints.maxHeight - 64.dp.roundToPx()).coerceAtLeast(0)

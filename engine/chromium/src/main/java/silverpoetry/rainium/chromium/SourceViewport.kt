@@ -53,7 +53,7 @@ interface SourceTabs {
     fun darkPages(automatic: Boolean)
     fun suspendMedia()
     fun profile(): SourceProfile?
-    fun insetViewport(bottom: Int, dock: Int)
+    fun insetViewport(top: Int, bottom: Int, dock: Int)
     fun pixels(width: Int, height: Int, depth: Int, done: Consumer<Bitmap?>)
     fun visual(done: Consumer<Boolean>)
     fun edges(done: Consumer<IntArray?>)
@@ -96,6 +96,7 @@ class SourceViewport(
     private val painted = mutableSetOf<Int>()
     private val homeTransition = SourceHomeTransition()
     private val topColors = SourceTopColors()
+    private var webTop = 0
     private val coverColor = SourceCover()
     private val pinnedColor = SourceCover()
     private var firstEdges: ViewportEdges? = null
@@ -317,6 +318,8 @@ class SourceViewport(
                         firstFrameTopArgb = result?.top ?: state.firstFrameTopArgb)
                     publish(state)
                 }
+                // Default browsing needs no top color to release the first frame.
+                if (webTop == 0) return@visual reveal(null)
                 val timeout = Runnable { reveal(null) }
                 if (!view.postDelayed(timeout, 32L)) return@visual reveal(null)
                 fun resolve(retry: Boolean) {
@@ -455,7 +458,7 @@ class SourceViewport(
         val owner = state.selected
         val document = state.documentEpoch
         if (!active || closed || state.home || owner == null || state.networkFailure != null ||
-            bottomPixels < 0 || width <= 0 || height <= 0) {
+            bottomPixels == -1 || bottomPixels < -8192 || width <= 0 || height <= 0) {
             result(null)
             return true
         }
@@ -482,8 +485,10 @@ class SourceViewport(
         val address = state.address
         val width = view.width
         val height = view.height
+        val top = webTop
         fun current() = active && !closed && owner != null && owner == state.selected &&
-            document == state.documentEpoch && state.address == address && !state.home && view.width == width && view.height == height
+            document == state.documentEpoch && state.address == address && !state.home &&
+            webTop == top && view.width == width && view.height == height
         if (!current()) return notify(null)
         fun deliver(edges: ViewportEdges) {
             if (owner == null || !current()) return notify(null)
@@ -493,6 +498,7 @@ class SourceViewport(
         tabs.edges { values ->
             if (!current() || values == null) return@edges notify(null)
             val layout = ViewportEdges.from(values) ?: return@edges notify(null)
+            if (webTop == 0) return@edges deliver(layout)
             val palette = when (values[3] and 12) {
                 4 -> coverColor
                 8 -> pinnedColor
@@ -518,8 +524,17 @@ class SourceViewport(
         }
     }
 
-    override fun setToolbarOverlap(pixels: Int, dock: Int) {
-        if (!closed) tabs.insetViewport(pixels.coerceAtLeast(0), dock.coerceIn(0, pixels.coerceAtLeast(0)))
+    override fun setViewportInsets(top: Int, bottom: Int, dock: Int) {
+        if (closed) return
+        val next = top.coerceAtLeast(0)
+        if (webTop != next) {
+            webTop = next
+            firstEdges = null
+            coverColor.reset()
+            pinnedColor.reset()
+        }
+        tabs.insetViewport(webTop, bottom.coerceAtLeast(0),
+            dock.coerceIn(0, bottom.coerceAtLeast(0)))
     }
     override fun observeEdgeFrames(listener: () -> Unit): AutoCloseable {
         if (closed) return AutoCloseable {}

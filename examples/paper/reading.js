@@ -232,12 +232,12 @@
   }
 
   const dark = matchMedia('(prefers-color-scheme: dark)')
-  const defaults = {size: 20, font: 'sans', space: 'normal', skin: 'auto'}
+  const defaults = {size: 20, font: 'system', space: 'normal', skin: 'auto'}
   const prefs = {...defaults}
   const controls = []
   const labels = {
     skin: {auto: '自动', light: '素白', warm: '暖纸', dark: '夜间'},
-    font: {sans: '黑体', serif: '宋体'},
+    font: {system: '系统', sans: '黑体', serif: '宋体'},
     space: {small: '紧凑', normal: '标准', large: '宽松'}
   }
   function toggle(open) {
@@ -255,7 +255,11 @@
     dialog.dataset.skin = prefs.skin === 'auto' ? (dark.matches ? 'dark' : 'light') : prefs.skin
     article.style.setProperty('--size', prefs.size + 'px')
     article.style.setProperty('--lead', {small: '1.62', normal: '1.88', large: '2.16'}[prefs.space])
-    article.style.setProperty('--face', prefs.font === 'serif' ? '"Noto Serif CJK SC", serif' : 'system-ui, sans-serif')
+    article.style.setProperty('--face', {
+      system: 'system-ui, sans-serif',
+      sans: '"Noto Sans CJK SC", "Noto Sans", sans-serif',
+      serif: '"Noto Serif CJK SC", serif'
+    }[prefs.font])
     number.value = String(prefs.size)
     smaller.disabled = prefs.size <= 14
     larger.disabled = prefs.size >= 34

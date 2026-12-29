@@ -13,12 +13,12 @@ interface BrowserViewport : BrowserWindow {
     override fun documentPlayer(video: silverpoetry.rainium.browser.PageVideo): VideoPresentation?
     val view: View
     var icons: SiteIcons?
-    /** Visible content excludes pixels. The backing extends by the floating dock height. */
-    fun setToolbarOverlap(pixels: Int, dock: Int)
+    /** Protected layout vs. physical paint bounds in window pixels, applied atomically. */
+    fun setViewportInsets(top: Int, bottom: Int, dock: Int)
     fun previewSurface(): SurfaceView?
     /** The caller owns a returned bitmap. False selects the SurfaceView fallback. */
     fun requestTabPreview(width: Int, height: Int, result: (Bitmap?) -> Unit): Boolean = false
-    /** Visible page, cropped from the bottom in physical pixels. Zero uses the whole viewport. */
+    /** Positive depth reads the bottom, negative depth the top. Zero requests the entire surface. */
     fun requestPageBand(width: Int, height: Int, bottomPixels: Int, result: (Bitmap?) -> Unit): Boolean = false
     /** Only the visible document. Discard sampled pixels immediately, including in private mode. */
     fun pageEdgeSurface(): SurfaceView?

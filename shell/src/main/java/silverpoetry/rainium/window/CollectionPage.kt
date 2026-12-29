@@ -161,7 +161,9 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                 // Keep both pages warm. Only the committed destination owns reading order.
                 // A cancelled drag never hands its controls to the other page.
                 val exposure = if (past == history) Modifier else Modifier.clearAndSetSemantics {}
-                Box(Modifier.fillMaxSize().then(exposure).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.fillMaxSize().then(exposure).windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                ), contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
                         page(past, pages[if (past) 1 else 0])
                     }

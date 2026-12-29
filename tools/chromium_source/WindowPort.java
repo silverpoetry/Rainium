@@ -18,10 +18,11 @@ public interface WindowPort {
     ActivityWindowAndroid window();
     TabModelSelector tabs();
     FrameLayout viewport();
-    default void insetViewport(int bottom, int dock) {
-        viewport().setPadding(0, 0, 0, bottom);
+    default void insetViewport(int top, int bottom, int dock) {
+        viewport().setPadding(0, top, 0, bottom);
     }
     SourceLaunch launch();
+    default void prepareViewport(@Nullable WebContents page) {}
     void present(@Nullable Tab tab);
     void presentFrame(WebContents page);
     void fullscreenObserver(Callback<Boolean> listener, boolean add);

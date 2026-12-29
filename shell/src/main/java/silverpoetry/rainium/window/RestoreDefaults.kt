@@ -26,7 +26,7 @@ private val ResetGroup.description get() = when (this) {
     ResetGroup.CLOCK -> "时钟" to "恢复时钟字体和大小"
     ResetGroup.WALLPAPER -> "壁纸" to "恢复普通和无痕主页的默认壁纸，保留相册原图"
     ResetGroup.SEARCH -> "搜索选项" to "恢复 Google 和默认顺序，关闭在线联想，保留自定义引擎"
-    ResetGroup.DOWNLOAD -> "下载位置" to "恢复 Download 目录，清除已记住的文件夹路径，保留下载文件"
+    ResetGroup.DOWNLOAD -> "下载设置" to "恢复 Rainium 下载和 Download 目录，清除已记住的文件夹路径，保留下载文件"
 }
 
 @Composable

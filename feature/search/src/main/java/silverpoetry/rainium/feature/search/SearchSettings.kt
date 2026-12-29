@@ -55,12 +55,12 @@ fun SearchSettings(model: SearchModel, back: () -> Unit, active: Boolean = true)
     val leave = { motion.settleNow(); back() }
     BackHandler(enabled = active, onBack = leave)
     val colors = MaterialTheme.colorScheme
-    Scaffold(containerColor = colors.surfaceContainerLow) { insets ->
+    Scaffold(containerColor = colors.surfaceContainerLow, contentWindowInsets = WindowInsets(0)) { insets ->
         val previewAction: @Composable () -> Unit = {
             TextButton(onClick = { motion.settleNow(); preview = true }, enabled = state.catalog != null) { Text("预览") }
         }
         PreferenceScaffold(
-            title = "搜索设置", modifier = Modifier.padding(insets).imePadding().widthIn(max = 1080.dp),
+            title = "搜索设置", modifier = Modifier.padding(insets).widthIn(max = 1080.dp),
             navigation = { IconButton(onClick = leave) { Icon(painterResource(R.drawable.ic_back), "返回") } },
             actions = previewAction, materialBar = {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

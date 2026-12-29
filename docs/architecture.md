@@ -31,6 +31,8 @@ flowchart TD
 
 [RainiumActivity](../tools/chromium_source/RainiumActivity.java) 管理系统栏、启动和窗口生命周期。[ChromiumHost](../tools/chromium_source/ChromiumHost.java) 将当前标签关联到 [SourceViewport](../engine/chromium/src/main/java/silverpoetry/rainium/chromium/SourceViewport.kt)。网页由 Chromium WebContents 渲染，悬浮栏由界面层绘制。切换标签时需要撤销旧页面的回调和弹层。
 
+窗口背景和页面转场覆盖全屏。状态栏、刘海和手势区的边距在需要避让的控件或列表内处理。网页顶栏沉浸默认关闭。开启时，[BrowserScreen](../shell/src/main/java/silverpoetry/rainium/window/BrowserScreen.kt) 将遮挡高度交给内核，Blink 保持首行与吸顶控件的安全位置，并把主文档的绘制范围扩展到顶边。[PageTouchPane](../tools/chromium_source/PageTouchPane.java) 在手势开始时记下文档原点，连续触摸使用同一坐标系。菜单与工具栏各自判断是否需要网页背景。
+
 ### 扩展和媒体
 
 [扩展接入](../tools/chromium_source/SourceExtensions.java) 使用 Chromium 扩展任务、工具栏和弹窗。窗口注册由任务生命周期管理，扩展权限由 Chromium 决定。[纸间](../examples/paper)的阅读视图和排版设置完全在扩展侧实现。扩展按需加载本地 Readability 与提取脚本。优先采用明确标注的正文区，再对结构复杂的文章做候选区评分。输出只重建允许的文本和结构元素，图片在用户点按后加载。

@@ -12,6 +12,39 @@ import org.chromium.build.annotations.Nullable;
 final class PageTouchPane extends FrameLayout {
     private @Nullable MotionEvent mActive;
     private int mExcluded = -1;
+    private int mContentTop;
+    private int mStreamTop;
+
+    void contentTop(int pixels) {
+        mContentTop = pixels;
+    }
+
+    // ThinWebView's transparent event receiver covers the backing surface.
+    // Blink expects document coordinates. Keep a single origin for a whole
+    // gesture, including history, pinch and synthetic cancel events.
+    private boolean dispatchToDocument(MotionEvent event) {
+        if (mStreamTop == 0) return super.dispatchTouchEvent(event);
+        final int top = mStreamTop;
+        event.offsetLocation(0, -top);
+        try {
+            return super.dispatchTouchEvent(event);
+        } finally {
+            event.offsetLocation(0, top);
+        }
+    }
+
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        final int top = mContentTop;
+        if (top == 0 || !event.isFromSource(android.view.InputDevice.SOURCE_CLASS_POINTER)) {
+            return super.dispatchGenericMotionEvent(event);
+        }
+        event.offsetLocation(0, -top);
+        try {
+            return super.dispatchGenericMotionEvent(event);
+        } finally {
+            event.offsetLocation(0, top);
+        }
+    }
 
     private final java.util.function.Predicate<android.view.KeyEvent> shortcut;
 
@@ -60,7 +93,11 @@ final class PageTouchPane extends FrameLayout {
             // Preserve a well-formed Android cancellation including its device flags.
             forget();
         }
-        if (action == MotionEvent.ACTION_DOWN) cancelStream();
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelStream();
+            mStreamTop = mContentTop;
+            if (event.getY() < mStreamTop) return false;
+        }
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN
                 || action == MotionEvent.ACTION_POINTER_UP) {
             // Membership changes only. Do not copy any of the scroll / pinch frames.
@@ -70,7 +107,7 @@ final class PageTouchPane extends FrameLayout {
         } else if (action == MotionEvent.ACTION_UP) {
             forget();
         }
-        boolean handled = super.dispatchTouchEvent(event);
+        boolean handled = dispatchToDocument(event);
         if (!handled && action == MotionEvent.ACTION_DOWN) forget();
         return handled;
     }
@@ -95,7 +132,7 @@ final class PageTouchPane extends FrameLayout {
                 active.getDeviceId(), active.getEdgeFlags(), active.getSource(), active.getFlags());
         forget();
         try {
-            return super.dispatchTouchEvent(cancel);
+            return dispatchToDocument(cancel);
         } finally {
             cancel.recycle();
         }
