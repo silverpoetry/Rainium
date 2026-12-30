@@ -1,5 +1,9 @@
 # 更新日志
 
+## [v0.1.0-preview.8+3](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.8)
+
+- 改善从历史记录返回主页后，第一次展开菜单时的卡顿。内置壁纸按窗口大小绘制一次，菜单动画复用同一画面，保留玻璃效果。
+
 ## [v0.1.0-preview.8+2](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.8)
 
 - 网站请求访问本机上的应用和服务时，默认拒绝。点底部提示中的「设置」可以单独调整，明确拒绝后不再提示。访问局域网设备仍由单独的权限控制。

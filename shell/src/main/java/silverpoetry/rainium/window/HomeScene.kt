@@ -61,7 +61,7 @@ internal fun HomeScene(editor: HomeEditSession?, style: WallpaperStyle, picture:
     val opaque = image != null && editor?.framing == null && (picture == null || !picture.hasAlpha())
     Box(Modifier.fillMaxSize().drawWithContent {
         if (!opaque || !covered) drawContent()
-    }) { HomeBackdrop(style, picture, privateMode) }
+    }) { HomeBackdrop(style, picture, privateMode, cacheArtwork = true) }
     if (image == null || editor?.framing != null) return
     Canvas(Modifier.fillMaxSize()) {
         val focus = amount.value.coerceIn(0f, 1f)

@@ -291,12 +291,18 @@ private fun Clock(face: ClockFace, size: Float, ink: Color, value: String) {
 }
 
 @Composable
-internal fun HomeBackdrop(style: WallpaperStyle, picture: android.graphics.Bitmap?, privateMode: Boolean) {
+internal fun HomeBackdrop(
+    style: WallpaperStyle, picture: android.graphics.Bitmap?, privateMode: Boolean, cacheArtwork: Boolean = false,
+) {
     val solid = style.solidColor
     if (solid != null) {
         Canvas(Modifier.fillMaxSize()) { drawRect(solid) }
     } else if (picture == null) {
-        Canvas(Modifier.fillMaxSize().graphicsLayer {}) { drawWallpaper(style.artwork, privateMode) }
+        // A display list alone replays every path and gradient for each glass sample.
+        // Rasterize the live wallpaper once at window resolution. Keep previews cheap.
+        Canvas(Modifier.fillMaxSize().graphicsLayer {
+            compositingStrategy = if (cacheArtwork) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        }) { drawWallpaper(style.artwork, privateMode) }
     } else {
         androidx.compose.foundation.Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(),
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
