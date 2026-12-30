@@ -10,6 +10,7 @@ RAW = "ui/res/raw/rainium_ui_notices.txt"
 # of the published POM, upstream notices and the actual AAR/JAR contents.
 # The build never reads machine-local Maven metadata or fetches a license.
 REVIEWED = {
+    "com.google.zxing:core:3.5.3": "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82",
     "androidx.compose.material3:material3-window-size-class-android:1.5.0": "0b26ccd3c634de6a8d418adef4affb22a025033cc0061821719be4b842c372e2",
     "androidx.compose.material:material-icons-core-android:1.7.8": "332c06b25e662cc417fb087e76b8faa5cb249f4992ffa3360084a3d4ab882284",
     "androidx.compose.material:material-icons-extended-android:1.7.8": "64e86269f1106848981dd76f0046f81b46f3bd92efb22645de8fd044c0402b61",

@@ -8,6 +8,8 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -31,11 +33,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.*
 import java.io.IOException
 
-private val mint = Color(0xFF88F3D0)
-private val night = Color(0xFF0C171C)
-
 @Composable
-fun QrScanner(open: (String) -> Unit, close: () -> Unit) {
+fun QrScanner(active: Boolean, open: (String) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val hostView = LocalView.current
     val owner = LocalLifecycleOwner.current
@@ -87,124 +86,162 @@ fun QrScanner(open: (String) -> Unit, close: () -> Unit) {
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     fun reset() { result = null; lit = false; flash = null; error = "" }
-    BackHandler { if (result == null) close() else reset() }
-    val live = access && resumed && !failed && result == null && !picking
+    BackHandler(enabled = active) { if (result == null) close() else reset() }
+    val live = active && access && resumed && !failed && result == null && !picking
     LaunchedEffect(live) { if (!live) streaming = false }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF183C40), night, Color(0xFF102329))))) {
-        if (live) CameraFeed(Modifier.fillMaxSize(), { flash = it }, { lit = it }, { streaming = it }, { failed = true; lit = false },
-            { if (!picking && resumed && result == null) { result = it; lit = false } })
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+        listOf(Color(0xFF17283C), Color(0xFF101D32), Color(0xFF070C16))))) {
+        if (live) CameraFeed(Modifier.fillMaxSize(), { flash = it }, { lit = it }, { streaming = it },
+            { failed = true; lit = false }, { if (!picking && resumed && result == null) { result = it; lit = false } })
+        if (!streaming) Canvas(Modifier.matchParentSize()) {
+            drawRect(Brush.radialGradient(listOf(Color(0x6C1963C6), Color.Transparent),
+                center = Offset(size.width * .42f, size.height * .4f), radius = size.minDimension * .83f))
+        }
+        val safe = WindowInsets.safeDrawing
         val code = result
-        if (code != null) {
-            Box(Modifier.fillMaxSize().safeDrawingPadding()) { ResultCard(code, open, ::reset) }
-        } else {
-            val safe = WindowInsets.safeDrawing
-            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(safe)) {
-                val horizontal = maxWidth > maxHeight && maxHeight < 540.dp
-                val frame = minOf(maxWidth * (if (horizontal) .46f else .73f), maxHeight * .48f, 340.dp)
-                val center = if (horizontal) Alignment.CenterStart else Alignment.Center
-                if (live) Canvas(Modifier.matchParentSize()) {
-                    val half = frame.toPx() / 2f
-                    val cx = if (horizontal) size.width * .27f else size.width / 2f
-                    val cy = size.height / 2f - if (horizontal) 0f else 30.dp.toPx()
+        Column(Modifier.fillMaxSize().windowInsetsPadding(safe).padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                IconButton(close, Modifier.background(glass, CircleShape)) {
+                    Icon(painterResource(R.drawable.scanner_close), "关闭扫码", tint = Color.White)
+                }
+                androidx.compose.animation.Crossfade(code != null, label = "title") { read ->
+                    Text(if (read) "识别结果" else "扫一扫", color = Color.White,
+                        style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                val wide = maxWidth > maxHeight * 1.2f
+                val side = minOf(340.dp, maxWidth * (if (wide) .46f else .78f),
+                    maxHeight * (if (wide) .84f else .56f))
+                if (streaming && code == null) Canvas(Modifier.matchParentSize()) {
+                    val half = side.toPx() / 2f
+                    val cx = size.width * if (wide) .25f else .5f
+                    val cy = size.height * if (wide) .5f else .40f
+                    val bounds = androidx.compose.ui.geometry.Rect(cx - half, cy - half, cx + half, cy + half)
                     val mask = Path().apply {
                         fillType = PathFillType.EvenOdd
-                        addRect(androidx.compose.ui.geometry.Rect(
-                            -safe.getLeft(this@Canvas, layoutDirection).toFloat(),
-                            -safe.getTop(this@Canvas).toFloat(),
-                            size.width + safe.getRight(this@Canvas, layoutDirection),
-                            size.height + safe.getBottom(this@Canvas)))
-                        addRoundRect(androidx.compose.ui.geometry.RoundRect(cx - half, cy - half,
-                            cx + half, cy + half, androidx.compose.ui.geometry.CornerRadius(18.dp.toPx())))
+                        addRect(androidx.compose.ui.geometry.Rect(-size.width, -size.height * 2, size.width * 2, size.height * 3))
+                        addRoundRect(androidx.compose.ui.geometry.RoundRect(bounds, androidx.compose.ui.geometry.CornerRadius(29.dp.toPx())))
                     }
-                    drawPath(mask, night.copy(alpha = .56f))
+                    drawPath(mask, Color(0x85031121))
                 }
-                Box(Modifier.align(center).then(if (horizontal) Modifier.fillMaxWidth(.54f) else Modifier.fillMaxWidth())
-                    .padding(bottom = if (horizontal) 0.dp else 60.dp), contentAlignment = Alignment.Center) {
-                    ScanFrame(frame, live)
-                    if (!live) Column(Modifier.widthIn(max = frame).padding(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (picking) CircularProgressIndicator(color = mint)
-                        else {
-                            Icon(painterResource(R.drawable.scanner_scan), null, Modifier.size(44.dp), tint = mint)
+                if (code != null) {
+                    ResultCard(code, open, ::reset)
+                } else {
+                    val ratio = if (wide) .25f else .5f
+                    Box(Modifier.align(Alignment.TopStart).offset(maxWidth * ratio - side / 2,
+                        maxHeight * (if (wide) .5f else .40f) - side / 2).size(side),
+                        contentAlignment = Alignment.Center) {
+                        ScanFrame(live && streaming)
+                        if (picking || (live && !streaming)) CircularProgressIndicator(Modifier.size(34.dp), color = Color.White)
+                        else if (!live) Column(Modifier.padding(12.dp).verticalScroll(rememberScrollState()),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            if (side >= 190.dp) Icon(painterResource(R.drawable.scanner_scan), null,
+                                Modifier.size(50.dp), tint = Color.White)
                             Text(when {
                                 failed -> "相机暂时不可用"
-                                denied -> "未获得相机权限"
-                                else -> "使用相机扫描二维码"
-                            }, color = Color.White, textAlign = TextAlign.Center)
+                                denied -> "相机权限已关闭"
+                                else -> "用相机扫描二维码"
+                            }, color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
                             Button(onClick = {
                                 failed = false
-                                if (!access) permission.launch(Manifest.permission.CAMERA)
-                            }, colors = ButtonDefaults.buttonColors(containerColor = mint, contentColor = night)) {
-                                Text(if (failed || denied) "重试" else "开启相机")
+                                error = ""
+                                if (!access) {
+                                    val activity = context as? android.app.Activity
+                                    if (denied && activity != null && !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
+                                        try {
+                                            activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.fromParts("package", context.packageName, null)))
+                                        } catch (_: android.content.ActivityNotFoundException) {
+                                            error = "请在系统设置中允许相机权限"
+                                        }
+                                    } else permission.launch(Manifest.permission.CAMERA)
+                                }
+                            }, modifier = Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF4980F5), contentColor = Color.White)) {
+                                Text(when {
+                                    failed -> "重试"
+                                    denied && (context as? android.app.Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) == false -> "去设置"
+                                    else -> "开启相机"
+                                })
+                            }
+                        }
+                    }
+                    val dock = if (wide) Modifier.align(Alignment.CenterEnd).fillMaxWidth(.49f)
+                        else Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = maxHeight * .3f)
+                    Column(dock.verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(when {
+                            error.isNotBlank() -> error
+                            picking -> "正在识别图片…"
+                            live -> "将二维码放入框内"
+                            else -> "也可以直接选择相册里的图片"
+                        }, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .88f),
+                            textAlign = TextAlign.Center)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            val toggle = flash
+                            if (toggle != null && live) ScanTool(R.drawable.scanner_flash,
+                                if (lit) "关灯" else "开灯", lit, true, toggle)
+                            ScanTool(R.drawable.scanner_gallery, "相册", false, !picking) {
+                                error = ""
+                                picking = true
+                                try { gallery.launch(arrayOf("image/*")) }
+                                catch (_: android.content.ActivityNotFoundException) {
+                                    picking = false
+                                    error = "没有可用的图片选择器"
+                                }
                             }
                         }
                     }
                 }
-                Column(Modifier.align(if (horizontal) Alignment.CenterEnd else Alignment.BottomCenter)
-                    .fillMaxWidth(if (horizontal) .46f else 1f).padding(horizontal = 12.dp, vertical = 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Surface(color = night.copy(alpha = .8f), shape = RoundedCornerShape(18.dp)) {
-                        Text(error.ifBlank { when { live && streaming -> "将二维码放入框内"; live -> "正在启动相机"; else -> "也可以从相册选择图片" } },
-                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = Color.White,
-                            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (live) flash?.let { toggle -> Tool(if (lit) "关灯" else "补光", R.drawable.scanner_flash, lit, toggle) }
-                        if (!picking) Tool("相册", R.drawable.scanner_gallery, false) {
-                            error = ""
-                            picking = true
-                            lit = false
-                            try { gallery.launch(arrayOf("image/*")) }
-                            catch (_: android.content.ActivityNotFoundException) {
-                                picking = false
-                                error = "没有可用的图片选择器"
-                            }
-                        }
-                    }
-                }
             }
-        }
-        Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(night.copy(alpha = .85f), Color.Transparent)))
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = close, modifier = Modifier.background(night.copy(alpha = .7f), CircleShape)) {
-                Icon(painterResource(R.drawable.scanner_close), "关闭扫码", tint = Color.White)
-            }
-            Text(if (code == null) "扫一扫" else "识别结果", Modifier.weight(1f), color = Color.White,
-                textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.width(48.dp))
         }
     }
 }
 
+private val glass = Color.White.copy(alpha = .14f)
+
 @Composable
-private fun Tool(label: String, icon: Int, active: Boolean, click: () -> Unit) {
-    FilledTonalButton(onClick = click, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        colors = ButtonDefaults.filledTonalButtonColors(containerColor = if (active) mint else Color(0xFF284247),
-            contentColor = if (active) night else Color.White)) {
-        Icon(painterResource(icon), null, Modifier.size(22.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label)
+private fun ScanTool(icon: Int, label: String, on: Boolean, enabled: Boolean, action: () -> Unit) {
+    val ink = if (on) Color(0xFF102238) else Color.White
+    Row(Modifier.clip(CircleShape).background(if (on) Color.White else glass)
+        .border(1.dp, Color.White.copy(alpha = .15f), CircleShape)
+        .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = action)
+        .heightIn(min = 52.dp).padding(horizontal = 19.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), null, Modifier.size(21.dp), tint = ink)
+        Text(label, color = ink, style = MaterialTheme.typography.titleSmall)
     }
 }
 
 @Composable
-private fun ScanFrame(side: androidx.compose.ui.unit.Dp, live: Boolean) {
-    Canvas(Modifier.size(side)) {
-        val width = size.width
-        val path = Path().apply {
-            moveTo(0f, width * .12f)
-            lineTo(0f, 18.dp.toPx())
-            quadraticTo(0f, 0f, 18.dp.toPx(), 0f)
-            lineTo(width * .12f, 0f)
+private fun ScanFrame(live: Boolean) {
+    val line = if (live) {
+        val transition = rememberInfiniteTransition(label = "scan")
+        transition.animateFloat(.08f, .92f, infiniteRepeatable(tween(1900), RepeatMode.Reverse), label = "position")
+    } else null
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val r = minOf(29.dp.toPx(), w * .19f)
+        val corner = Path().apply {
+            moveTo(0f, r * 1.6f)
+            lineTo(0f, r)
+            arcTo(androidx.compose.ui.geometry.Rect(0f, 0f, 2 * r, 2 * r), 180f, 90f, false)
+            lineTo(1.6f * r, 0f)
         }
-        repeat(4) {
-            rotate(90f * it) {
-                drawPath(path, mint, style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx(), cap = StrokeCap.Round))
-            }
+        drawRoundRect(Color.White.copy(alpha = .16f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        repeat(4) { i -> rotate(90f * i) {
+            drawPath(corner, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(
+                3.dp.toPx(), cap = StrokeCap.Round))
+        } }
+        if (line != null) {
+            val y = line.value * w
+            drawLine(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFF82DDFF), Color.Transparent)),
+                Offset(0f, y), Offset(w, y), 2.dp.toPx(), StrokeCap.Round)
         }
-        if (live) drawLine(Brush.horizontalGradient(listOf(Color.Transparent, mint, Color.Transparent)),
-            Offset(0f, center.y), Offset(width, center.y), 2.dp.toPx())
     }
 }
 
@@ -212,12 +249,13 @@ private fun ScanFrame(side: androidx.compose.ui.unit.Dp, live: Boolean) {
 private fun ResultCard(code: ScanResult, open: (String) -> Unit, reset: () -> Unit) {
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().padding(top = 72.dp, bottom = 16.dp, start = 20.dp, end = 20.dp),
+    Box(Modifier.fillMaxSize().padding(vertical = 12.dp),
         contentAlignment = Alignment.Center) {
         Surface(Modifier.widthIn(max = 480.dp), shape = RoundedCornerShape(28.dp)) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(code.authority ?: "文本", style = MaterialTheme.typography.titleLarge)
+                Text(code.authority ?: "二维码文本", style = MaterialTheme.typography.titleLarge, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(code.text, Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
                     style = MaterialTheme.typography.bodyMedium)
                 code.destination?.let { url ->

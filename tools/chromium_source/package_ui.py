@@ -13,12 +13,12 @@ from notices import Notices, RAW
 ROOT = Path(__file__).resolve().parents[2]
 MODULES = {"core/address", "core/android", "core/browser", "core/design", "core/search",
            "data/local", "engine/chromium", "feature/documents", "feature/downloads",
-           "feature/player", "feature/search", "shell"}
+           "feature/player", "feature/scanner", "feature/search", "shell"}
 VENDOR = {"kotlinx-collections-immutable-jvm", "kotlinx-serialization-json-jvm", "lifecycle-livedata",
           "lifecycle-viewmodel-compose-android", "material-color-utilities-android",
           "material-icons-core-android", "material-icons-extended-android",
           "material3-window-size-class-android", "poko-annotations-jvm", "profileinstaller"}
-RES = {"core/design": "design", "feature/search": "feature.search", "shell": "window"}
+RES = {"core/design": "design", "feature/search": "feature.search", "feature/scanner": "scanner", "shell": "window"}
 PREFIX = "silverpoetry/rainium/"
 ICON = re.compile(rb"androidx/compose/material/icons/[a-zA-Z0-9_/$]+Kt")
 SOURCE = Path(__file__).parent
@@ -67,7 +67,7 @@ def collect(log, index):
             continue
         _, coord, name = line.split("|")
         group, artifact, _ = coord.split(":")
-        if artifact not in VENDOR and group not in ("top.yukonga.miuix.kmp", "androidx.media3"):
+        if group != "com.google.zxing" and artifact not in VENDOR and group not in ("top.yukonga.miuix.kmp", "androidx.media3"):
             continue
         jar = Path(name)
         data = jar.read_bytes()
@@ -100,7 +100,7 @@ def collect(log, index):
                 p.stem in {"ComposableSingletons$SourceWindowKt", "ComposableSingletons$RainiumWindowKt"}):
             classes[p.relative_to(app).as_posix()] = p.read_bytes()
     for part in ["AppLinkRouter", "SourceWindow", "ProfileLibrary", "LibraryEngine", "LibraryEvents", "RainiumWindowKt", "window/BrowserScreenKt",
-                 "window/LocalHomeKt", "window/BrowserActions", "chromium/SourceViewport", "chromium/VideoOutput", "chromium/ScrollTracking"]:
+                 "scanner/QrScannerKt", "scanner/QrDecoder", "window/LocalHomeKt", "window/BrowserActions", "chromium/SourceViewport", "chromium/VideoOutput", "chromium/ScrollTracking"]:
         if PREFIX + part + ".class" not in classes:
             raise ValueError("Missing UI input " + part)
     if native & classes.keys():
@@ -113,6 +113,8 @@ def collect(log, index):
     payload["runtime.jar"] = archive(classes)
     payload["libraries.jar"] = archive(libraries)
     payload[RAW] = release_notices(notices.render())
+    if "com/google/zxing/qrcode/QRCodeReader.class" not in libraries:
+        raise ValueError("Missing scanner decoder")
     payload["inputs.json"] = json.dumps(inputs, sort_keys=True, indent=2).encode()
     return payload
 

@@ -5,7 +5,7 @@ import silverpoetry.rainium.design.R as Icons
 
 /** Settings search and both playback entry points use the same labels and preference keys. */
 internal enum class SettingPage(val title: String, val summary: String, val icon: Int, val keywords: String) : NavKey {
-    SEARCH("搜索与地址栏", "搜索引擎、搜索历史、输入建议", Icons.drawable.ic_search, "搜索联想 搜索建议 联网建议 关键词 网址 收藏"),
+    SEARCH("搜索与地址栏", "搜索引擎、搜索历史、输入建议", Icons.drawable.ic_search, "搜索联想 搜索建议 联网建议 关键词 网址 收藏 默认搜索引擎 主页搜索引擎 管理搜索引擎 本机建议"),
     WEB("常规与网页", "默认浏览器、下载、网页显示", R.drawable.ic_page, "UA 桌面版 电脑版 默认下载器 第三方下载器 系统下载 下载方式 下载位置 保存路径 每次下载前询问 下载通知 下载进度 下载完成 提醒 通知权限 密码 自动填充 暗色 黑夜 夜间模式 深色网页"),
     BARS("外观与操作", "界面风格、工具栏与菜单、标签页", R.drawable.ic_toolbar,
         "界面设置 编辑悬浮底栏 工具栏与菜单 编辑菜单 位置 自定义 前进 后退 刷新 常驻 风格 外观 主题 样式 Material MIUIX 小米 悬浮底栏 紧凑 平板模式 顶栏 手机 导航 卡片 标签页 扩展按钮 固定扩展 地址栏固定 滚动 收起 自动隐藏 长按"),
@@ -47,8 +47,8 @@ internal val settingsByPage = mapOf(
         ToggleEntry(Option.PRIVATE_SITES, "显示主页图标", "同步显示普通主页的网站和文件夹"),
     ),
     SettingPage.SEARCH to listOf(
-        ToggleEntry(Option.SAVE_HISTORY, "保存浏览历史", "仅记录普通标签页，关闭后保留已有记录"),
-        ToggleEntry(Option.SAVE_SEARCH_HISTORY, "保存搜索历史", "记录已配置搜索引擎的搜索结果页"),
+        ToggleEntry(Option.SAVE_HISTORY, "保存浏览历史", "关闭后，已有记录仍会保留"),
+        ToggleEntry(Option.SAVE_SEARCH_HISTORY, "保存搜索历史", "将搜索结果页加入浏览历史"),
         ToggleEntry(Option.SUGGEST_HISTORY, "历史记录"),
         ToggleEntry(Option.SUGGEST_BOOKMARKS, "书签"),
         ToggleEntry(Option.SUGGEST_TABS, "已打开的标签页"),

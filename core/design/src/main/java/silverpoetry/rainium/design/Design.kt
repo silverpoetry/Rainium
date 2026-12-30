@@ -27,13 +27,13 @@ fun RainTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun SettingGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun SettingGroup(title: String?, content: @Composable ColumnScope.() -> Unit) {
     if (LocalMiuix.current) {
         MiuixPreferenceGroup(title, content = content)
         return
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title, Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.primary,
+        if (title != null) Text(title, Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
             Column(Modifier.fillMaxWidth(), content = content)

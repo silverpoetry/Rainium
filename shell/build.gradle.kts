@@ -21,6 +21,7 @@ dependencies {
     implementation(project(":core:android"))
     implementation(project(":core:search"))
     implementation(project(":feature:search"))
+    implementation(project(":feature:scanner"))
     implementation(project(":feature:player"))
     implementation(project(":feature:downloads"))
     implementation(project(":feature:documents"))

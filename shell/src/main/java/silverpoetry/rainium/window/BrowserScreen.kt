@@ -86,11 +86,6 @@ private class ToolbarDestination(
     var visible by mutableStateOf(true)
 }
 
-/** The scanner paints an opaque full-window background, including before the camera starts. */
-interface ScannerHost {
-    @Composable fun Scanner(open: (String) -> Unit, close: () -> Unit)
-}
-
 /** Single-use launch snapshot. Never pre-populate a second profile or a later import. */
 class FirstLayout(val home: HomeLayout, val bars: Map<ToolbarKind, Toolbar>)
 
@@ -131,7 +126,6 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     SideEffect { previews.update(state) }
     val commands = remember(state, browser, actions.options.privateVisibility) { actions.context() }
     val online = browser.policy.online
-    val scanner = androidx.compose.ui.platform.LocalContext.current.applicationContext as? ScannerHost
     var preferencesOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var guideOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(actions.showExtensionSettings) {
@@ -320,7 +314,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val preparing = !state.home && state.awaitingFirstFrame && state.failure == null
     val fromHome = remember(state.selected, state.home || preparing) { state.home }
     val homeVisible = state.home || preparing && fromHome
-    val scannerVisible = scanning && scanner != null && state.home
+    val scannerVisible = scanning && state.home
     val backdropUpdates = remember(browser, state.selected, state.documentEpoch) {
         kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     }
@@ -345,6 +339,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val libraryMotion = rememberPageMotion(inLibrary)
     LaunchedEffect(state.selected) { actions.forgetDetachedLibrary(state.selected) }
     val canShowLibrary = inLibrary && actions.library.owner == state.selected && commands.enabled(checkNotNull(panel))
+    val scanMotion = rememberPageMotion(scannerVisible)
     val searchMotion = rememberPageMotion(searchSettingsOpen)
     val toolbarMotion = rememberPageMotion(editingBar)
     val document = if (panel == OPEN_FILE) rememberDocumentRoute(actions.document) else null
@@ -361,7 +356,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
         .behind(canShowLibrary, libraryMotion, collectionPaper())
         .behind(document != null, document?.motion, colors.surface)
         .behind(overview != null, overview?.busy?.value == false, overviewPaper())
-        .behind(scannerVisible, opaque = true)
+        .behind(scannerVisible, scanMotion, colors.surfaceContainerLow)
     val liveCard = overview?.liveCard?.takeIf { it.matches(state) }
     // Change icon contrast as the home takes over, not on disposal of the grid.
     // Focus and semantics continue to belong to the overview until dismissal.
@@ -1067,7 +1062,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                             }) else null,
                                             { if (interactive) navigate(it) }, picture, state.restorableTabs, editing,
                                             { homeSlot = it }, kind, homeCommands, homePins,
-                                            if (online && scanner != null && editor == null && !editing) {
+                                            if (online && interactive && editor == null && !editing) {
                                                 { scanning = true }
                                             } else null,
                                             { from, to ->
@@ -1214,7 +1209,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     if (searchModel != null && searchMotion != null) PageSlide(searchMotion, searchSettingsOpen) {
         SearchSettings(searchModel, back = {
             if (engineSettings) engineSettings = false else actions.dismiss()
-        }, active = searchSettingsOpen)
+        }, active = searchSettingsOpen, manageOnly = preferencesOpen && !guideOpen && !engineSettings)
     }
     if (toolbarStore != null && toolbarMotion != null) PageSlide(toolbarMotion, editingBar) {
         val page = barPage ?: return@PageSlide
@@ -1285,10 +1280,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     if (actions.gestures.hint != null) Box(Modifier.fillMaxSize()) {
         SwipeHint(actions.gestures, window.tablet)
     }
-    if (scannerVisible) {
+    if (scanMotion != null) PageSlide(scanMotion, scannerVisible) {
         Box(Modifier.fillMaxSize()
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
-            scanner.Scanner({ url ->
+            silverpoetry.rainium.scanner.QrScanner(scannerVisible, { url ->
                 if (state.home && browser.policy.accepts(url) && navigate(url)) scanning = false
             }, { scanning = false })
         }

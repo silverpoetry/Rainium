@@ -94,7 +94,10 @@ internal fun SettingsSwitches(page: SettingPage, options: BrowserPreferences, fr
         if (keys != null && key !in keys) continue
         if (fromPlayer && key == Option.VIDEO_ASSIST) continue
         if (key in videoEntryOptions && key != Option.VIDEO_ASSIST && !options[Option.VIDEO_ASSIST]) continue
-        if (key == Option.SAVE_SEARCH_HISTORY && !options[Option.SAVE_HISTORY]) continue
+        if (key == Option.SAVE_SEARCH_HISTORY && !options[Option.SAVE_HISTORY]) {
+            SettingsToggle(title, "开启浏览历史后才能保存搜索记录", false, enabled = false) {}
+            continue
+        }
         if (key == Option.ARTWORK && !options[Option.DETAILS]) continue
         if (document && (key == Option.BACKGROUND || key == Option.ARTWORK || key == Option.SCREEN_ON)) continue
         SettingsToggle(title, description, options[key]) { options.set(key, it) }

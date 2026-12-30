@@ -36,7 +36,8 @@ import silverpoetry.rainium.design.SettingGroup
 import silverpoetry.rainium.search.*
 
 @Composable
-fun SearchSettings(model: SearchModel, back: () -> Unit, active: Boolean = true) {
+fun SearchSettings(model: SearchModel, back: () -> Unit, active: Boolean = true, manageOnly: Boolean = false) {
+    val title = if (manageOnly) "管理搜索引擎" else "搜索设置"
     val state by model.state.collectAsStateWithLifecycle()
     var preview by rememberSaveable { mutableStateOf(false) }
     val resolver = LocalContext.current.applicationContext.contentResolver
@@ -57,7 +58,7 @@ fun SearchSettings(model: SearchModel, back: () -> Unit, active: Boolean = true)
             TextButton(onClick = { motion.settleNow(); preview = true }, enabled = state.catalog != null) { Text("预览") }
         }
         PreferenceScaffold(
-            title = "搜索设置", modifier = Modifier.padding(insets).widthIn(max = 1080.dp),
+            title = title, modifier = Modifier.padding(insets).widthIn(max = if (manageOnly) 720.dp else 1080.dp),
             navigation = { IconButton(onClick = leave) { Icon(painterResource(R.drawable.ic_back), "返回") } },
             actions = previewAction, materialBar = {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -65,7 +66,7 @@ fun SearchSettings(model: SearchModel, back: () -> Unit, active: Boolean = true)
                         containerColor = colors.surfaceContainerLowest, contentColor = colors.onSurface)) {
                         Icon(painterResource(R.drawable.ic_back), "返回")
                     }
-                    Text("搜索设置", Modifier.padding(start = 12.dp).weight(1f), style = MaterialTheme.typography.headlineSmall,
+                    Text(title, Modifier.padding(start = 12.dp).weight(1f), style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold)
                     previewAction()
                 }
@@ -83,7 +84,7 @@ fun SearchSettings(model: SearchModel, back: () -> Unit, active: Boolean = true)
                 if (state.busy) BrowserProgress(Modifier.fillMaxWidth())
             } else {
                 CompositionLocalProvider(LocalIcons provides state.icons) {
-                    CatalogContent(catalog, motion, model::save) { id, clear ->
+                    CatalogContent(catalog, manageOnly, motion, model::save) { id, clear ->
                         if (clear) model.changeIcon(id, null)
                         else {
                             pending = id
@@ -98,7 +99,7 @@ fun SearchSettings(model: SearchModel, back: () -> Unit, active: Boolean = true)
 }
 
 @Composable
-private fun CatalogContent(catalog: SearchCatalog, motion: ReorderMotion, save: (SearchCatalog) -> Unit, icon: (String, Boolean) -> Unit) {
+private fun CatalogContent(catalog: SearchCatalog, manageOnly: Boolean, motion: ReorderMotion, save: (SearchCatalog) -> Unit, icon: (String, Boolean) -> Unit) {
     var dialog by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val open: (String, String?) -> Unit = { mode, id ->
@@ -127,7 +128,7 @@ private fun CatalogContent(catalog: SearchCatalog, motion: ReorderMotion, save: 
     val engineScroll = rememberScrollState()
     var viewport by remember { mutableStateOf(0f..0f) }
     val engines: @Composable () -> Unit = {
-        SettingGroup("管理搜索引擎") {
+        SettingGroup(if (manageOnly) null else "管理搜索引擎") {
             EngineList(catalog, save, open, engineScroll, viewport, motion)
             TextButton(onClick = { open("edit", null) }, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
                 enabled = catalog.engines.size < 128) {
@@ -143,7 +144,9 @@ private fun CatalogContent(catalog: SearchCatalog, motion: ReorderMotion, save: 
     }) {
         val gutter = if (LocalMiuix.current) 12.dp else 20.dp
         val pane = Modifier.browserVerticalScroll(rememberScrollState()).padding(horizontal = gutter, vertical = 12.dp)
-        if (maxWidth >= 740.dp) {
+        if (manageOnly) {
+            Column(Modifier.fillMaxWidth().browserVerticalScroll(engineScroll).padding(gutter, 12.dp)) { engines() }
+        } else if (maxWidth >= 740.dp) {
             Row {
                 Column(Modifier.weight(1f).then(pane)) { choices() }
                 Column(Modifier.weight(1f).browserVerticalScroll(engineScroll).padding(gutter, 12.dp)) { engines() }

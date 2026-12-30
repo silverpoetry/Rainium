@@ -1,6 +1,7 @@
 package silverpoetry.rainium.window
 
 import silverpoetry.rainium.platform.BrowserViewport
+import silverpoetry.rainium.address.WebAddress
 import android.view.KeyEvent
 import androidx.compose.runtime.*
 import silverpoetry.rainium.browser.*
@@ -322,9 +323,11 @@ class BrowserActions(
     internal var downloadAddress by mutableStateOf<String?>(null)
         private set
 
-    fun editDownload(address: String): Boolean {
-        if (menuOpen || panel != null || configuring || current().fullscreen ||
-            current().selected?.mode != BrowsingMode.REGULAR || !browser.policy.accepts(address)) return false
+    fun offerLinkDownload(address: String, sendDirect: ((WebAddress) -> Boolean)? = null): Boolean {
+        if (hasForegroundPanel() || current().fullscreen || current().selected?.mode != BrowsingMode.REGULAR) return false
+        val link = browser.policy.resolve(address) ?: return false
+        // Returning true consumes Chromium's transfer. Never queue a second copy.
+        if (sendDirect?.invoke(link) == true) return true
         if (!run(DOWNLOADS)) return false
         downloadAddress = address
         return true

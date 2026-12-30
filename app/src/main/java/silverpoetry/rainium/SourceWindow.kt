@@ -34,6 +34,9 @@ import silverpoetry.rainium.search.sameSearch
 import silverpoetry.rainium.browser.BrowserOption
 import silverpoetry.rainium.local.*
 import silverpoetry.rainium.window.BrowserActions
+import silverpoetry.rainium.platform.DownloadPromptHost
+import silverpoetry.rainium.platform.DownloadTarget
+import silverpoetry.rainium.platform.LocalNetworkHost
 
 /** Single editable window, bound to Chromium as soon as the profile is ready. */
 class SourceWindow(private val host: ComponentActivity, private val source: SourceTabs,
@@ -151,8 +154,16 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         silverpoetry.rainium.address.WebAddress.parse(url) != null && url.length <= 8192
 
     fun chooseDownloader(url: String, explicit: Boolean): Boolean {
-        if (!explicit && !silverpoetry.rainium.platform.DownloadTarget.hasPreference(host)) return false
-        return commands.editDownload(url)
+        // Long-press “Choose downloader” always opens the one-off editor.
+        if (explicit) return commands.offerLinkDownload(url)
+        val target = DownloadTarget.preferred(host)
+        if (target == DownloadTarget.Rainium) return false
+        return commands.offerLinkDownload(url) { address ->
+            target is DownloadTarget.App && (host as? DownloadPromptHost)?.askBeforeSaving() == false &&
+                host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                !host.isFinishing && !host.isDestroyed && !(address.localNetwork && host is LocalNetworkHost) &&
+                target.send(host, address)
+        }
     }
 
     fun bindLibrary(engine: LibraryEngine) {

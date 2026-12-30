@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import silverpoetry.rainium.search.*
 
 @Composable
-internal fun ChooseEngine(catalog: SearchCatalog, scope: SearchScope, close: () -> Unit, save: (SearchCatalog) -> Unit) {
+fun ChooseEngine(catalog: SearchCatalog, scope: SearchScope, close: () -> Unit, save: (SearchCatalog) -> Unit) {
     val home = scope == SearchScope.HOME
     val selected = if (home) catalog.home else catalog.global
     BrowserDialog(onDismissRequest = close, title = { Text(if (home) "主页搜索引擎" else "默认搜索引擎") },

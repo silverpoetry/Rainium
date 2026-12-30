@@ -16,6 +16,7 @@ import silverpoetry.rainium.design.BrowserDialog
 import silverpoetry.rainium.design.DialogChoice
 import silverpoetry.rainium.design.DialogGroup
 import silverpoetry.rainium.platform.DownloadTarget
+import silverpoetry.rainium.platform.DownloadPromptHost
 
 internal data class DownloaderLabel(val text: String, val missing: Boolean = false, val loading: Boolean = false)
 
@@ -32,14 +33,11 @@ internal fun downloaderLabel(target: DownloadTarget): DownloaderLabel {
 }
 
 @Composable
-internal fun DownloaderPreference() {
-    val context = LocalContext.current
-    var target by remember { mutableStateOf(DownloadTarget.preferred(context)) }
+internal fun DownloaderPreference(target: DownloadTarget, onChange: (DownloadTarget) -> Unit) {
     var choose by remember { mutableStateOf(false) }
     SettingLink("默认下载器", downloaderLabel(target).text, R.drawable.ic_import) { choose = true }
     if (choose) DownloaderPicker(target, true, { choose = false }) {
-        it.save(context)
-        target = it
+        onChange(it)
         choose = false
     }
 }
@@ -59,7 +57,9 @@ internal fun DownloaderPicker(
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 490.dp).selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (defaults) item {
-                    Text("适用于新建任务和普通网页的直接下载。交给其他应用前会请你确认。",
+                    val direct = (context as? DownloadPromptHost)?.askBeforeSaving() == false
+                    Text(if (direct) "选择第三方下载器后，点击下载会直接把完整链接交给它。"
+                        else "选择第三方下载器后，每次发送下载链接前会请你确认。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 item {

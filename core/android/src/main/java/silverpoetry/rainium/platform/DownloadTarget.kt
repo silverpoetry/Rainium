@@ -7,8 +7,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import silverpoetry.rainium.address.WebAddress
 
-/** Only a component and its supported intent are local preferences. A URL is
- * attached to a new explicit intent only after the user confirms the handoff. */
+/** Store only the chosen component and intent type. Each handoff rechecks the
+ * recipient and sends the URL without cookies, referrer or browser metadata. */
 sealed class DownloadTarget {
     data object Rainium : DownloadTarget()
     data object System : DownloadTarget()
@@ -74,8 +74,6 @@ sealed class DownloadTarget {
             val component = ComponentName.unflattenFromString(saved.substringAfter(':')) ?: return Rainium
             return if (component.packageName == context.packageName) Rainium else App(component, route == "view")
         }
-
-        fun hasPreference(context: Context) = preferred(context) != Rainium
 
         private fun viewIntent(address: String) = Intent(Intent.ACTION_VIEW)
             .setDataAndType(Uri.parse(address), "application/octet-stream")

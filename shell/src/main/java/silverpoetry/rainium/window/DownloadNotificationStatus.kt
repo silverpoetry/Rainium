@@ -26,6 +26,7 @@ import silverpoetry.rainium.design.DialogLink
 import silverpoetry.rainium.platform.DownloadFolders
 import silverpoetry.rainium.platform.DownloadNotifications as Notices
 import silverpoetry.rainium.platform.DownloadPromptHost
+import silverpoetry.rainium.platform.DownloadTarget
 
 @Composable
 internal fun DownloadPreferences() {
@@ -33,13 +34,23 @@ internal fun DownloadPreferences() {
     val folders = remember(context) { DownloadFolders(context) }
     var choose by remember { mutableStateOf(false) }
     var location by remember(context) { mutableStateOf(DownloadFolders.current(context)) }
-    DownloaderPreference()
+    var target by remember(context) { mutableStateOf(DownloadTarget.preferred(context)) }
+    DownloaderPreference(target) {
+        it.save(context)
+        target = it
+    }
     SettingLink("下载位置", location.label, R.drawable.ic_folder) { choose = true }
     if (choose) DownloadLocations(folders, location, { location = it }, { choose = false })
     val host = context as? DownloadPromptHost
     var ask by remember(host) { mutableStateOf(host?.askBeforeSaving()) }
     if (host != null) SettingsToggle("每次下载前询问",
-        if (ask == null) "由浏览器策略管理" else "确认文件名和位置后继续下载。等待确认时可能会接收部分数据。",
+        when {
+            ask == null -> "由浏览器策略管理"
+            target is DownloadTarget.App -> if (ask == true) "把下载链接发给第三方下载器前，先让你确认。"
+                else "点击下载会直接把完整链接发给第三方下载器。链接可能包含临时凭证。"
+            target == DownloadTarget.System -> "仅适用于 Rainium 和第三方下载器。系统下载仍需确认。"
+            else -> "确认文件名和位置后继续下载。等待确认时可能会接收部分数据。"
+        },
         ask == true, enabled = ask != null) {
         host.setAskBeforeSaving(it)
         ask = host.askBeforeSaving()

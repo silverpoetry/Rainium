@@ -25,7 +25,7 @@ class NoticeTests(unittest.TestCase):
             jar = root / "shell/build/code.jar"
             jar.parent.mkdir(parents=True)
             names = ("SourceWindow", "AppLinkRouter", "ProfileLibrary", "LibraryEngine", "LibraryEvents",
-                     "RainiumWindowKt", "window/BrowserScreenKt",
+                     "RainiumWindowKt", "window/BrowserScreenKt", "scanner/QrScannerKt", "scanner/QrDecoder",
                      "window/LocalHomeKt", "window/BrowserActions", "chromium/SourceViewport",
                      "chromium/ScrollTracking", "chromium/VideoOutput")
             jar.write_bytes(ui.archive({ui.PREFIX + part + ".class": b"" for part in names}))
@@ -49,6 +49,9 @@ class NoticeTests(unittest.TestCase):
     def test_outer_and_inner_attribution_survives_class_filtering_and_resource_generation(self):
         library = "androidx.lifecycle:lifecycle-livedata:1.0"
         inputs = [
+            ("com.google.zxing:core:3.5.3", "scanner.jar", ui.archive({
+                "META-INF/LICENSE.txt": APACHE, "com/google/zxing/qrcode/QRCodeReader.class": b"decoder",
+            })),
             (library, "library.jar", ui.archive({
                 "META-INF/LICENSE.txt": APACHE, "META-INF/NOTICE": b"original notice",
                 "example/LicenseHelper.class": b"not notice text",
@@ -61,6 +64,8 @@ class NoticeTests(unittest.TestCase):
                 }),
             })),
         ]
+        with self.assertRaisesRegex(ValueError, "Missing scanner decoder"):
+            self.package(inputs[1:])
         payload = self.package(inputs)
         text = payload[RAW]
         self.assertEqual(self.package(reversed(inputs))[RAW], text)

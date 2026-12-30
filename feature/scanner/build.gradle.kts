@@ -21,12 +21,6 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.compose.ui)
     implementation(libs.compose.material)
-    implementation(libs.camera.camera2)
-    implementation(libs.camera.lifecycle)
-    implementation(libs.camera.view) {
-        // PreviewView in 1.4.2 has no AppCompat bytecode references. Our controls use Compose.
-        exclude(group = "androidx.appcompat", module = "appcompat")
-    }
     implementation(libs.zxing)
     testImplementation(libs.junit)
 }

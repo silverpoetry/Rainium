@@ -3,6 +3,8 @@ package silverpoetry.rainium.window
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +32,7 @@ import silverpoetry.rainium.browser.*
 import silverpoetry.rainium.feature.search.EngineBadge
 import silverpoetry.rainium.feature.search.SearchModel
 import silverpoetry.rainium.feature.search.SearchIcons
+import silverpoetry.rainium.search.Engine
 import silverpoetry.rainium.search.SearchScope
 import androidx.core.graphics.drawable.toBitmap
 import silverpoetry.rainium.design.browserVerticalScroll
@@ -40,7 +43,7 @@ private enum class Step(val title: String, val hint: String) {
     WELCOME("Rainium", ""),
     HOME("选择主页壁纸", "普通模式和无痕模式可以用不同的壁纸"),
     BROWSING("网页外观", ""),
-    SEARCH("选择搜索引擎", ""),
+    SEARCH("搜索与地址栏", ""),
     PRIVACY("隐私设置", "无痕模式不保存浏览和搜索记录"),
     EXTENSIONS("推荐扩展", "点“添加”前往商店，确认权限后再安装"),
 }
@@ -95,23 +98,30 @@ internal fun SetupGuide(
             Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing).widthIn(max = 570.dp)
                 .fillMaxSize().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!welcome) IconButton(::back, enabled = !busy && active) {
-                        Icon(painterResource(Glyph.drawable.ic_back), "上一步", Modifier.size(24.dp))
+                    AnimatedVisibility(!welcome, enter = fadeIn(), exit = fadeOut()) {
+                        IconButton(::back, enabled = !busy && active && !welcome) {
+                            Icon(painterResource(Glyph.drawable.ic_back), "上一步", Modifier.size(24.dp))
+                        }
                     }
                     Spacer(Modifier.weight(1f))
-                    if (step != Step.EXTENSIONS) TextButton(close, enabled = active && !busy) {
-                        Text("跳过", color = colors.onSurface.copy(alpha = .8f))
+                    AnimatedVisibility(step != Step.EXTENSIONS, enter = fadeIn(), exit = fadeOut()) {
+                        TextButton(close, enabled = active && !busy && step != Step.EXTENSIONS) {
+                            Text("跳过", color = colors.onSurface.copy(alpha = .8f))
+                        }
                     }
                 }
-                AnimatedContent(step, Modifier.weight(1f).fillMaxWidth(), transitionSpec = {
+                val progress = androidx.compose.animation.core.updateTransition(step, label = "setup")
+                val changing = progress.currentState != progress.targetState
+                progress.AnimatedContent(Modifier.weight(1f).fillMaxWidth().blockMovingTouches(changing), transitionSpec = {
                     val sign = if (targetState.ordinal > initialState.ordinal) 1 else -1
                     (slideInHorizontally(tween(370)) { sign * it / 4 } + fadeIn(tween(250, 70)))
                         .togetherWith(slideOutHorizontally(tween(290)) { -sign * it / 4 } + fadeOut(tween(160)))
-                }, label = "guide") { page ->
+                }) { page ->
                     Column(Modifier.fillMaxSize().browserVerticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         if (page == Step.WELCOME) {
                             Welcome(dark)
+                            GuidePanel { DefaultBrowserPreference(guide = true) }
                         } else {
                             Text(page.title, style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
@@ -125,7 +135,7 @@ internal fun SetupGuide(
                                         WallpaperPanel(session, store)
                                     } else ExtensionNote("主页加载后，可从右上角编辑壁纸。")
                                     Step.BROWSING -> WebStyleGuide(actions.options)
-                                    Step.SEARCH -> SearchGuide(searchModel, search)
+                                    Step.SEARCH -> SearchGuide(searchModel, search, actions.options)
                                     Step.PRIVACY -> PrivacyGuide(actions)
                                     Step.EXTENSIONS -> {
                                         val manager = rememberExtensionManager(actions)
@@ -137,31 +147,39 @@ internal fun SetupGuide(
                         }
                     }
                 }
-                if (!welcome) {
-                    Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                val visibility by animateFloatAsState(if (welcome) 0f else 1f, label = "steps")
+                Box(Modifier.height(31.dp), contentAlignment = Alignment.Center) {
+                    Row(Modifier.graphicsLayer { alpha = visibility },
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         for (page in steps.drop(1)) {
                             val width by androidx.compose.animation.core.animateDpAsState(
                                 if (page == step) 21.dp else 7.dp, label = "position")
-                            Spacer(Modifier.height(7.dp).width(width).background(
-                                if (page == step) accent else accent.copy(alpha = .22f), CircleShape))
+                            val tint by animateColorAsState(
+                                if (page == step) accent else accent.copy(alpha = .22f), label = "step")
+                            Spacer(Modifier.height(7.dp).width(width).background(tint, CircleShape))
                         }
                     }
                 }
                 val shape = RoundedCornerShape(20.dp)
-                val fill = if (!welcome) (if (dark) Color(0xFFA8E5FF) else Color(0xFF1660C4))
-                    else if (dark) Color.White.copy(alpha = .14f) else Color.White.copy(alpha = .57f)
+                val fill by animateColorAsState(if (!welcome) (if (dark) Color(0xFFA8E5FF) else Color(0xFF1660C4))
+                    else if (dark) Color.White.copy(alpha = .14f) else Color.White.copy(alpha = .57f), label = "button")
+                val buttonInk by animateColorAsState(if (welcome) colors.onSurface
+                    else if (dark) Color(0xFF062C45) else Color.White, label = "button text")
                 Box(Modifier.widthIn(max = 376.dp).fillMaxWidth().padding(top = 8.dp, bottom = 24.dp)
-                    .clip(shape).background(fill).border(1.dp, Color.White.copy(alpha = if (welcome) .72f else .15f), shape)
-                    .clickable(enabled = active && !busy, role = Role.Button, onClick = ::next).heightIn(min = 57.dp),
+                    .clip(shape).background(fill).border(1.dp, Color.White.copy(alpha = .72f - visibility * .57f), shape)
+                    .clickable(enabled = active && !busy && !changing, role = Role.Button, onClick = ::next).heightIn(min = 57.dp),
                     contentAlignment = Alignment.Center) {
-                    Text(when {
+                    val caption = when {
                         busy -> "正在处理…"
                         welcome -> "开始设置"
                         step == Step.EXTENSIONS -> "开始浏览"
                         step == Step.HOME && session != null && session.draft != initial -> "应用并继续"
                         else -> "继续"
-                    }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                        color = if (welcome) colors.onSurface else if (dark) Color(0xFF062C45) else Color.White)
+                    }
+                    Crossfade(caption, animationSpec = tween(190), label = "continue") { label ->
+                        Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                            color = buttonInk, textAlign = TextAlign.Center)
+                    }
                 }
             }
         }
@@ -261,12 +279,15 @@ private fun ChoiceRow(labels: List<String>, index: Int, select: (Int) -> Unit) {
         labels.forEachIndexed { i, label ->
             val selected = index == i
             val shape = RoundedCornerShape(17.dp)
-            Box(Modifier.weight(1f).clip(shape).background(if (selected) colors.primary.copy(alpha = .12f)
-                else colors.surfaceContainerLowest.copy(alpha = .9f))
-                .border(1.dp, if (selected) colors.primary else Color.Transparent, shape)
+            val fill by animateColorAsState(if (selected) colors.primary.copy(alpha = .12f)
+                else colors.surfaceContainerLowest.copy(alpha = .9f), label = "choice")
+            val outline by animateColorAsState(if (selected) colors.primary else Color.Transparent, label = "outline")
+            val ink by animateColorAsState(if (selected) colors.primary else colors.onSurface, label = "choice label")
+            Box(Modifier.weight(1f).clip(shape).background(fill)
+                .border(1.dp, outline, shape)
                 .selectable(selected, role = Role.RadioButton) { select(i) }.heightIn(min = 50.dp).padding(5.dp),
                 contentAlignment = Alignment.Center) {
-                Text(label, color = if (selected) colors.primary else colors.onSurface, textAlign = TextAlign.Center,
+                Text(label, color = ink, textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -281,14 +302,17 @@ private fun ColumnScope.WebStyleGuide(options: BrowserPreferences) {
     val blur = options[Option.DOCK_BLUR]
     val liquid = glassReady && blur && options[Option.LIQUID_BAR]
     val paper by animateColorAsState(if (night) Color(0xff142332) else Color.White, label = "paper")
-    val ink = if (night) Color.White else Color(0xff234264)
+    val ink by animateColorAsState(if (night) Color.White else Color(0xff234264), label = "preview text")
+    val underlay by animateFloatAsState(if (full) 1f else 0f, label = "underlay")
+    val toolbar by animateFloatAsState(if (blur) 1f else 0f, label = "blur")
+    val lens by animateFloatAsState(if (liquid) 1f else 0f, label = "lens")
     Column(Modifier.widthIn(max = 334.dp).fillMaxWidth().align(Alignment.CenterHorizontally)
         .clip(RoundedCornerShape(25.dp)).background(paper)) {
         val header = Brush.linearGradient(listOf(Color(0xff3D79AD), Color(0xff67BAAF)))
-        Row(Modifier.fillMaxWidth().then(if (full) Modifier.background(header) else Modifier)
+        Row(Modifier.fillMaxWidth().drawBehind { drawRect(header, alpha = underlay) }
             .padding(horizontal = 18.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("09:41", color = if (full) Color.White else ink, fontSize = 11.sp)
-            Text("•••", color = if (full) Color.White else ink, fontSize = 11.sp)
+            Text("09:41", color = lerp(ink, Color.White, underlay), fontSize = 11.sp)
+            Text("•••", color = lerp(ink, Color.White, underlay), fontSize = 11.sp)
         }
         Box(Modifier.fillMaxWidth().background(header).height(62.dp), contentAlignment = Alignment.Center) {
             Text("山间漫步", color = Color.White, letterSpacing = 4.sp, style = MaterialTheme.typography.titleLarge)
@@ -301,12 +325,11 @@ private fun ColumnScope.WebStyleGuide(options: BrowserPreferences) {
                 }
             }
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth(.91f)
-                .clip(CircleShape).background(Brush.horizontalGradient(when {
-                    liquid -> listOf(Color(0xff74ABDC), Color(0xff65A7AC), Color(0xff9CB9D6))
-                    blur -> listOf(lerp(paper, Color(0xff68B6BA), .28f), lerp(paper, Color(0xff6B99EC), .18f))
-                    else -> listOf(paper, paper)
-                }))
-                .border(if (liquid) 1.5.dp else 1.dp, if (liquid) Color.White else ink.copy(alpha = .19f), CircleShape)
+                .clip(CircleShape).background(Brush.horizontalGradient(listOf(
+                    lerp(lerp(paper, Color(0xff68B6BA), .28f * toolbar), Color(0xff74ABDC), lens),
+                    lerp(lerp(paper, Color(0xff68A8CD), .23f * toolbar), Color(0xff65A7AC), lens),
+                    lerp(lerp(paper, Color(0xff6B99EC), .18f * toolbar), Color(0xff9CB9D6), lens))))
+                .border((1f + lens * .5f).dp, lerp(ink.copy(alpha = .19f), Color.White, lens), CircleShape)
                 .padding(horizontal = 13.dp, vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(Glyph.drawable.ic_back), null, Modifier.size(16.dp), tint = ink)
@@ -327,8 +350,10 @@ private fun ColumnScope.WebStyleGuide(options: BrowserPreferences) {
             options.set(Option.DOCK_BLUR, it != 0)
             if (glassReady) options.set(Option.LIQUID_BAR, it == 2)
         }
-        if (liquid) Text("滑动地址栏时，背景会跟着手指折射。", style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant)
+        AnimatedVisibility(liquid) {
+            Text("左右滑动地址栏时，可以看到玻璃折射效果。", style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant)
+        }
     }
     GuidePanel {
         SettingsToggle("网页顶栏沉浸", "让网页延伸到状态栏下方", full) { options.set(Option.WEB_TOP_UNDERLAY, it) }
@@ -336,42 +361,66 @@ private fun ColumnScope.WebStyleGuide(options: BrowserPreferences) {
 }
 
 @Composable
-private fun SearchGuide(model: SearchModel?, more: (() -> Unit)?) {
+private fun SearchGuide(model: SearchModel?, more: (() -> Unit)?, options: BrowserPreferences) {
     val colors = MaterialTheme.colorScheme
     if (model != null) {
         val state by model.state.collectAsState()
         val catalog = state.catalog
         if (catalog != null) {
             val current = catalog.selected(SearchScope.GLOBAL)
-            val choices = remember(catalog) {
-                val list = catalog.engines.take(4)
-                if (current in list) list else list.take(3) + current
+            val choices = remember(catalog, more != null) {
+                val list = catalog.engines.take(3)
+                buildList<Engine?> {
+                    addAll(if (current in list) list else list.take(2) + current)
+                    if (more != null) add(null)
+                }
             }
-            SearchIcons(state.icons) {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    choices.forEach { engine ->
-                        val checked = current.id == engine.id
-                        val shape = RoundedCornerShape(21.dp)
-                        Row(Modifier.fillMaxWidth().clip(shape).background(colors.surfaceContainerLowest.copy(alpha = .9f))
-                            .border(1.5.dp, if (checked) colors.primary else Color.Transparent, shape)
-                            .selectable(checked, enabled = !state.busy, role = Role.RadioButton) {
-                                if (!checked) model.save(catalog.select(SearchScope.GLOBAL, engine.id))
-                            }.padding(horizontal = 17.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            EngineBadge(engine)
-                            Text(engine.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                            if (checked) Icon(painterResource(R.drawable.ic_check), "已选择", Modifier.size(22.dp), colors.primary)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("默认搜索引擎", style = MaterialTheme.typography.titleSmall)
+                SearchIcons(state.icons) {
+                    choices.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            for (engine in pair) {
+                                val checked = current.id == engine?.id
+                                val shape = RoundedCornerShape(20.dp)
+                                val border by animateColorAsState(if (checked) colors.primary
+                                    else Color.Transparent, label = "engine")
+                                val action = if (engine == null) Modifier.clickable(role = Role.Button) { more?.invoke() }
+                                else Modifier.selectable(checked, enabled = !state.busy, role = Role.RadioButton) {
+                                    if (!checked) model.save(catalog.select(SearchScope.GLOBAL, engine.id))
+                                }
+                                Row(Modifier.weight(1f).clip(shape)
+                                    .background(colors.surfaceContainerLowest.copy(alpha = .9f))
+                                    .border(1.5.dp, border, shape).then(action)
+                                    .heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (engine != null) EngineBadge(engine, compact = true)
+                                    else Icon(painterResource(R.drawable.ic_search_settings), null,
+                                        Modifier.size(24.dp), colors.primary)
+                                    Text(engine?.name ?: "全部引擎", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    if (engine != null) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp), border)
+                                    else Icon(painterResource(Glyph.drawable.ic_arrow), null, Modifier.size(18.dp), colors.outline)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-        state.error?.let { Text(it, color = colors.error) }
-        if (more != null) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            TextButton(more) { Text("更多搜索设置") }
-        }
+        GuidePanel { SearchSuggestionToggle(model) }
     }
-    GuidePanel { DefaultBrowserPreference(guide = true) }
+    var details by rememberSaveable { mutableStateOf(false) }
+    GuidePanel {
+        val summary = settingsByPage[SettingPage.SEARCH].orEmpty().filter {
+            it.key in suggestionKeys && options[it.key]
+        }.joinToString("、") { it.title }
+        SettingLink("本机建议", if (details) "收起" else summary.ifEmpty { "已关闭" }, Glyph.drawable.ic_search) {
+            details = !details
+        }
+        AnimatedVisibility(details) { Column { AddressSuggestions(options) } }
+    }
 }
 
 @Composable
@@ -379,16 +428,13 @@ private fun PrivacyGuide(actions: BrowserActions) {
     val manager = rememberExtensionManager(actions)
     val options = actions.options
     var details by rememberSaveable { mutableStateOf(false) }
-    GuidePanel {
-        SettingsToggle("保存浏览历史", null, options[Option.SAVE_HISTORY]) { options.set(Option.SAVE_HISTORY, it) }
-        SettingsToggle("保存搜索历史", null, options[Option.SAVE_SEARCH_HISTORY]) { options.set(Option.SAVE_SEARCH_HISTORY, it) }
-    }
+    GuidePanel { HistoryOptions(options) }
     GuidePanel {
         PrivateDefault(manager)
         manager.error?.let { ExtensionNote(it) }
         SettingLink("在无痕模式下显示", if (details) "收起" else "书签、历史和主页图标", R.drawable.ic_private_view) {
             details = !details
         }
-        if (details) SettingsSwitches(SettingPage.DATA, actions.options)
+        AnimatedVisibility(details) { Column { SettingsSwitches(SettingPage.DATA, options) } }
     }
 }

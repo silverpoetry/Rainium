@@ -25,6 +25,22 @@ class SourceTests(unittest.TestCase):
         bridge = apply_source.patch_download_controller_java("public class DownloadController {")
         self.assertIn("tab.isOffTheRecord()", bridge)
         self.assertIn("host.offerLinkDownload(page, url, false)", bridge)
+
+    def test_external_downloader_obeys_prompt_and_preserves_manual_choice(self):
+        root = Path(__file__).resolve().parents[2]
+        window = (root / "app/src/main/java/silverpoetry/rainium/SourceWindow.kt").read_text(encoding="utf-8")
+        route = window[window.index("fun chooseDownloader("):window.index("fun bindLibrary(")]
+        for guard in ("if (explicit) return commands.offerLinkDownload(url)", "target == DownloadTarget.Rainium",
+                      "target is DownloadTarget.App", "askBeforeSaving() == false", "State.RESUMED",
+                      "host is LocalNetworkHost"):
+            self.assertLess(route.index(guard), route.index("target.send(host, address)"))
+        shell = (root / "shell/src/main/java/silverpoetry/rainium/window/BrowserActions.kt").read_text(encoding="utf-8")
+        gate = shell[shell.index("fun offerLinkDownload("):shell.index("fun takeDownloadAddress(")]
+        for guard in ("hasForegroundPanel()", "BrowsingMode.REGULAR", "browser.policy.resolve(address)"):
+            self.assertLess(gate.index(guard), gate.index("sendDirect?.invoke(link)"))
+        self.assertLess(gate.index("sendDirect?.invoke(link) == true) return true"), gate.index("run(DOWNLOADS)"))
+        self.assertLess(gate.index("run(DOWNLOADS)"), gate.index("downloadAddress = address"))
+
     def test_engine_version_uses_numeric_chromium_milestone(self):
         pinned = "MAJOR=159\nMINOR=0\nBUILD=8154\nPATCH=112\n"
         self.assertEqual(apply_source.engine_version(pinned), "159.0.8154.112")
@@ -962,7 +978,12 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
         alias_target = targets.split('android_library("rainium_aliases_java")')[1].split("}")[0]
         self.assertNotIn("resources_package", alias_target)
         self.assertIn('":rainium_icons_java"', alias_target)
-        self.assertEqual(len(set(aliases)), 3)
+        self.assertCountEqual(aliases, [
+            f"aliases/silverpoetry/rainium/{module}/R.java"
+            for module in ("design", "feature/search", "scanner", "window")
+        ])
+        for asset in ("scan", "gallery", "flash", "close"):
+            self.assertIn(f"ui/res/drawable/rainium_scanner_scanner_{asset}.xml", bundle)
         for name in aliases:
             self.assertIn(name, alias_target)
             self.assertIn(b"public static final int ", bundle[name])

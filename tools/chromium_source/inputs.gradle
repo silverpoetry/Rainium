@@ -4,7 +4,7 @@ gradle.projectsEvaluated {
     def app = gradle.rootProject.project(':app')
     def modules = [':core:address', ':core:android', ':core:browser', ':core:design',
                    ':core:search', ':data:local', ':engine:chromium', ':feature:documents',
-                   ':feature:downloads', ':feature:player', ':feature:search', ':shell']
+                   ':feature:downloads', ':feature:player', ':feature:scanner', ':feature:search', ':shell']
     app.tasks.register('rainiumRuntimeList') {
         dependsOn ':app:compileDebugKotlin'
         dependsOn modules.collect { it + ':bundleLibRuntimeToJarDebug' }

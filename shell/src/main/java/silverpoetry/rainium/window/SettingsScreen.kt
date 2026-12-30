@@ -50,6 +50,8 @@ import silverpoetry.rainium.design.R as Icons
 import silverpoetry.rainium.feature.search.SearchModel
 import silverpoetry.rainium.search.SearchCatalog
 import silverpoetry.rainium.search.SearchScope
+import silverpoetry.rainium.feature.search.ChooseEngine
+import silverpoetry.rainium.feature.search.SearchIcons
 
 /** Stays in the browser activity so returning from a category never recreates the webpage. */
 @Composable
@@ -196,7 +198,7 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
                 }
             }
         } else SettingsCategory(page, dataPage, { dataPage = it }, if (split) null else ::back,
-            actions, catalog, searchModel, window, bars[window.kind], writing, error, save, edit)
+            actions, searchModel, window, bars[window.kind], writing, error, save, edit)
     }
     val body: @Composable () -> Unit = {
         val direct = root
@@ -305,7 +307,7 @@ private fun SettingsSearch(query: String, onQuery: (String) -> Unit, active: Boo
 @Composable
 private fun SettingsCategory(
     current: SettingPage, dataPage: DataPage?, onDataPage: (DataPage?) -> Unit,
-    back: (() -> Unit)?, actions: BrowserActions, catalog: SearchCatalog?, searchModel: SearchModel?,
+    back: (() -> Unit)?, actions: BrowserActions, searchModel: SearchModel?,
     window: WindowLayout, bar: Toolbar?, writing: Boolean, error: String?,
     save: (Toolbar) -> Unit, edit: (Toolbar, ToolbarSection) -> Unit
 ) {
@@ -327,26 +329,35 @@ private fun SettingsCategory(
                     InterfacePreferences(window, actions.options, bar, writing, save, edit)
                 }
                 SettingPage.SEARCH -> {
-                    SettingsGroup("搜索") {
-                        val engine = catalog?.selected(SearchScope.GLOBAL)?.name
-                        SettingLink("搜索引擎", engine?.let { "默认使用$it" }.orEmpty(),
-                            Icons.drawable.ic_search) { actions.run(BrowserCommand.SEARCH_SETTINGS) }
-                    }
-                    SettingsGroup("历史记录") {
-                        SettingsSwitches(current, actions.options, keys = setOf(Option.SAVE_HISTORY, Option.SAVE_SEARCH_HISTORY))
-                    }
-                    SettingsGroup("输入时显示") {
-                        if (searchModel != null && catalog != null) {
-                            val status by searchModel.state.collectAsState()
-                            SettingsToggle("搜索联想", "会将关键词发给当前搜索引擎。无痕模式和自定义引擎除外。",
-                                catalog.onlineSuggestions, !status.busy) { enabled ->
-                                searchModel.save(catalog.copy(onlineSuggestions = enabled))
+                    if (searchModel != null) {
+                        val status by searchModel.state.collectAsState()
+                        SettingsGroup("搜索引擎") {
+                            val engines = status.catalog
+                            if (engines != null) {
+                                var scope by rememberSaveable { mutableStateOf<SearchScope?>(null) }
+                                SettingLink("默认搜索引擎", engines.selected(SearchScope.GLOBAL).name,
+                                    Icons.drawable.ic_search, !status.busy) { scope = SearchScope.GLOBAL }
+                                SettingLink("主页搜索引擎", if (engines.home == null) "跟随默认"
+                                    else engines.selected(SearchScope.HOME).name, Icons.drawable.ic_home, !status.busy) {
+                                    scope = SearchScope.HOME
+                                }
+                                scope?.let { target ->
+                                    SearchIcons(status.icons) {
+                                        ChooseEngine(engines, target, { scope = null }) {
+                                            scope = null
+                                            if (it != engines) searchModel.save(it)
+                                        }
+                                    }
+                                }
                             }
-                            status.error?.let { Text(it, color = colors.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+                            SettingLink("管理搜索引擎", "添加、编辑和排序", Icons.drawable.ic_search) {
+                                actions.run(BrowserCommand.SEARCH_SETTINGS)
+                            }
                         }
-                        SettingsSwitches(current, actions.options, keys = setOf(
-                            Option.SUGGEST_HISTORY, Option.SUGGEST_BOOKMARKS, Option.SUGGEST_TABS))
+                        SettingsGroup("联网搜索") { SearchSuggestionToggle(searchModel) }
                     }
+                    SettingsGroup("本机建议") { AddressSuggestions(actions.options) }
+                    SettingsGroup("历史记录") { HistoryOptions(actions.options) }
                 }
                 SettingPage.WEB -> {
                     SettingsGroup("默认应用") {
@@ -361,6 +372,28 @@ private fun SettingsCategory(
             }
         }
     }
+}
+
+@Composable
+internal fun SearchSuggestionToggle(model: SearchModel) {
+    val state by model.state.collectAsState()
+    state.catalog?.let { catalog ->
+        SettingsToggle("搜索联想", "输入时向搜索引擎发送关键词。无痕模式和自定义搜索引擎下不发送。",
+            catalog.onlineSuggestions, !state.busy) { model.save(catalog.copy(onlineSuggestions = it)) }
+    }
+    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+}
+
+internal val suggestionKeys = setOf(Option.SUGGEST_HISTORY, Option.SUGGEST_BOOKMARKS, Option.SUGGEST_TABS)
+
+@Composable
+internal fun AddressSuggestions(options: BrowserPreferences) {
+    SettingsSwitches(SettingPage.SEARCH, options, keys = suggestionKeys)
+}
+
+@Composable
+internal fun HistoryOptions(options: BrowserPreferences) {
+    SettingsSwitches(SettingPage.SEARCH, options, keys = setOf(Option.SAVE_HISTORY, Option.SAVE_SEARCH_HISTORY))
 }
 
 @Composable
