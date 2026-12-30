@@ -71,6 +71,7 @@ import org.chromium.url.GURL;
 
 /** Rainium owns the window. Chromium supplies the profile, tabs and a content-only compositor. */
 public final class RainiumActivity extends ComponentActivity implements WindowPort,
+        org.chromium.chrome.browser.ui.extensions.ExtensionInstallDialogBridge.Presenter,
         JavascriptModalDialog.Presenter, ActivityLifecycleDispatcherProvider, ModalDialogManagerHolder,
         DownloadDialogBridge.TargetHost, DownloadPromptHost,
         PlayerTransitionHost, org.chromium.ui.base.WindowAndroid.PageInputs {
@@ -465,6 +466,16 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
             java.util.function.IntConsumer reply) {
         var dialogs = mHost == null ? null : mHost.pageDialogs();
         return dialogs == null ? null : dialogs.color(initial, colors, labels, reply);
+    }
+
+    @Override public boolean presentInstall(
+            org.chromium.content_public.browser.@Nullable WebContents source, String id, String version,
+            android.graphics.Bitmap icon, String title, String positive, String negative, String[] apis,
+            String[] sites, java.util.List<String> warnings, boolean withhold,
+            boolean supportsPrivate, long guard, java.util.function.BiConsumer<Boolean, Boolean> respond) {
+        return mHost != null && !isFinishing() && !isDestroyed() && mHost.presentInstall(source, id,
+                version, icon, title, positive, negative, apis, sites, warnings, withhold,
+                supportsPrivate, guard, respond);
     }
 
     @Override public JavascriptModalDialog.@Nullable Presentation presentScriptDialog(

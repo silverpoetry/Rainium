@@ -2,6 +2,14 @@
 
 主页、导航栏、菜单和标签概览沿用同一组动作图形。用户从主页打开网页、把按钮移到菜单或把平板切到窄窗时，应该一眼认出刚才用过的按钮。
 
+## 启动图标
+
+雨滴和中间的圆环是同一个标志，按统一比例缩放。背景由系统裁切，不在前景里预画圆角或阴影。
+
+- 按 [Android 自适应图标](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive) 的 108 dp 画布和 66 dp 安全区检查裁切。彩色和单色共用中心点 (54, 54)，等比缩至原路径的 96%，轮廓约 48.2 × 59.6 dp。原路径上尖下宽，保留原来的光学中心。
+- 参考 [Apple 应用图标](https://developer.apple.com/design/human-interface-guidelines/app-icons/) 的留白和 [Google Play 图标](https://developer.android.com/distribute/google-play/resources/icon-design-specifications) 的对齐线。雨滴尖端和底部都要留出空间，圆形、圆角方形和主题色图标里的圆环保持清楚。
+- 调整比例时同时更新 Android 的彩色、单色资源和[品牌矢量稿](../design/brand/rainium.svg)。检查启动器、启动页和设置向导，避免在使用处重复缩放。
+
 ## 轮廓和分量
 
 用 [Apple 的图标指南](https://developer.apple.com/design/human-interface-guidelines/icons) 和 [SF Symbols 指南](https://developer.apple.com/design/human-interface-guidelines/sf-symbols) 检查细节、视觉重量和对齐。按 [小米大屏应用 UX 指南](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2041) 的图标组建议控制疏密。小尺寸单独校正线宽和留白，参考 [Material Symbols 的光学尺寸说明](https://developers.google.com/fonts/docs/material_symbols)。下面的参数由 Rainium 自行定义，图形用 Android 矢量路径绘制。

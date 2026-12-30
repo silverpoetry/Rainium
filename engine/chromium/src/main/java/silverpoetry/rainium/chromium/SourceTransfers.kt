@@ -6,6 +6,7 @@ import java.util.function.Consumer
 /** Chromium owns the transfer. Never persist its URLs, native handles or private completions. */
 class SourceTransfers(private val source: SourceTabs) : WebTransfers {
     private class Entry(val task: WebTransfer, val links: DownloadLinks?)
+    private val rates = TransferRates<String>()
     private val entries = mutableMapOf<String, Entry>()
     private val completed = linkedMapOf<String, Pair<TransferReference.Saved, DownloadLinks?>>()
     private val observers = mutableSetOf<() -> Unit>()
@@ -26,7 +27,10 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
         val mode = if (privateMode) BrowsingMode.PRIVATE else BrowsingMode.REGULAR
         if (held.containsKey(guid) || completed.keys.any { it.substringAfterLast(':') == guid }) return
         held[guid] = Held(DownloadReview(++nextReview, name, size.coerceAtLeast(0), origin, mode), reply)
-        if (entries.keys.removeAll { it.substringAfterLast(':') == guid }) notifyObservers()
+        if (entries.keys.removeAll { it.substringAfterLast(':') == guid }) {
+            rates.retain(entries.keys)
+            notifyObservers()
+        }
         reviewChanged()
     }
 
@@ -58,7 +62,7 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
 
     fun update(id: String, name: String, received: Long, total: Long, created: Long, privateMode: Boolean,
                phase: DownloadPhase?, resume: Boolean, links: DownloadLinks?, mediaId: Long,
-               finishedAt: Long, initial: Boolean) {
+               finishedAt: Long, initial: Boolean, sampledAt: Long = System.nanoTime() / 1_000_000L) {
         val mode = if (privateMode) BrowsingMode.PRIVATE else BrowsingMode.REGULAR
         if (phase != null && id in completed) return
         if (held.isNotEmpty()) {
@@ -69,11 +73,15 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
             }
         }
         val old = entries.remove(id)
+        if (phase != DownloadPhase.RUNNING || mode != old?.task?.mode || old.task.created != created) {
+            rates.reset(id)
+        }
         if (!initial && !privateMode && old == null && id !in completed && created >= openedAt &&
             (phase == DownloadPhase.RUNNING || (phase == null && mediaId > 0))) started()
         if (phase != null) {
             val task = WebTransfer(id, name, received.coerceAtLeast(0), total.coerceAtLeast(0), created, mode,
-                phase, resume, if (phase == DownloadPhase.INTERRUPTED) DownloadIssue.INTERRUPTED else null)
+                phase, resume, if (phase == DownloadPhase.INTERRUPTED) DownloadIssue.INTERRUPTED else null,
+                if (phase == DownloadPhase.RUNNING) rates.observe(id, received, sampledAt) else null)
             entries[id] = Entry(task, links)
         } else if (mediaId > 0 && !privateMode) {
             val reference = TransferReference.Saved(mediaId, received.coerceAtLeast(0))
@@ -85,11 +93,13 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
     }
 
     fun removed(id: String) {
+        rates.reset(id)
         completed.remove(id)
         if (entries.remove(id) != null) notifyObservers()
     }
 
     fun close() {
+        rates.retain(emptySet())
         entries.clear()
         completed.clear()
         held.clear()

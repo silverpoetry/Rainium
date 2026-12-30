@@ -133,6 +133,6 @@ final class SourceDownloads implements OfflineContentProvider.Observer,
         mTarget.update(token, item.title, item.receivedBytes, item.totalSizeBytes,
                 item.creationTimeMs, item.isOffTheRecord, phase, item.isResumable,
                 DownloadLinks.resolve(spec(item.originalUrl), spec(item.url), spec(item.referrerUrl)),
-                media, item.completionTimeMs, initial);
+                media, item.completionTimeMs, initial, android.os.SystemClock.elapsedRealtime());
     }
 }

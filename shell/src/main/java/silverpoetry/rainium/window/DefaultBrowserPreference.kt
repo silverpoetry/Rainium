@@ -34,10 +34,10 @@ private fun Context.openDefaultApps() {
 }
 
 @Composable
-internal fun DefaultBrowserPreference() {
+internal fun DefaultBrowserPreference(guide: Boolean = false) {
     val context = LocalContext.current
     if (Build.VERSION.SDK_INT < 29) {
-        SettingLink("默认浏览器", "前往系统设置", R.drawable.ic_page) { context.openDefaultApps() }
+        SettingLink(if (guide) "将 Rainium 设为默认浏览器" else "默认浏览器", "前往系统设置", R.drawable.ic_page) { context.openDefaultApps() }
         return
     }
 
@@ -71,7 +71,8 @@ internal fun DefaultBrowserPreference() {
         useSettings -> "未更改，点此打开系统默认应用设置"
         else -> "在系统中设置"
     }
-    SettingLink("默认浏览器", summary, R.drawable.ic_page, enabled = !pending) {
+    val title = if (!guide) "默认浏览器" else if (held) "Rainium 已是默认浏览器" else "将 Rainium 设为默认浏览器"
+    SettingLink(title, if (guide && !useSettings) "" else summary, R.drawable.ic_page, enabled = !pending) {
         if (pending) return@SettingLink
         if (!useSettings && !held) {
             try {

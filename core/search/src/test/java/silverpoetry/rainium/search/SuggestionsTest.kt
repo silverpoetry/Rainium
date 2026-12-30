@@ -19,5 +19,22 @@ class SuggestionsTest {
             assertNull(value, candidate(value))
         }
         assertEquals("Android 版本", candidate("Android 版本 "))
+        assertEquals("雨", candidate("雨"))
+        assertNull(candidate("r"))
+    }
+
+    @Test fun onlyBuiltInProvidersReceiveTheirOwnQueries() {
+        val engines = SearchCatalog().put(null, "站内搜索", "https://example.org/find?q=%s")
+        assertNull(SuggestionProvider.forEngine(engines.engines.last()))
+        assertNull(SuggestionProvider.forEngine(null))
+        for (engine in Engine.defaults) {
+            assertEquals(engine.id, SuggestionProvider.forEngine(engine)?.name?.lowercase())
+        }
+    }
+
+    @Test fun suggestionsAreDistinctBoundedAndPlainText() {
+        val terms = sequenceOf(" Rain ", "rainy", "RAINY", " ", "rain\nfall", "\u202Eabc", "x".repeat(161))
+        assertEquals(listOf("rainy"), suggestionRows("rain", terms))
+        assertEquals(6, suggestionRows("x", (0..20).asSequence().map(Int::toString)).size)
     }
 }

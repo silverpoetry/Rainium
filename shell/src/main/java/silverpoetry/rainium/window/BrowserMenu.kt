@@ -144,9 +144,6 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                     Row(Modifier.fillMaxWidth().padding(start = 12.dp).heightIn(min = 46.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(if (privateMode) "已允许在无痕模式下运行" else "已启用", Modifier.weight(1f), color = colors.primary, style = MaterialTheme.typography.labelLarge)
-                        if (edit != null && choices.isNotEmpty()) {
-                            TextButton({ edit(ToolbarSection.EXTENSIONS) }) { Text("固定与排序") }
-                        }
                     }
                     if (choices.isEmpty()) Text(
                         when {
@@ -164,14 +161,7 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                                     headlineContent = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                     supportingContent = if (run) null else ({ Text("当前网页不可用") }),
                                     leadingContent = { ExtensionIcon(actions, item) },
-                                    trailingContent = if (edit == null) null else ({
-                                        IconButton({ edit(ToolbarSection.EXTENSIONS) }) {
-                                            Icon(painterResource(R.drawable.ic_tune), "调整 " + item.title + " 的位置")
-                                        }
-                                    }),
-                                    modifier = Modifier.clickable(enabled = run || edit != null) {
-                                        if (run) actions.invoke(item) else edit?.invoke(ToolbarSection.EXTENSIONS)
-                                    },
+                                    modifier = Modifier.clickable(enabled = run) { actions.invoke(item) },
                                     containerColor = Color.Transparent,
                                 )
                             }

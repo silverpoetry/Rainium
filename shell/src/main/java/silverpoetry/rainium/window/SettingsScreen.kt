@@ -47,6 +47,7 @@ import silverpoetry.rainium.browser.BrowserCommand
 import silverpoetry.rainium.browser.Toolbar
 import silverpoetry.rainium.browser.ToolbarKind
 import silverpoetry.rainium.design.R as Icons
+import silverpoetry.rainium.feature.search.SearchModel
 import silverpoetry.rainium.search.SearchCatalog
 import silverpoetry.rainium.search.SearchScope
 
@@ -55,7 +56,7 @@ import silverpoetry.rainium.search.SearchScope
 internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, bars: Map<ToolbarKind, Toolbar>,
     window: WindowLayout, frame: DpSize, hasBars: Boolean, writing: Boolean, error: String?, save: (Toolbar) -> Unit,
     edit: (Toolbar, ToolbarSection) -> Unit, close: () -> Unit,
-    guide: () -> Unit, active: Boolean = true) {
+    guide: () -> Unit, searchModel: SearchModel?, active: Boolean = true) {
     var selected by rememberSaveable { mutableStateOf<SettingPage?>(null) }
     var extensionId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(actions.showExtensionSettings) {
@@ -190,7 +191,7 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
                 }
             }
         } else SettingsCategory(page, dataPage, { dataPage = it }, if (split) null else ::back,
-            actions, catalog, window, bars[window.kind], writing, error, save, edit)
+            actions, catalog, searchModel, window, bars[window.kind], writing, error, save, edit)
     }
     val body: @Composable () -> Unit = {
         SettingsLayout(active, requester, ::back, insets, split, width, destination, index, detail)
@@ -297,7 +298,7 @@ private fun SettingsSearch(query: String, onQuery: (String) -> Unit, active: Boo
 @Composable
 private fun SettingsCategory(
     current: SettingPage, dataPage: DataPage?, onDataPage: (DataPage?) -> Unit,
-    back: (() -> Unit)?, actions: BrowserActions, catalog: SearchCatalog?,
+    back: (() -> Unit)?, actions: BrowserActions, catalog: SearchCatalog?, searchModel: SearchModel?,
     window: WindowLayout, bar: Toolbar?, writing: Boolean, error: String?,
     save: (Toolbar) -> Unit, edit: (Toolbar, ToolbarSection) -> Unit
 ) {
@@ -321,13 +322,21 @@ private fun SettingsCategory(
                 SettingPage.SEARCH -> {
                     SettingsGroup("搜索") {
                         val engine = catalog?.selected(SearchScope.GLOBAL)?.name
-                        SettingLink("搜索引擎与联想", engine?.let { "默认使用$it" }.orEmpty(),
+                        SettingLink("搜索引擎", engine?.let { "默认使用$it" }.orEmpty(),
                             Icons.drawable.ic_search) { actions.run(BrowserCommand.SEARCH_SETTINGS) }
                     }
                     SettingsGroup("历史记录") {
                         SettingsSwitches(current, actions.options, keys = setOf(Option.SAVE_HISTORY, Option.SAVE_SEARCH_HISTORY))
                     }
                     SettingsGroup("输入时显示") {
+                        if (searchModel != null && catalog != null) {
+                            val status by searchModel.state.collectAsState()
+                            SettingsToggle("搜索联想", "会将关键词发给当前搜索引擎。无痕模式和自定义引擎除外。",
+                                catalog.onlineSuggestions, !status.busy) { enabled ->
+                                searchModel.save(catalog.copy(onlineSuggestions = enabled))
+                            }
+                            status.error?.let { Text(it, color = colors.error, modifier = Modifier.padding(horizontal = 16.dp)) }
+                        }
                         SettingsSwitches(current, actions.options, keys = setOf(
                             Option.SUGGEST_HISTORY, Option.SUGGEST_BOOKMARKS, Option.SUGGEST_TABS))
                     }

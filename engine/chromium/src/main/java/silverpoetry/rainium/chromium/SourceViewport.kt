@@ -696,7 +696,7 @@ class SourceViewport(
         if (closed || !active) emptyList() else PrivateExtension.decode(tabs.privateExtensions())
 
     override fun setPrivateAccess(item: PrivateExtension, enable: Boolean) =
-        !closed && active && item.canChange && enable != item.allowed &&
+        !closed && active && item.canChange &&
             tabs.setPrivateAccess(item.id, item.version, enable)
 
     override fun extensionShortcuts() = state.extensionActions

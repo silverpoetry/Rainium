@@ -174,9 +174,9 @@ internal val SiteFeature.label get() = when (this) {
 private fun SiteRuleRow(feature: SiteFeature, value: SiteValue, choose: () -> Unit, change: (SiteRule) -> Unit) {
     val policy = when {
         feature == SiteFeature.AUTO_DARK -> when {
-            value.rule == SiteRule.INHERIT && value.enabled -> "跟随设置 · 夜间自动调暗"
+            value.rule == SiteRule.INHERIT && value.enabled -> "跟随设置 · 浅色网页转深色"
             value.rule == SiteRule.INHERIT -> "跟随设置 · 仅用网站配色"
-            value.enabled -> "夜间自动调暗"
+            value.enabled -> "系统开启深色模式时转为深色"
             else -> "仅用网站配色"
         }
         value.asks -> "默认"

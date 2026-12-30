@@ -243,6 +243,33 @@ def patch_open_target(text):
 
 
 def patch_download_notice(text):
+    # The notification service also runs without an Activity. Observe its byte
+    # updates independently and never retain an incognito or finished sample.
+    key = "public final class DownloadNotificationFactory {"
+    text = once(text, key, key + """
+    private static final silverpoetry.rainium.browser.TransferRates<Integer> sRates =
+            new silverpoetry.rainium.browser.TransferRates<>();
+""")
+    key = "        String contentText;"
+    text = once(text, key, """        if (downloadStatus != DownloadNotificationService.DownloadStatus.IN_PROGRESS
+                || downloadUpdate.getIsOffTheRecord() || downloadUpdate.getIsDownloadPending()) {
+            synchronized (sRates) { sRates.reset(notificationId); }
+        }
+""" + key)
+    key = "                    contentText = StringUtils.getProgressTextForUi(progress);"
+    text = once(text, key, key + """
+                    if (!downloadUpdate.getIsOffTheRecord() && notificationId != -1
+                            && progress.unit == org.chromium.components.offline_items_collection.OfflineItemProgressUnit.BYTES) {
+                        long now = android.os.SystemClock.elapsedRealtime();
+                        Long speed;
+                        synchronized (sRates) {
+                            speed = sRates.observe(notificationId, progress.value, now).at(now);
+                        }
+                        if (speed != null) {
+                            contentText = android.text.format.Formatter.formatShortFileSize(context, speed)
+                                    + "/s  ·  " + contentText;
+                        }
+                    }""")
     # A click goes directly to Rainium. Do not replace pause/resume/cancel, the
     # transient notification owner or the incognito redaction above.
     key = "        return builder.build();"
@@ -919,6 +946,8 @@ def patch_js_tab(text):
 # conversions and Chromium's install dialog. No web-exposed API is added.
 EXTENSION_UTIL = "chrome/browser/ui/android/extensions/java/src/org/chromium/chrome/browser/ui/extensions/ExtensionUtilBridge.java"
 EXTENSION_NATIVE = "chrome/browser/ui/android/extensions/extension_util_bridge.cc"
+INSTALL_ANDROID = "chrome/browser/ui/android/extensions/extension_install_dialog_view_android.cc"
+INSTALL_JAVA = EXTENSION_UTIL.replace("ExtensionUtilBridge", "ExtensionInstallDialogBridge")
 EXTENSION_PREFS = "extensions/browser/extension_prefs.cc"
 EXTENSION_UPDATER = "chrome/browser/extensions/updater/extension_updater.cc"
 
@@ -1068,6 +1097,10 @@ def patch_extension_util(text):
         return ExtensionUtilBridgeJni.get().extensionInventory(profile);
     }
 
+    public static String optionsUrl(Profile profile, String id, String version) {
+        return ExtensionUtilBridgeJni.get().optionsUrl(profile, id, version);
+    }
+
     public static boolean changeExtension(Profile profile, String id, String version, String command) {
         return ExtensionUtilBridgeJni.get().changeExtension(profile, id, version, command);
     }
@@ -1116,6 +1149,8 @@ def patch_extension_util(text):
                 @JniType("std::vector<int64_t>") long[] times, @JniType("base::OnceClosure") Runnable finished);
         @JniType("std::vector<std::string>") List<String> extensionInventory(
                 @JniType("Profile*") Profile profile);
+        @JniType("std::string") String optionsUrl(@JniType("Profile*") Profile profile,
+                @JniType("std::string") String id, @JniType("std::string") String version);
         boolean changeExtension(@JniType("Profile*") Profile profile, @JniType("std::string") String id,
                 @JniType("std::string") String version, @JniType("std::string") String command);
         @JniType("std::vector<std::string>") List<String> privateExtensions(
@@ -1138,15 +1173,115 @@ def patch_extension_util(text):
 """)
 
 
+def patch_install_scope(text):
+    key = '#include "extensions/common/extension.h"'
+    text = once(text, key, key + """
+#include "extensions/common/manifest_handlers/permissions_parser.h"
+#include "extensions/common/permissions/permission_set.h"
+#include "extensions/common/manifest_handlers/incognito_info.h" """.rstrip())
+    key = "  Java_ExtensionInstallDialogBridge_buildDialog("
+    return once(text, key, """  const auto* extension = prompt_->extension();
+  if (extension && extension->is_extension() && !prompt_->requires_parent_permission() &&
+      prompt_->type() == InstallPromptData::INSTALL_PROMPT &&
+      !prompt_->GetAcceptButtonLabel().empty()) {
+    const auto& required = PermissionsParser::GetRequiredPermissions(extension);
+    const auto apis = required.GetAPIsAsStrings();
+    std::vector<std::string> sites;
+    for (const auto& pattern : required.effective_hosts())
+      sites.push_back(pattern.GetAsString());
+    Java_ExtensionInstallDialogBridge_installScope(
+        env, java_object_, web_contents_ ? web_contents_->GetJavaWebContents()
+                                        : base::android::ScopedJavaLocalRef<jobject>(),
+        extension->id(), extension->VersionString(),
+        std::vector<std::string>(apis.begin(), apis.end()), sites,
+        IncognitoInfo::IsIncognitoAllowed(extension));
+  }
+""" + key)
+
+
+def patch_install_dialog(text):
+    # Reuse the original JNI response and site-withholding control. The
+    # enterprise, re-enable and optional runtime permission flows stay intact.
+    key = "import org.chromium.ui.UiUtils;"
+    text = once(text, key, "import org.chromium.content_public.browser.WebContents;\n" + key)
+    key = "    private final Context mContext;"
+    text = once(text, key, key + """
+    public interface Presenter {
+        boolean presentInstall(org.chromium.content_public.browser.@Nullable WebContents source,
+                String id, String version, Bitmap icon, String title, String positive, String negative,
+                String[] apis, String[] sites, java.util.List<String> warnings, boolean withhold,
+                boolean supportsPrivate, long guard, java.util.function.BiConsumer<Boolean, Boolean> respond);
+    }
+    private org.chromium.content_public.browser.@Nullable WebContents mSource;
+    private String mExtensionId = "";
+    private String mExtensionVersion = "";
+    private String[] mApis = new String[0];
+    private String[] mSites = new String[0];
+    private boolean mSupportsPrivate;
+    private final java.util.List<String> mWarnings = new java.util.ArrayList<>();
+    private @Nullable Bitmap mInstallIcon;
+    private String mTitle = "";
+    private String mPositive = "";
+    private String mNegative = "";
+
+    @CalledByNative
+    private void installScope(@Nullable WebContents source,
+            @JniType("std::string") String id, @JniType("std::string") String version,
+            @JniType("std::vector<std::string>") String[] apis,
+            @JniType("std::vector<std::string>") String[] sites, boolean supportsPrivate) {
+        mSource = source;
+        mExtensionId = id;
+        mExtensionVersion = version;
+        mApis = apis;
+        mSites = sites;
+        mSupportsPrivate = supportsPrivate;
+    }
+""")
+    key = "        Drawable iconDrawable = new BitmapDrawable(mContext.getResources(), iconBitmap);"
+    text = once(text, key, """        mInstallIcon = iconBitmap;
+        mTitle = title;
+        mPositive = acceptButtonLabel;
+        mNegative = cancelButtonLabel;
+""" + key)
+    key = "        // Add the permissions heading."
+    text = once(text, key, r"""        for (int i = 0; i < permissionsText.length; i++) {
+            String warning = permissionsText[i];
+            if (!permissionsVisibleDetails[i].isEmpty()) warning += "\n" + permissionsVisibleDetails[i];
+            if (!permissionsDetails[i].isEmpty()) warning += "\n" + permissionsDetails[i];
+            mWarnings.add(warning);
+        }
+""" + key)
+    key = "        mModalDialogManager.showDialog(mDialogModel, ModalDialogManager.ModalDialogType.TAB);"
+    return once(text, key, """        if (mContext instanceof Presenter presenter && !mExtensionId.isEmpty()
+                && mJustificationInputText == null && mInstallIcon != null) {
+            PropertyModel model = mDialogModel;
+            boolean showing = presenter.presentInstall(mSource, mExtensionId, mExtensionVersion,
+                    mInstallIcon, mTitle, mPositive, mNegative, mApis, mSites, mWarnings,
+                    mOnClickRadioButton != null, mSupportsPrivate, UiUtils.PROMPT_INPUT_PROTECTION_SHORT_DELAY_MS,
+                    (accepted, withhold) -> {
+                        if (mNative == null) return;
+                        if (mOnClickRadioButton != null) mOnClickRadioButton.setChecked(withhold);
+                        onDismiss(model, accepted ? DialogDismissalCause.POSITIVE_BUTTON_CLICKED
+                                                  : DialogDismissalCause.NEGATIVE_BUTTON_CLICKED);
+                    });
+            if (!showing) onDismiss(model, DialogDismissalCause.NEGATIVE_BUTTON_CLICKED);
+            return;
+        }
+""" + key)
+
+
 def patch_private_extensions(text):
-    # Keep Chromium's saved grants per extension. Apply the profile switch
-    # before building renderer and preference maps, including cold startup.
+    # The former master switch was never consent to run *all* extensions.
+    # Start inheritance off. The explicit Chromium choice always wins.
     text = once(text, "  registry->RegisterDictionaryPref(pref_names::kExtensions);",
-                '  registry->RegisterBooleanPref("rainium.private_extensions", false);\n'
+                '  registry->RegisterBooleanPref("rainium.private_extensions_default", false);\n'
                 "  registry->RegisterDictionaryPref(pref_names::kExtensions);")
     text = once(text, "  return ReadPrefAsBooleanAndReturn(extension_id, kPrefIncognitoEnabled);",
-                '  return prefs_->GetBoolean("rainium.private_extensions") &&\n'
-                '         ReadPrefAsBooleanAndReturn(extension_id, kPrefIncognitoEnabled);')
+                """  bool saved = false;
+  if (ReadPrefAsBoolean(extension_id, kPrefIncognitoEnabled, &saved))
+    return saved;
+  return GetExtensionPref(extension_id) != nullptr &&
+         prefs_->GetBoolean("rainium.private_extensions_default");""")
     return once(text, """  if (!IsolatedModeReplacesIncognito()) {
     extension_pref_value_map_->SetExtensionIncognitoState(extension_id,
                                                           enabled);""",
@@ -3172,6 +3307,8 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
             "193e6a0d88cd505eb683cba41d4509785e235310560d52b23c8bf394e0430972",
     })
     lab.PINS[HISTORY_TAB] = "f11b9146060c3aba25dcc893e61b10177f19e0fd2f9ed60a6c906596db094ad3"
+    lab.PINS[INSTALL_ANDROID] = "5b2ebe18fa3cde06bc225d4dccf3c3c6801ea5185e873d1c0010f8c72af4b4ec"
+    lab.PINS[INSTALL_JAVA] = "a22171689a104bb321eb5b8e484edaa5e1eea9e60aa583b36f2383f28355e463"
     lab.PINS[EXTENSION_UTIL] = "d9da904d88ff7d780d3e7e0e9826ca4033c389129b61b859ac235c43e77f1d04"
     lab.PINS[EXTENSION_UPDATER] = "82c7e4aa919b689c8b3963a15a4406942b338d29fd86bf433ec929bc2564e512"
     lab.PINS[EXTENSION_PREFS] = "8d36e7cd00d6ca4770a47b83a8f2300f5d57d9dcc715379910c849d757877a25"
@@ -3290,6 +3427,8 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
             base[BUNDLE_CHECK], changes.pop(folder / "builtin_identity.inc").decode()).encode(),
         Path(BUNDLE_LOCATION): patch_bundle_location(base[BUNDLE_LOCATION]).encode(),
         Path(HISTORY_TAB): (patch_history_tab(base[HISTORY_TAB]) if embedded else base[HISTORY_TAB]).encode(),
+        Path(INSTALL_ANDROID): (patch_install_scope(base[INSTALL_ANDROID]) if embedded else base[INSTALL_ANDROID]).encode(),
+        Path(INSTALL_JAVA): (patch_install_dialog(base[INSTALL_JAVA]) if embedded else base[INSTALL_JAVA]).encode(),
         Path(EXTENSION_UTIL): patch_extension_util(base[EXTENSION_UTIL]).encode(),
         Path(EXTENSION_PREFS): patch_private_extensions(patch_extension_prefs(base[EXTENSION_PREFS])).encode(),
         Path(EXTENSION_UPDATER): (patch_auto_updates(base[EXTENSION_UPDATER]) if embedded

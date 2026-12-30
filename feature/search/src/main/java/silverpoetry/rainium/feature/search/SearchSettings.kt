@@ -4,7 +4,6 @@ import silverpoetry.rainium.design.browserVerticalScroll
 import silverpoetry.rainium.design.BrowserProgress
 import silverpoetry.rainium.design.LocalMiuix
 import silverpoetry.rainium.design.MiuixLink
-import silverpoetry.rainium.design.MiuixToggle
 import silverpoetry.rainium.design.PreferenceScaffold
 
 import silverpoetry.rainium.design.BrowserDialog
@@ -16,8 +15,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -123,21 +120,6 @@ private fun CatalogContent(catalog: SearchCatalog, motion: ReorderMotion, save: 
                 Option(R.drawable.ic_home, "主页搜索引擎",
                     if (catalog.home == null) "跟随默认" else catalog.selected(SearchScope.HOME).name) {
                     open("home", null)
-                }
-            }
-            if (LocalContext.current.applicationContext is SuggestionSource) SettingGroup("搜索建议") {
-                val description = "开启后，普通标签页输入的关键词会发给百度。无痕模式不使用。"
-                val toggle = { value: Boolean -> save(catalog.copy(onlineSuggestions = value)) }
-                if (LocalMiuix.current) MiuixToggle("百度搜索联想", description, catalog.onlineSuggestions, true, toggle)
-                else Row(Modifier.fillMaxWidth().toggleable(catalog.onlineSuggestions, role = Role.Switch, onValueChange = toggle)
-                    .padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Symbol(R.drawable.ic_bulb)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text("百度搜索联想", style = MaterialTheme.typography.titleMedium)
-                        Text(description, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(catalog.onlineSuggestions, onCheckedChange = null)
                 }
             }
         }

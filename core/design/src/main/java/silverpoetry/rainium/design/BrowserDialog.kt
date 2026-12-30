@@ -45,7 +45,7 @@ fun BrowserDialog(
     bodyScrolls: Boolean = false,
     secure: Boolean = false,
 ) {
-    BrowserModal(onDismissRequest, secure = secure) { compact, width, height ->
+    BrowserModal(onDismissRequest, secure = secure, blur = false) { compact, width, height ->
         val colors = MaterialTheme.colorScheme
         val type = MaterialTheme.typography
         val miuix = LocalMiuix.current
@@ -96,12 +96,12 @@ fun BrowserDialog(
  * other prompts. The dimensions are the available window before content. */
 @Composable
 fun BrowserModal(
-    onDismissRequest: () -> Unit, secure: Boolean = false, maxBodyWidth: Dp = 448.dp,
+    onDismissRequest: () -> Unit, secure: Boolean = false, maxBodyWidth: Dp = 448.dp, blur: Boolean = true,
     content: @Composable (compact: Boolean, width: Dp, height: Dp) -> Unit,
 ) {
     val outside by rememberUpdatedState(onDismissRequest)
     if (LocalMiuix.current && !secure) {
-        GlassModal(onDismissRequest, maxBodyWidth, content)
+        GlassModal(onDismissRequest, maxBodyWidth, blur, content)
         return
     }
     Dialog(
@@ -120,7 +120,7 @@ fun BrowserModal(
                 window?.setWindowAnimations(0)
                 onDispose { }
             }
-            BrowserOverlayHost(blur = false) { GlassModal(onDismissRequest, maxBodyWidth, content) }
+            BrowserOverlayHost(blur = false) { GlassModal(onDismissRequest, maxBodyWidth, false, content) }
         } else {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
                 Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { outside() } })
@@ -149,7 +149,7 @@ private val LocalModalClose = compositionLocalOf<((() -> Unit) -> Unit)?> { null
 
 @Composable
 private fun GlassModal(
-    onDismissRequest: () -> Unit, maxBodyWidth: Dp,
+    onDismissRequest: () -> Unit, maxBodyWidth: Dp, blur: Boolean,
     content: @Composable (Boolean, Dp, Dp) -> Unit,
 ) {
     val outside by rememberUpdatedState(onDismissRequest)
@@ -163,9 +163,8 @@ private fun GlassModal(
             finishing = null
             action?.invoke()
         },
-        // Let MIUIX animate a single scrim and include it in the glass sample.
-        // Menus and transient messages have their own non-modal hosts.
-        backdrop = overlayBackdrop(), renderInRootScaffold = false,
+        // Confirmations must stay opaque even over extension windows and SurfaceViews.
+        backdrop = overlayBackdrop(sample = blur), renderInRootScaffold = false,
         maxWidth = maxBodyWidth, insideMargin = DpSize.Zero,
         containerColor = modalSurfaceColor(),
     ) {

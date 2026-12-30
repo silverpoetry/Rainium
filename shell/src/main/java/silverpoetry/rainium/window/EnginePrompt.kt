@@ -38,6 +38,10 @@ fun extensionPrompt(review: ExtensionReview?, present: Boolean = false, complete
 @Composable
 fun EnginePrompt(request: BrowserPrompt, extensionIcon: android.graphics.Bitmap? = null,
     brandIcon: Int? = null, dismiss: () -> Unit) {
+    request.install?.let { consent ->
+        key(request) { ExtensionInstallDialog(request, consent, dismiss) }
+        return
+    }
     request.downloadBytes?.let { size ->
         DownloadOffer(request, size, dismiss)
         return

@@ -300,13 +300,42 @@ bool SelectionPopupController::ShowSelectionMenu(
         self.assertIn("!managed && !incognito", target)
         self.assertIn("index >= paths.size()", target)
         self.assertNotIn("OVERWRITE", target)
-        notice = apply_source.patch_download_notice("        return builder.build();")
+        notice = apply_source.patch_download_notice(
+            "public final class DownloadNotificationFactory {\n"
+            "        String contentText;\n"
+            "                    contentText = StringUtils.getProgressTextForUi(progress);\n"
+            "        return builder.build();")
+        self.assertIn("OfflineItemProgressUnit.BYTES", notice)
+        self.assertIn("sRates.reset(notificationId)", notice)
+        self.assertIn("sRates.observe(notificationId, progress.value, now)", notice)
+        self.assertIn("if (!downloadUpdate.getIsOffTheRecord() && notificationId != -1", notice)
+        self.assertIn("progress.value, now).at(now)", notice)
+        self.assertIn("elapsedRealtime()", notice)
         self.assertIn("getIsTransient()", notice)
         self.assertIn("getIsOffTheRecord()", notice)
         self.assertIn("IntentUtils.addTrustedIntentExtras(show)", notice)
         self.assertIn("RainiumActivity.class", notice)
         self.assertNotIn("getFileName", notice)
         self.assertNotIn("getOriginalUrl", notice)
+
+    def test_regular_install_uses_chromium_scope_and_result(self):
+        scope = apply_source.patch_install_scope(
+            '#include "extensions/common/extension.h"\n'
+            '  Java_ExtensionInstallDialogBridge_buildDialog(')
+        for token in ("!prompt_->requires_parent_permission()", "InstallPromptData::INSTALL_PROMPT",
+                      "GetRequiredPermissions", "required.effective_hosts()", "IsIncognitoAllowed"):
+            self.assertIn(token, scope)
+        dialog = apply_source.patch_install_dialog(
+            "import org.chromium.ui.UiUtils;\n"
+            "    private final Context mContext;\n"
+            "        Drawable iconDrawable = new BitmapDrawable(mContext.getResources(), iconBitmap);\n"
+            "        // Add the permissions heading.\n"
+            "        mModalDialogManager.showDialog(mDialogModel, ModalDialogManager.ModalDialogType.TAB);")
+        for token in ("mJustificationInputText == null", "mWarnings.add(warning)",
+                      "mOnClickRadioButton.setChecked(withhold)", "if (mNative == null) return;",
+                      "if (!showing) onDismiss(model, DialogDismissalCause.NEGATIVE_BUTTON_CLICKED)"):
+            self.assertIn(token, dialog)
+        self.assertLess(dialog.index("presenter.presentInstall"), dialog.index("mModalDialogManager.showDialog"))
 
     def test_web_darkening_does_not_depend_on_a_chrome_experiment(self):
         sample = ("import org.chromium.chrome.browser.flags.ChromeFeatureList;\n"

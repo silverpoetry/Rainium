@@ -145,10 +145,11 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
             state.matchesOpenPage(matches, visit.url, browser::matchesDocument)
     }
 
-    val suggestions = if (catalog?.onlineSuggestions == true) {
-        rememberSuggestions(suggestionQuery(query, true, state.selected?.mode == BrowsingMode.REGULAR,
-            sharedText != null || showUrl, text.composition != null, !text.selection.collapsed))
-    } else emptyList()
+    val suggestions = rememberSuggestions(SuggestionProvider.forEngine(currentEngine),
+        suggestionQuery(query, catalog?.onlineSuggestions == true && !chooseEngine,
+            state.selected?.mode == BrowsingMode.REGULAR, sharedText != null || showUrl,
+            text.composition != null, !text.selection.collapsed))
+    val suggestionLabel = "${currentEngine?.name.orEmpty()}建议"
 
     fun submit() {
         val target = catalog?.let { engines ->
@@ -461,12 +462,12 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
                                     val engine = catalog?.engines?.firstOrNull { it.id == current }
                                     if (engine != null && navigate(engine.search(term))) dismiss()
                                     else error = "搜索引擎不可用"
-                                }.readOnlyLabel(term, "百度联想").heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                                }.readOnlyLabel(term, suggestionLabel).heightIn(min = 48.dp).padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Icon(painterResource(Icons.drawable.ic_search), null, Modifier.size(20.dp))
                                     Text(term, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("百度联想", style = MaterialTheme.typography.labelSmall,
+                                    Text(suggestionLabel, style = MaterialTheme.typography.labelSmall,
                                         color = colors.onSurfaceVariant)
                                 }
                             }

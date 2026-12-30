@@ -41,6 +41,12 @@ class BrowserPrompt(
         }
     }
 
+    var install: InstallConsent? = null
+        private set
+    fun withInstall(consent: InstallConsent) = apply {
+        if (callback != null) install = consent
+    }
+
     var applications: AppSelection? = null
         private set
 
@@ -60,6 +66,7 @@ class BrowserPrompt(
         input = null
         extension = null
         sameExtension = false
+        install = null
         applications = null
         devices?.close()
         devices = null

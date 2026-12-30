@@ -2,6 +2,13 @@ package silverpoetry.rainium.window
 
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -89,74 +96,73 @@ private fun ManagerError(manager: ExtensionManager) {
 }
 
 @Composable
-internal fun PrivateExtensionGroup(manager: ExtensionManager, individual: Boolean = true) {
-    val registry = manager.inventory
-    val enabled = registry?.privateEnabled == true
-    SettingsGroup("无痕浏览") {
-        SettingsToggle("允许使用扩展", if (enabled) "仅运行已单独允许的扩展" else "所有扩展均停用并隐藏",
-            enabled, registry != null && !manager.busy) { allow ->
-            manager.perform { manager.actions.allowPrivateExtensions(allow) }
-        }
-        if (individual && enabled) registry.items.forEach { entry ->
-            key(entry.item.id) { PrivateGrant(manager, entry, entry.item.name) }
-        }
-    }
-    if (enabled) ExtensionNote("允许的扩展可能读取和保存无痕网页内容。更改后请刷新已打开的网页。")
+internal fun PrivateExtensionGroup(manager: ExtensionManager) {
+    SettingsGroup("扩展") { PrivateDefault(manager) }
     ManagerError(manager)
 }
 
 @Composable
-private fun PrivateGrant(manager: ExtensionManager, entry: ManagedExtension, label: String) {
-    val allowed = manager.inventory?.privateEnabled == true
-    val note = when {
-        !entry.item.supported -> "此扩展不支持无痕浏览"
-        !allowed -> "请先在扩展管理中允许无痕使用"
-        !entry.enabled -> "扩展已停用"
-        else -> null
-    }
-    SettingsToggle(label, note, allowed && entry.enabled && entry.item.allowed, allowed && entry.canAllowPrivate && !manager.busy) {
-        manager.grant(entry, it)
+internal fun PrivateDefault(manager: ExtensionManager) {
+    val registry = manager.inventory
+    SettingsToggle("无痕模式默认启用扩展", "单独设置过的扩展不受影响",
+        registry?.privateEnabled == true, registry != null && !manager.busy) { allow ->
+        manager.perform { manager.actions.allowPrivateExtensions(allow) }
     }
 }
 
 private data class Recommendation(val name: String, val description: String, val slug: String,
-    val translation: Boolean = false) {
+    val tint: Color, val glyph: Int) {
     val id get() = slug.substringAfterLast('/')
     val url get() = "https://chromewebstore.google.com/detail/$slug?hl=zh-CN"
 }
 
 private val recommendations = listOf(
-    Recommendation("沉浸式翻译", "双语对照，原文将发送给所选翻译服务",
-        "immersive-translate-ai-we/bpoadfkcbjbfhfodiogcnhhhpibjhbnh", translation = true),
-    Recommendation("Dark Reader", "为网站自定义亮度、对比度和配色",
-        "dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh"),
+    Recommendation("uBlock Origin Lite", "按规则拦截广告和跟踪器",
+        "ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh", Color(0xFFBD4546), R.drawable.ic_private_view),
+    Recommendation("沉浸式翻译", "双语对照，原文会发给翻译服务",
+        "immersive-translate-ai-we/bpoadfkcbjbfhfodiogcnhhhpibjhbnh", Color(0xFFCE488A), R.drawable.ic_page),
+    Recommendation("Dark Reader", "为不同网站调节亮度与对比度",
+        "dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh", Color(0xFF444778), R.drawable.ic_display),
+    Recommendation("SponsorBlock", "跳过社区标记的视频赞助片段",
+        "sponsorblock-for-youtube/mnjggcdmjocbbbhaepdhchncahnbgone", Color(0xFF098775), R.drawable.ic_playback),
 )
 
 @Composable
 internal fun ExtensionSuggestions(manager: ExtensionManager, open: (String) -> Unit) {
-    val installed = manager.inventory?.items?.map { it.item.id } ?: return
-    val available = recommendations.filterNot { it.id in installed }
-    if (available.isEmpty()) return
-    SettingsGroup("推荐扩展") {
-        for (item in available) {
-            val colors = MaterialTheme.colorScheme
-            Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "在商店中查看") { open(item.url) }
-                .padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                val tint = if (item.translation) Color(0xFFD04C87) else Color(0xFF41477B)
-                Box(Modifier.size(38.dp).background(tint, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                    if (item.translation) Text("译", style = MaterialTheme.typography.titleLarge,
-                        color = Color.White, fontWeight = FontWeight.Medium)
-                    else Canvas(Modifier.size(23.dp)) {
-                        drawCircle(Color(0xFFFFDF94))
-                        drawCircle(tint, size.width * .42f, center + Offset(size.width * .18f, -size.height * .18f))
+    val installed = manager.inventory?.items?.map { it.item.id }.orEmpty()
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        recommendations.forEachIndexed { index, item ->
+            val exists = item.id in installed
+            val radius = 23.dp
+            val shape = RoundedCornerShape(
+                if (index == 0) radius else 6.dp, if (index == 0) radius else 6.dp,
+                if (index == recommendations.lastIndex) radius else 6.dp,
+                if (index == recommendations.lastIndex) radius else 6.dp)
+            Row(Modifier.fillMaxWidth().clip(shape).background(colors.surfaceContainerLowest.copy(alpha = .92f))
+                .clickable(role = Role.Button, onClickLabel = "在商店中查看") { open(item.url) }
+                .padding(horizontal = 14.dp, vertical = 17.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(42.dp).background(Brush.linearGradient(listOf(
+                    androidx.compose.ui.graphics.lerp(item.tint, Color.White, .23f), item.tint)),
+                    RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                    when (item.glyph) {
+                        R.drawable.ic_page -> Text("译", style = MaterialTheme.typography.titleLarge,
+                            color = Color.White, fontWeight = FontWeight.Medium)
+                        R.drawable.ic_display -> Canvas(Modifier.size(24.dp)) {
+                            drawCircle(Color(0xFFFFDF94))
+                            drawCircle(item.tint, size.width * .42f, center + Offset(size.width * .18f, -size.height * .18f))
+                        }
+                        else -> Icon(painterResource(item.glyph), null, Modifier.size(25.dp), tint = Color.White)
                     }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(item.name, style = MaterialTheme.typography.titleMedium)
+                    Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                     Text(item.description, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-                Text("查看", color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                Text(if (exists) "已添加" else "＋ 添加", Modifier.background(
+                    colors.primary.copy(alpha = .1f), CircleShape).padding(horizontal = 12.dp, vertical = 8.dp),
+                    color = colors.primary, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -171,38 +177,82 @@ internal fun ExtensionCenter(actions: BrowserActions, back: (() -> Unit)?, close
     val registry = manager.inventory
     val selected = registry?.items?.find { it.item.id == target }
     fun open(url: String) {
-        if (actions.visitExtension(url)) close() else manager.error = "无法打开扩展商店"
+        if (actions.visitExtension(url)) close() else manager.error = "无法打开此页面"
     }
-    val listScroll = rememberScrollState()
+    var discover by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val mine = rememberScrollState()
+    val storeScroll = rememberScrollState()
     LaunchedEffect(registry, target, manager.busy) {
         if (registry != null && target != null && selected == null && !manager.busy) select(null)
     }
     SettingsStack(selected?.let { ExtensionRoute(it.item.id) }, onBack = { select(null) }, index = {
-        SettingsPageFrame("扩展管理", "返回设置", back, scrollState = listScroll,
+        SettingsPageFrame("扩展管理", "返回设置", back, scrollState = if (discover) storeScroll else mine,
             glassEnabled = actions.options[Option.DOCK_BLUR]) {
             ExtensionColumn {
-                if (registry != null) {
-                    val count = registry.items.count { it.enabled }
-                    SettingsGroup("已安装 ${registry.items.size}  ·  已启用 $count") {
-                        if (registry.items.isEmpty()) Text("尚未安装扩展", Modifier.padding(18.dp))
-                        registry.items.forEach { entry ->
-                            key(entry.item.id) {
-                                ExtensionIdentity(manager, entry, details = { select(entry.item.id) })
-                            }
+                val colors = MaterialTheme.colorScheme
+                Row(Modifier.fillMaxWidth().background(colors.onSurface.copy(alpha = .065f), CircleShape).padding(4.dp)) {
+                    listOf("我的扩展", "发现").forEachIndexed { index, label ->
+                        val active = discover == (index == 1)
+                        Box(Modifier.weight(1f).clip(CircleShape)
+                            .background(if (active) colors.surfaceContainerLowest else Color.Transparent)
+                            .selectable(active, role = Role.Tab) { discover = index == 1 }.heightIn(min = 42.dp),
+                            contentAlignment = Alignment.Center) {
+                            Text(label, style = MaterialTheme.typography.titleSmall,
+                                color = if (active) colors.primary else colors.onSurfaceVariant)
                         }
                     }
                 }
-                PrivateExtensionGroup(manager, individual = false)
-                SettingsGroup("获取扩展") {
-                    ExtensionCatalog.entries.forEach { store ->
-                        SettingLink(store.label, "", R.drawable.ic_extensions) { open(store.url) }
+                ManagerError(manager)
+                if (discover) {
+                    ExtensionSuggestions(manager, ::open)
+                    SettingsGroup("扩展商店") {
+                        ExtensionCatalog.entries.forEach { store ->
+                            SettingLink(store.label, "", R.drawable.ic_extensions) { open(store.url) }
+                        }
                     }
-                    SettingLink("检查扩展更新", "", R.drawable.ic_refresh, action = updates)
-                }
-                ExtensionSuggestions(manager, ::open)
-                SettingsGroup("开发者") {
-                    SettingLink("扩展开发工具", "加载已解压的扩展、检查后台服务", R.drawable.ic_tune) {
-                        if (actions.extensionTools()) close() else manager.error = "无法打开扩展开发工具"
+                } else {
+                    if (registry == null && manager.error == null) {
+                        silverpoetry.rainium.design.BrowserProgress(Modifier.fillMaxWidth())
+                    } else if (registry != null) {
+                        if (registry.items.size >= 5 || query.isNotEmpty()) {
+                            silverpoetry.rainium.design.BrowserField(value = query, onValueChange = { query = it },
+                                modifier = Modifier.fillMaxWidth(), singleLine = true, label = "搜索已安装的扩展")
+                        }
+                        val shown = registry.items.filter { it.item.name.contains(query.trim(), ignoreCase = true) }
+                        if (shown.isEmpty()) {
+                            Column(Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(painterResource(R.drawable.ic_extensions), null, Modifier.size(48.dp), colors.primary)
+                                Text(if (query.isBlank()) "还没有扩展" else "没有匹配的扩展",
+                                    Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium)
+                                TextButton({ if (query.isNotBlank()) query = "" else discover = true }) {
+                                    Text(if (query.isNotBlank()) "显示全部" else "发现扩展")
+                                }
+                            }
+                        } else {
+                            SettingsGroup("已安装 ${registry.items.size}  ·  已启用 ${registry.items.count { it.enabled }}") {
+                                shown.forEach { entry ->
+                                    key(entry.item.id) {
+                                        ExtensionIdentity(manager, entry, details = { select(entry.item.id) }) {
+                                            Box(Modifier.semantics { contentDescription = "启用" + entry.item.name }) {
+                                                silverpoetry.rainium.design.BrowserSwitch(entry.enabled,
+                                                    if (entry.canChange && !manager.busy) ({ enable ->
+                                                        manager.perform { actions.changeExtension(entry.item,
+                                                            if (enable) ExtensionChange.ENABLE else ExtensionChange.DISABLE) }
+                                                    }) else null)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    SettingsGroup("管理") {
+                        SettingLink("检查扩展更新", "", R.drawable.ic_refresh, action = updates)
+                        SettingLink("扩展开发工具", "加载已解压的扩展、检查后台服务", R.drawable.ic_tune) {
+                            if (actions.extensionTools()) close() else manager.error = "无法打开扩展开发工具"
+                        }
                     }
                 }
             }
@@ -211,7 +261,9 @@ internal fun ExtensionCenter(actions: BrowserActions, back: (() -> Unit)?, close
         val entry = registry?.items?.find { it.item.id == route.id }
         SettingsPageFrame("扩展详情", "扩展管理", { select(null) }, scrollState = rememberScrollState(),
             glassEnabled = actions.options[Option.DOCK_BLUR]) {
-            if (entry != null) ExtensionColumn { ExtensionProfile(manager, entry) { select(null) } }
+            if (entry != null) ExtensionColumn {
+                ExtensionProfile(manager, entry, updates, ::open, close) { select(null) }
+            }
         }
     }
 }
@@ -238,59 +290,147 @@ internal fun ExtensionIdentity(manager: ExtensionManager, entry: ManagedExtensio
     Row(Modifier.fillMaxWidth().then(if (details != null) Modifier.clickable(role = Role.Button, onClick = details)
         else Modifier).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (shortcut != null) Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { ExtensionIcon(manager.actions, shortcut, 30.dp) }
-        else Box(Modifier.size(38.dp).background(colors.secondaryContainer, RoundedCornerShape(12.dp)),
+        if (shortcut != null) Box(Modifier.size(if (details != null) 42.dp else 62.dp), contentAlignment = Alignment.Center) { ExtensionIcon(manager.actions, shortcut, if (details != null) 36.dp else 49.dp) }
+        else Box(Modifier.size(if (details != null) 42.dp else 62.dp).background(colors.secondaryContainer, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center) {
             Text(item.name.take(1), style = MaterialTheme.typography.titleLarge, color = colors.onSecondaryContainer)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            Text("$source · ${item.version}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(if (details == null) "v${item.version}  ·  ${entry.author.ifBlank { source }}"
+                else if (entry.enabled) "$source  ·  " + entry.access.title else "$source  ·  已停用",
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         trailing?.invoke()
         if (details != null) {
-            Text(if (entry.enabled) "已启用" else "已停用",
-                color = if (entry.enabled) colors.primary else colors.onSurfaceVariant,
-                style = MaterialTheme.typography.labelLarge)
             Icon(painterResource(Icons.drawable.ic_arrow), null, Modifier.size(16.dp), tint = colors.outline)
         }
     }
 }
 
+private val ManagedExtension.access get() = AccessScope.of(active, hosts + scripts)
+
 @Composable
-private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension, removed: () -> Unit) {
+private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension, updates: () -> Unit,
+    open: (String) -> Unit, close: () -> Unit, removed: () -> Unit) {
     val item = entry.item
+    val actions = manager.actions
+    val colors = MaterialTheme.colorScheme
+    val scope = entry.access
     var confirm by remember { mutableStateOf(false) }
-    SettingsGroup("常规") {
+    var choose by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(colors.surfaceContainerLowest)
+        .background(Brush.linearGradient(listOf(colors.primary.copy(alpha = .14f),
+            colors.tertiary.copy(alpha = .07f), colors.primary.copy(alpha = .035f)))).padding(8.dp)) {
         ExtensionIdentity(manager, entry)
-        SettingsToggle("启用", null, entry.enabled, entry.canChange && !manager.busy) { enable ->
-            manager.perform {
-                manager.actions.changeExtension(item, if (enable) ExtensionChange.ENABLE else ExtensionChange.DISABLE)
+        if (entry.description.isNotBlank()) Text(entry.description,
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(21.dp)).background(colors.surfaceContainerLowest.copy(alpha = .74f))) {
+            SettingsToggle(if (entry.enabled) "已启用" else "已停用", null, entry.enabled,
+                entry.canChange && !manager.busy) { enable ->
+                manager.perform { actions.changeExtension(item, if (enable) ExtensionChange.ENABLE else ExtensionChange.DISABLE) }
             }
         }
-        PrivateGrant(manager, entry, "允许在无痕模式下运行")
     }
     ManagerError(manager)
-    PermissionGroup("必需权限", entry.required)
-    PermissionGroup("已授予的可选权限", entry.grantedOptional)
-    PermissionGroup("未授予的可选权限", entry.ungrantedOptional)
-    PermissionGroup("其他有效权限", entry.active - entry.required - entry.optional)
-    PermissionGroup("已授权的网站", entry.hosts, sites = true)
-    PermissionGroup("内容脚本匹配范围", entry.scripts, sites = true)
-    PermissionGroup("已限制的网站", entry.withheld, sites = true)
-    PermissionGroup("声明的必要网站", entry.requiredHosts - entry.hosts - entry.withheld, sites = true)
-    PermissionGroup("声明的可选网站", entry.optionalHosts - entry.hosts - entry.withheld, sites = true)
-    if (entry.active.isEmpty() && entry.hosts.isEmpty() && entry.scripts.isEmpty()) ExtensionNote("未获得额外权限")
-    var identifiers by remember { mutableStateOf(false) }
-    TextButton({ identifiers = !identifiers }) {
-        Text(if (identifiers) "收起技术信息" else "查看技术信息")
-    }
-    if (identifiers) {
-        androidx.compose.foundation.text.selection.SelectionContainer {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ExtensionNote("ID  ${item.id}")
-                if (entry.active.isNotEmpty()) ExtensionNote(entry.active.sorted().joinToString(" · "))
+    SettingsGroup("可访问的内容") {
+        Column(Modifier.padding(horizontal = 17.dp, vertical = 13.dp)) {
+            AccessMeter(scope)
+            Text(when {
+                !entry.enabled -> "扩展已停用，以下权限在启用后生效。"
+                scope == AccessScope.BROAD -> "请确认你信任此扩展的开发者。"
+                scope == AccessScope.SENSITIVE -> "可使用以下功能和数据。"
+                entry.active.isEmpty() -> "未授予额外权限。"
+                else -> "可以使用以下浏览器功能。"
+            }, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        val sites = entry.hosts + entry.scripts
+        if (sites.isNotEmpty()) {
+            val text = when {
+                "<all_urls>" in sites -> "访问所有支持的网址"
+                "*://*/*" in sites || ("http://*/*" in sites && "https://*/*" in sites) -> "访问所有 HTTP 和 HTTPS 网站"
+                sites.size == 1 -> siteLabel(sites.first())
+                else -> "可访问 ${sites.size} 组网站"
             }
+            AccessLine(text, "sites", AccessScope.of(emptyList(), sites), Modifier.padding(horizontal = 17.dp))
+        }
+        var expanded by remember { mutableStateOf(false) }
+        val sorted = remember(entry.active) { entry.active.sortedByDescending { AccessScope.of(listOf(it), emptyList()) } }
+        for (api in if (expanded) sorted else sorted.take(5)) {
+            AccessLine(permissionSummary(api), api, AccessScope.of(listOf(api), emptyList()), Modifier.padding(horizontal = 17.dp))
+        }
+        if (sorted.size > 5) TextButton({ expanded = !expanded }, Modifier.fillMaxWidth()) {
+            Text(if (expanded) "收起" else "全部 ${sorted.size} 项权限")
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+    val defaultText = "跟随默认（" + (if (manager.inventory?.privateEnabled == true) "允许" else "禁止") + "）"
+    val choices = listOf(defaultText, "始终允许", "始终禁止")
+    SettingsGroup("使用方式") {
+        SettingLink("在无痕标签页中运行", when {
+            !item.supported -> "此扩展不支持无痕模式"
+            !entry.enabled && !entry.canAllowPrivate -> "请先启用此扩展"
+            else -> choices[entry.privateChoice.ordinal]
+        },
+            R.drawable.ic_private, enabled = entry.canAllowPrivate && !manager.busy) { choose = true }
+        if (entry.hasOptions) SettingLink("扩展设置", "", R.drawable.ic_tune, enabled = entry.enabled) {
+            if (actions.changeExtension(item, ExtensionChange.OPTIONS)) close() else manager.error = "无法打开扩展设置"
+        }
+    }
+    if (choose) BrowserDialog(onDismissRequest = { choose = false }, title = { Text("在无痕标签页中运行") },
+        text = {
+            Column {
+                Text("允许后，${item.name} 也能访问无痕网页。",
+                    style = MaterialTheme.typography.bodyMedium)
+                PrivateChoice.entries.forEach { choice ->
+                    val checked = choice == entry.privateChoice
+                    Row(Modifier.fillMaxWidth().selectable(checked, role = Role.RadioButton) {
+                        choose = false
+                        if (!checked) when (choice) {
+                            PrivateChoice.DEFAULT -> manager.perform { actions.changeExtension(item, ExtensionChange.INHERIT) }
+                            else -> manager.grant(entry, choice == PrivateChoice.ALLOW)
+                        }
+                    }.heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(checked, null)
+                        Text(choices[choice.ordinal], Modifier.padding(start = 14.dp))
+                    }
+                }
+            }
+        }, confirmButton = { Action(onClick = { choose = false }) { Text("取消") } })
+    SettingsGroup("关于") {
+        val listing = when (entry.origin) {
+            "chrome" -> "https://chromewebstore.google.com/detail/" + item.id
+            "edge" -> "https://microsoftedge.microsoft.com/addons/detail/" + item.id
+            else -> null
+        }
+        if (listing != null) {
+            SettingLink("检查扩展更新", "当前版本 " + item.version, R.drawable.ic_refresh, action = updates)
+            SettingLink("在商店中查看", if (entry.origin == "chrome") "Chrome 网上应用店" else "Microsoft Edge 加载项",
+                R.drawable.ic_open_in_new) { open(listing) }
+        }
+        val homepage = remember(entry.homepage) { runCatching { java.net.URI(entry.homepage) }.getOrNull()
+            ?.takeIf { it.scheme == "https" && it.host != null && it.userInfo == null } }
+        if (homepage != null) SettingLink("开发者主页", homepage.host, R.drawable.ic_globe) { open(entry.homepage) }
+        var identifiers by remember { mutableStateOf(false) }
+        SettingLink("权限明细与扩展 ID", if (identifiers) "收起" else "", R.drawable.ic_info) { identifiers = !identifiers }
+        if (identifiers) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ExtensionNote("ID  ${item.id}")
+                    ExtensionNote("版本  ${item.version}")
+                    if (entry.active.isNotEmpty()) ExtensionNote(entry.active.sorted().joinToString(" · "))
+                }
+            }
+            PermissionGroup("必需权限", entry.required)
+            PermissionGroup("已授予的可选权限", entry.grantedOptional)
+            PermissionGroup("未授予的可选权限", entry.ungrantedOptional)
+            PermissionGroup("其他有效权限", entry.active - entry.required - entry.optional)
+            PermissionGroup("已授权的网站", entry.hosts, sites = true)
+            PermissionGroup("内容脚本匹配范围", entry.scripts, sites = true)
+            PermissionGroup("已限制的网站", entry.withheld, sites = true)
+            PermissionGroup("声明的必要网站", entry.requiredHosts - entry.hosts - entry.withheld, sites = true)
+            PermissionGroup("声明的可选网站", entry.optionalHosts - entry.hosts - entry.withheld, sites = true)
         }
     }
     if (entry.canRemove) {

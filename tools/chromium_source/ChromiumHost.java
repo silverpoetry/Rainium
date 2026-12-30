@@ -885,6 +885,10 @@ public final class ChromiumHost implements SourceTabs {
     @Override public boolean changeExtension(String id, String version, String command) {
         Tab tab = current();
         if (!mActive || tab == null || (tab.isOffTheRecord() && !id.isEmpty())) return false;
+        if ("options".equals(command)) {
+            String page = ExtensionUtilBridge.optionsUrl(tab.getProfile(), id, version);
+            return !page.isEmpty() && load(page);
+        }
         boolean result = ExtensionUtilBridge.changeExtension(
                 tab.getProfile().getOriginalProfile(), id, version, command);
         schedule();
@@ -943,6 +947,42 @@ public final class ChromiumHost implements SourceTabs {
         if (viewport == null || page == null || owner == null || owner.isClosing()) return null;
         return new PageDialogs(viewport, owner, page,
                 () -> current() == owner && currentPage() == page && !owner.isClosing());
+    }
+
+    boolean presentInstall(@Nullable WebContents source, String id, String version,
+            android.graphics.Bitmap icon, String title, String positive, String negative, String[] apis,
+            String[] sites, List<String> warnings, boolean withhold, boolean supportsPrivate, long guard,
+            java.util.function.BiConsumer<Boolean, Boolean> respond) {
+        SourceViewport viewport = mViewport;
+        Tab owner = current();
+        WebContents page = currentPage();
+        if (!mActive || viewport == null || owner == null || owner.isOffTheRecord()
+                || page == null || (source != null && source != page)) return false;
+        int[] pixels = new int[96 * 96];
+        android.graphics.Bitmap.createScaledBitmap(icon, 96, 96, true)
+                .getPixels(pixels, 0, 96, 0, 0, 96, 96);
+        var registry = viewport.extensionInventory();
+        boolean allowed = registry != null && registry.getPrivateEnabled();
+        if (registry != null) {
+            for (var entry : registry.getItems()) {
+                if (entry.getItem().getId().equals(id)) allowed = entry.getItem().getAllowed();
+            }
+        }
+        var consent = new silverpoetry.rainium.browser.InstallConsent(id, version, pixels,
+                java.util.Arrays.asList(apis), java.util.Arrays.asList(sites), withhold,
+                supportsPrivate && allowed, guard);
+        GURL origin = page.getLastCommittedUrl();
+        final class Install {
+            final BrowserPrompt mPrompt = new BrowserPrompt(title, warnings, positive, negative,
+                    null, withhold, this::answer).withInstall(consent);
+            void answer(@Nullable Boolean accept, boolean restrict) {
+                viewport.withdraw(mPrompt);
+                respond.accept(Boolean.TRUE.equals(accept) && mActive && owner == current()
+                        && page == currentPage() && !page.isDestroyed()
+                        && origin.equals(page.getLastCommittedUrl()), withhold && restrict);
+            }
+        }
+        return viewport.prompt(owner.getId(), new Install().mPrompt);
     }
 
     public JavascriptModalDialog.@Nullable Presentation scriptDialog(String title, String message,

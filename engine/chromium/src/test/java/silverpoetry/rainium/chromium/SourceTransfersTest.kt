@@ -15,6 +15,30 @@ class SourceTransfersTest {
     } as SourceTabs
     private val transfers = SourceTransfers(mock)
 
+    @Test fun activeRateFollowsTheTaskNotTheVisibleList() {
+        var row: WebTransfer? = null
+        transfers.progress = { row = it }
+        fun emit(bytes: Long, time: Long, phase: DownloadPhase = DownloadPhase.RUNNING) =
+            transfers.update("test", "file", bytes, 0, 1, false, phase, true, null, 0, 0, false, time)
+        emit(0, 500)
+        emit(1200, 1500)
+        assertEquals(1200L, row?.rate?.at(1500))
+        transfers.watch(BrowsingMode.REGULAR) {
+            assertEquals(1200L, it.single().rate?.at(1800))
+        }.close()
+        emit(1200, 1700, DownloadPhase.PAUSED)
+        assertNull(row)
+        emit(1200, 3100)
+        assertNull(row?.rate?.at(3100))
+        emit(1600, 4100)
+        assertEquals(400L, row?.rate?.at(4100))
+        emit(20, 4800)
+        assertNull(row?.rate?.at(4800))
+        transfers.removed("test")
+        emit(1800, 5800)
+        assertNull(row?.rate?.at(5800))
+    }
+
     private fun update(id: String, phase: DownloadPhase?, privateMode: Boolean = false,
                        media: Long = 0, initial: Boolean = false) {
         transfers.update(id, "test.mp4", 100, 200, 1, privateMode, phase, true,

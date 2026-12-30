@@ -88,6 +88,8 @@ internal fun InterfacePreferences(
             SettingsToggle("上滑快捷方式", "从按钮向上滑动执行，滑回原位取消", options[Option.SWIPE_UP], !writing) {
                 options.set(Option.SWIPE_UP, it)
             }
+            SettingLink("扩展按钮", "选择在地址栏和菜单里显示哪些扩展", R.drawable.ic_extensions,
+                enabled = !writing) { edit(bar, ToolbarSection.EXTENSIONS) }
             SettingLink("编辑菜单", "排列常用功能和扩展", R.drawable.ic_grid, enabled = !writing) {
                 edit(bar, ToolbarSection.MENU)
             }

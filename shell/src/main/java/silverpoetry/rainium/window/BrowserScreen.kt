@@ -1153,13 +1153,13 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             SettingsScreen(actions, catalog, bars, window, frame, toolbarStore != null, writingBar, barError, ::savePreference,
                 edit = { bar, section ->
                     barPage = ToolbarDestination(bar, section)
-                }, close = { preferencesOpen = false }, guide = { guideOpen = true }, active = showSettings)
+                }, close = { preferencesOpen = false }, guide = { guideOpen = true }, searchModel = searchModel, active = showSettings)
         }
     }
     if (guideMotion != null && regular) PageSlide(guideMotion, guideOpen) {
         Box(Modifier.renderContent(guideRendering)) {
             SetupGuide(actions, window.kind, layout, homeStore, { layout = it },
-                catalog?.selected(SearchScope.GLOBAL)?.name,
+                searchModel,
                 if (searchModel != null) ({ engineSettings = true }) else null,
                 active = guideOpen && !searchSettingsOpen, close = { guideOpen = false },
                 openStore = { url ->

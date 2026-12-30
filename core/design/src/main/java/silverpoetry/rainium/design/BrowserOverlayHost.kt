@@ -57,16 +57,17 @@ internal fun PanelBackdrop(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun overlayBackdrop(modal: Boolean = true, active: Boolean = true): Backdrop? {
+internal fun overlayBackdrop(modal: Boolean = true, active: Boolean = true, sample: Boolean = true): Backdrop? {
     val layers = LocalLayers.current ?: return null
-    if (active) DisposableEffect(layers, modal) {
-        layers.readers++
+    if (active) DisposableEffect(layers, modal, sample) {
+        if (sample) layers.readers++
         if (modal) layers.modals++
         onDispose {
-            layers.readers--
+            if (sample) layers.readers--
             if (modal) layers.modals--
         }
     }
+    if (!sample) return null
     val page = layers.page
     return if (page == null) layers.source?.layer else page.source?.layer
 }
