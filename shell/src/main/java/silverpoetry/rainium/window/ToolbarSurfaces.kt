@@ -58,6 +58,8 @@ internal class HistoryMotion(val pair: HistoryPair, private val progress: State<
 internal fun rememberHistoryMotion(fit: ToolbarFit, editing: Boolean, enabled: Boolean): HistoryMotion? {
     if (editing) return null
     val pair = remember(fit) { HistoryPair.forBar(fit) } ?: return null
+    // A manually placed Forward is part of the layout, even with no forward entry.
+    if (!pair.inserted) return null
     val progress = animateFloatAsState(if (enabled) 1f else 0f, BrowserMotion.step(), label = "Forward")
     return remember(pair, progress, enabled) { HistoryMotion(pair, progress, enabled) }
 }

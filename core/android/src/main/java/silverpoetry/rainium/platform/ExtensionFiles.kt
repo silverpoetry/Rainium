@@ -20,9 +20,7 @@ interface ExtensionTransfers : WebTransfers {
     fun expectedId(reference: TransferReference): String?
 }
 
-/** Staging only. The real manager must request a file and the user still approves permissions. */
+/** Only user-selected, verified files in the private cache are passed to Chromium. */
 interface ExtensionFileHost {
-    val stagedExtension: SavedExtension?
-    fun prepareExtension(file: SavedExtension): Boolean
-    fun discardExtension()
+    fun installLocalPackage(id: String, path: String, done: java.util.function.Consumer<String>): Boolean
 }

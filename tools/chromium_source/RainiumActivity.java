@@ -9,6 +9,11 @@ import android.widget.FrameLayout;
 import silverpoetry.rainium.window.PlayerTransitionHost;
 import silverpoetry.rainium.window.WindowPicture;
 import androidx.activity.ComponentActivity;
+import androidx.activity.ComponentDialog;
+import org.chromium.components.permissions.PermissionDialogMediator;
+import org.chromium.ui.modelutil.PropertyModel;
+import org.chromium.ui.modaldialog.DialogDismissalCause;
+import org.chromium.ui.modaldialog.ModalDialogProperties;
 
 import org.chromium.base.Callback;
 import org.chromium.build.annotations.Nullable;
@@ -71,10 +76,84 @@ import org.chromium.url.GURL;
 
 /** Rainium owns the window. Chromium supplies the profile, tabs and a content-only compositor. */
 public final class RainiumActivity extends ComponentActivity implements WindowPort,
+        org.chromium.components.permissions.PermissionUtil.SiteDenialListener,
         org.chromium.chrome.browser.ui.extensions.ExtensionInstallDialogBridge.Presenter,
         JavascriptModalDialog.Presenter, ActivityLifecycleDispatcherProvider, ModalDialogManagerHolder,
-        DownloadDialogBridge.TargetHost, DownloadPromptHost,
+        DownloadDialogBridge.TargetHost, DownloadPromptHost, silverpoetry.rainium.platform.ExtensionFileHost,
         PlayerTransitionHost, org.chromium.ui.base.WindowAndroid.PageInputs {
+
+    @Override public void onSiteDenied(WebContents page, int type) {
+        if (mResumed && !isFinishing() && !isDestroyed() && mHost != null) {
+            mHost.siteDenied(page, type);
+        }
+    }
+
+    @Override public boolean installLocalPackage(String id, String path, java.util.function.Consumer<String> done) {
+        return mResumed && !isFinishing() && !isDestroyed() && mHost != null
+                && mHost.installLocalPackage(id, path, done);
+    }
+
+    /** Preserve Chromium's modal queue, lifecycle, click handling and OS permission sequence. */
+    private final class WindowDialogs extends AppModalPresenter {
+        private @Nullable ComponentDialog mPermission;
+        private @Nullable PropertyModel mRequest;
+
+        WindowDialogs() { super(RainiumActivity.this); }
+
+        @Override protected void addDialogView(PropertyModel model, @Nullable Callback<ComponentDialog> created,
+                @Nullable Callback<View> shown) {
+            var controller = model.get(ModalDialogProperties.CONTROLLER);
+            if (mHost == null || !(controller instanceof PermissionDialogMediator mediator)
+                    || mediator.websiteRequest() == null) {
+                super.addDialogView(model, created, shown);
+                return;
+            }
+            var request = mediator.websiteRequest();
+            mRequest = model;
+            int[] types = request.getContentSettingsTypes();
+            var feature = types.length == 1 ? SourceSettings.permission(types[0]) : null;
+            var ranges = request.getBoldedRanges();
+            int originEnd = ranges.size() == 1 && ranges.get(0).first == 0 ? ranges.get(0).second : 0;
+            var dialog = mHost.shell().websitePermission(request.getMessageText(), originEnd, feature,
+                    request.getNegativeButtonText(), request.getPositiveEphemeralButtonText(),
+                    request.getPositiveButtonText(), mediator.websiteLocationChoice(),
+                    model.get(ModalDialogProperties.BUTTON_TAP_PROTECTION_PERIOD_MS), () -> {
+                        Runnable filtered = model.get(ModalDialogProperties.TOUCH_FILTERED_CALLBACK);
+                        if (mRequest == model && filtered != null) filtered.run();
+                    }, (choice, precise) -> {
+                        if (mRequest != model || !mResumed || isFinishing() || isDestroyed()
+                                || mediator.websiteRequest() != request) return;
+                        if (choice != 0) mediator.chooseWebsiteLocation(precise);
+                        if (choice == 1 && request.canShowEphemeralOption()) {
+                            mediator.onClick(model, ModalDialogProperties.ButtonType.POSITIVE_EPHEMERAL);
+                        } else if (choice == 2) {
+                            mediator.onClick(model, ModalDialogProperties.ButtonType.POSITIVE);
+                        } else {
+                            mediator.onClick(model, ModalDialogProperties.ButtonType.NEGATIVE);
+                        }
+                    });
+            mPermission = dialog;
+            dialog.setCanceledOnTouchOutside(model.get(ModalDialogProperties.CANCEL_ON_TOUCH_OUTSIDE));
+            dialog.setOnCancelListener(ignored -> {
+                if (mRequest == model) dismissCurrentDialog(DialogDismissalCause.NAVIGATE_BACK_OR_TOUCH_OUTSIDE);
+            });
+            if (created != null) created.onResult(dialog);
+            if (mRequest != model) return;
+            dialog.show();
+            if (shown != null) shown.onResult(dialog.getWindow().getDecorView());
+        }
+
+        @Override protected void removeDialogView(@Nullable PropertyModel model) {
+            if (mPermission == null) {
+                super.removeDialogView(model);
+                return;
+            }
+            var dialog = mPermission;
+            mRequest = null;
+            mPermission = null;
+            dialog.dismiss();
+        }
+    }
 
     @Override public Runnable requestDownloadTarget(String kind, String filename, long bytes,
             java.util.List<String> locations, int selected, boolean incognito,
@@ -91,7 +170,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         if (mHost == null) return null;
         Profile profile = ProfileManager.getLastUsedRegularProfile();
         if (DownloadDialogBridge.isLocationDialogManaged(profile)) return null;
-        return DownloadDialogBridge.getPromptForDownloadAndroid(profile) == DownloadPromptStatus.SHOW_PREFERENCE;
+        return DownloadDialogBridge.getPromptForDownloadAndroid(profile) != DownloadPromptStatus.DONT_SHOW;
     }
 
     @Override public void setAskBeforeSaving(boolean enabled) {
@@ -217,7 +296,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         mLifecycle.onCreateWithNative();
         mRequests = IntentRequestTracker.createFromActivity(this);
         mDialogs = new ModalDialogManager(
-                new AppModalPresenter(this), ModalDialogManager.ModalDialogType.APP);
+                new WindowDialogs(), ModalDialogManager.ModalDialogType.APP);
         // The text handles live on a transparent ContentView. Read the actual web
         // surface, including when Android has to supply the magnifier itself.
         SelectionPopupController.setAllowSurfaceControlMagnifier();
@@ -228,6 +307,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
             @Override public ModalDialogManager getModalDialogManager() { return mDialogs; }
         };
         Profile original = ProfileManager.getLastUsedRegularProfile();
+        SourceSettings.initializePermissions(this, original);
         // Keep Chromium's automatic translate message and language prompt out of this window.
         // This preference is independent of explicitly installed translation extensions.
         var prefs = org.chromium.components.user_prefs.UserPrefs.get(original);
@@ -423,6 +503,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         if (mView == null) {
             var constraints = new ThinWebViewConstraints();
             constraints.ignoreSizeChanges = true;
+            constraints.enablePermissionRequests = true;
             mView = ThinWebViewFactory.create(this, constraints, mWindow);
             mPane.addView(mView.getView(), ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT);

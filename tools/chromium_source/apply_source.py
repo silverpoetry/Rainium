@@ -33,6 +33,20 @@ OPEN_TARGET = "chrome/android/java/src/org/chromium/chrome/browser/download/Open
 DOWNLOAD_NOTICE = "chrome/android/java/src/org/chromium/chrome/browser/download/DownloadNotificationFactory.java"
 DOWNLOAD_COLLECTION = "components/download/internal/common/android/java/src/org/chromium/components/download/DownloadCollectionBridge.java"
 MEDIA_PARAMS = "third_party/android_provider/java/src/org/chromium/third_party/android/provider/MediaStoreUtils.java"
+PERMISSION_RESULT = "components/permissions/permission_context_base.cc"
+PERMISSION_EVENT_HEADER = "components/permissions/android/android_permission_util.h"
+PERMISSION_EVENT = "components/permissions/android/android_permission_util.cc"
+PERMISSION_HOST = "components/permissions/android/java/src/org/chromium/components/permissions/PermissionUtil.java"
+PROMPT_FACTORY = "components/permissions/android/permission_prompt/permission_prompt_android_factory.cc"
+PROMPT_MANAGER = "components/permissions/permission_request_manager.cc"
+NOTIFICATION_CHANNELS = "chrome/browser/notifications/notification_channels_provider_android.cc"
+CONTENT_SETTINGS_MAP = "components/content_settings/core/browser/host_content_settings_map.cc"
+SITE_PROMPT = "components/permissions/android/java/src/org/chromium/components/permissions/PermissionDialogMediator.java"
+ATTACHMENT_LOADER = "services/network/url_loader.cc"
+THIN_OPTIONS = "components/thin_webview/java/src/org/chromium/components/thinwebview/ThinWebViewConstraints.java"
+THIN_WINDOW = "components/thin_webview/internal/java/src/org/chromium/components/thinwebview/internal/ThinWebViewImpl.java"
+DOWNLOAD_ITEM = "components/download/internal/common/download_item_impl.cc"
+PARALLEL_JOB = "components/download/internal/common/parallel_download_job.cc"
 DOWNLOAD_TARGET = "chrome/browser/download/chrome_download_manager_delegate.cc"
 REVIEW_NATIVE = "chrome/browser/download/android/dangerous_download_dialog_bridge.cc"
 REVIEW_JAVA = "chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DangerousDownloadDialogBridge.java"
@@ -137,7 +151,7 @@ def patch_save_target(text):
                                 boolean incognito = profile.isOffTheRecord();
                                 if (dirs.size() == 1 && !managed && !incognito
                                         && dialogType == DownloadLocationDialogType.DEFAULT
-                                        && getPromptForDownloadAndroid(profile) != DownloadPromptStatus.SHOW_PREFERENCE
+                                        && getPromptForDownloadAndroid(profile) == DownloadPromptStatus.DONT_SHOW
                                         && dirs.get(0).type == DirectoryOption.DownloadLocationDirectoryType.DEFAULT
                                         && dirs.get(0).location != null) {
                                     setDownloadAndSaveFileDefaultDirectory(profile, dirs.get(0).location);
@@ -173,10 +187,18 @@ def patch_save_target(text):
                                     return;
                                 }
                                 String filename = new java.io.File(suggestedPath).getName();
-                                mWithdrawTarget = host.requestDownloadTarget(kind, filename, totalBytes,
+                                mWithdrawTarget = host.requestDownloadTarget(managed ? "managed" : kind, filename, totalBytes,
                                         labels, selected, incognito, (index, name) -> {
                                             mWithdrawTarget = null;
                                             if (mNativeDownloadDialogBridge == 0) return;
+                                            if (index == -2 && !managed && !isLocationDialogManaged(profile)) {
+                                                android.net.Uri target = android.net.Uri.parse(name);
+                                                if ("content".equals(target.getScheme()) &&
+                                                        android.provider.DocumentsContract.isDocumentUri(activity, target)) {
+                                                    onDownloadLocationDialogComplete(name, true);
+                                                    return;
+                                                }
+                                            }
                                             if (index < 0 || index >= paths.size() || name.isEmpty()
                                                     || name.equals(".") || name.equals("..")
                                                     || !new java.io.File(name).getName().equals(name)) {
@@ -377,6 +399,236 @@ def patch_native_page(text):
             }""")
 
 
+def patch_prompt_factory(text):
+    # This window has neither Chrome's location-bar icon nor its message
+    # dispatcher. A normal prompt must go through the tab's dialog presenter.
+    # A quiet request stays quiet (the manager below resolves it as ignored).
+    first = text.index("  if (base::FeatureList::IsEnabled(")
+    end = text.index("  return PermissionDialog::Create(web_contents, delegate);", first)
+    if "PermissionMessage::Create" not in text[first:end] or "PermissionClapperQuietIcon" not in text[first:end]:
+        raise ValueError("Unexpected permission prompt factory")
+    return text[:first] + "  if (delegate->ShouldCurrentRequestUseQuietUI()) return nullptr;\n" + text[end:]
+
+
+def patch_channel_decision(text):
+    # The channel provider consumes ALLOW/BLOCK, so a preceding per-site
+    # ASK in the preference provider would otherwise outlive the decision.
+    key = """    if (provider_pair.second->SetWebsiteSetting(primary_pattern,
+                                                secondary_pattern, content_type,
+                                                value, constraints)) {"""
+    return once(text, key, key + """
+#if BUILDFLAG(IS_ANDROID)
+      if (content_type == ContentSettingsType::NOTIFICATIONS &&
+          provider_pair.first == ProviderType::kNotificationAndroidProvider) {
+        pref_provider_->SetWebsiteSetting(primary_pattern, secondary_pattern,
+                                          content_type, base::Value(), {});
+      }
+      // A force-stop immediately after editing a durable permission can
+      // otherwise discard the choice before the deferred pref write. Only
+      // commit on mutations, never on a permission check or a private grant.
+      if (!is_off_the_record_ && prefs_ &&
+          constraints.session_model() == SessionModel::DURABLE) {
+        switch (content_type) {
+          case ContentSettingsType::GEOLOCATION:
+          case ContentSettingsType::GEOLOCATION_WITH_OPTIONS:
+          case ContentSettingsType::NOTIFICATIONS:
+          case ContentSettingsType::MEDIASTREAM_CAMERA:
+          case ContentSettingsType::MEDIASTREAM_MIC:
+          case ContentSettingsType::CLIPBOARD_READ_WRITE:
+          case ContentSettingsType::SENSORS:
+          case ContentSettingsType::LOCAL_NETWORK:
+          case ContentSettingsType::LOOPBACK_NETWORK:
+            prefs_->CommitPendingWrite();
+            break;
+          default:
+            break;
+        }
+      }
+#endif""")
+
+
+def patch_notification_channel_migration(text):
+    # Per-origin ASK overrides a blocked default. Android notification
+    # channels can represent only ALLOW/BLOCK, so leave ASK in prefs, just
+    # as SetWebsiteSetting does at runtime. Do not clear the rule below.
+    key = "      CreateChannelForRule(*rule);"
+    return once(text, key, """      if (content_settings::ValueToContentSetting(rule->value) ==
+          CONTENT_SETTING_ASK) {
+        continue;
+      }
+""" + key)
+
+
+def patch_prompt_manager(text):
+    key = "    if (ShouldDropCurrentRequestIfCannotShowQuietly()) {"
+    return once(text, key, """    if (ShouldDropCurrentRequestIfCannotShowQuietly()
+#if BUILDFLAG(IS_ANDROID)
+        || ShouldCurrentRequestUseQuietUI()
+#endif
+    ) {""")
+
+
+def patch_permission_result(text):
+    # Only an actual request rejected by the profile default needs a notice.
+    # A user response, an explicit origin rule and embargoes stay silent.
+    key = "  if (decision.is_final) {\n    UpdateTabContext("
+    return once(text, key, """  if (decision.is_final) {
+#if BUILDFLAG(IS_ANDROID)
+    if (!persist && permission_result && rfh && rfh->IsInPrimaryMainFrame() &&
+        permission_result->status == PermissionStatus::DENIED &&
+        permission_result->source == content::PermissionStatusSource::UNSPECIFIED &&
+        rfh->GetLastCommittedOrigin().GetURL() == request_data.requesting_origin) {
+      auto* registry = content_settings::PermissionSettingsRegistry::GetInstance();
+      if (auto* entry = registry->Get(content_settings_type_)) {
+        content_settings::SettingInfo scope;
+        auto setting = PermissionsClient::Get()->GetSettingsMap(browser_context())
+                           ->GetPermissionSetting(request_data.requesting_origin,
+                                                  request_data.embedding_origin,
+                                                  content_settings_type_, &scope);
+        if (scope.primary_pattern == ContentSettingsPattern::Wildcard() &&
+            scope.secondary_pattern == ContentSettingsPattern::Wildcard() &&
+            entry->delegate().IsBlocked(setting)) {
+          ReportSiteDenial(content::WebContents::FromRenderFrameHost(rfh),
+                           content_settings_type_);
+        }
+      }
+    }
+#endif
+    UpdateTabContext(""")
+
+
+def patch_permission_event_header(text):
+    key = "namespace permissions {"
+    return once(text, key, key + """
+
+void ReportSiteDenial(content::WebContents* page, ContentSettingsType type);""")
+
+
+def patch_permission_event(text):
+    key = "void AppendRequiredAndroidPermissionsForContentSetting("
+    return once(text, key, """void ReportSiteDenial(content::WebContents* page, ContentSettingsType type) {
+  if (page && !page->IsBeingDestroyed()) {
+    Java_PermissionUtil_reportSiteDenial(base::android::AttachCurrentThread(),
+                                         page, static_cast<int>(type));
+  }
+}
+
+""" + key)
+
+
+def patch_permission_host(text):
+    key = "public class PermissionUtil {"
+    return once(text, key, key + """
+    public interface SiteDenialListener {
+        void onSiteDenied(WebContents page, int type);
+    }
+
+    @CalledByNative
+    private static void reportSiteDenial(@JniType("content::WebContents*") WebContents page,
+            int type) {
+        WindowAndroid window = page.getTopLevelNativeWindow();
+        if (window != null && window.getActivity().get() instanceof SiteDenialListener listener) {
+            listener.onSiteDenied(page, type);
+        }
+    }
+""")
+
+
+def patch_site_prompt(text):
+    # The existing controller still owns Android grants, embargoes, one-time
+    # access and tab cancellation. Only simple prompts use the host presenter.
+    anchor = "    private void onLocationAccuracyRadioButtonSelected("
+    return once(text, anchor, """    public @Nullable PermissionDialogDelegate websiteRequest() {
+        return mDialogDelegate != null && !mDialogDelegate.isEmbeddedPromptVariant()
+                ? mDialogDelegate : null;
+    }
+
+    public int websiteLocationChoice() {
+        if (mDialogDelegate == null || mLocationPrecisionChooserController == null) return -1;
+        return mDialogDelegate.getInitialGeolocationAccuracySelection() == LocationAccuracy.PRECISE
+                ? 1 : 0;
+    }
+
+    public void chooseWebsiteLocation(boolean precise) {
+        if (mLocationPrecisionChooserController != null) {
+            onLocationAccuracyRadioButtonSelected(
+                    precise ? LocationAccuracy.PRECISE : LocationAccuracy.APPROXIMATE);
+        }
+    }
+
+""" + anchor)
+
+
+def patch_attachment_loader(text):
+    # A stopped download reader alone leaves the network service free to fill
+    # a large pipe and speculative buffers. Limit read-ahead for attachments
+    # without changing page, image, streaming media, or extension responses.
+    include = '#include "net/http/http_connection_info.h"'
+    text = once(text, include, include + '\n#include "net/http/http_content_disposition.h"')
+    anchor = "void URLLoader::ContinueOnResponseStarted() {"
+    text = once(text, anchor, """namespace {
+const int kAttachmentPipeKey = 0;
+}
+
+""" + anchor)
+    anchor = """      options.capacity_num_bytes = GetDataPipeDefaultAllocationSize(
+          DataPipeAllocationSize::kLargerSizeIfPossible);"""
+    text = once(text, anchor, anchor + """
+      if (response_->headers && response_->mime_type != "application/x-chrome-extension" &&
+          ((response_->headers->HasHeader("Content-Disposition") &&
+            net::HttpContentDisposition(*response_->headers, "").is_attachment()) ||
+           (request_mode_ == mojom::RequestMode::kNavigate &&
+            response_->mime_type == "application/octet-stream"))) {
+        options.capacity_num_bytes = 64 * 1024;
+        url_request_->SetUserData(&kAttachmentPipeKey,
+            std::make_unique<base::SupportsUserData::Data>());
+      }""")
+    return once(text, "if (base::FeatureList::IsEnabled(kSlopBucket) && !slop_bucket_) {",
+                """if (base::FeatureList::IsEnabled(kSlopBucket) && !slop_bucket_ &&
+            !url_request_->GetUserData(&kAttachmentPipeKey)) {""")
+
+
+def patch_thin_options(text):
+    text = once(text, "    public boolean ignoreSizeChanges;", """    public boolean ignoreSizeChanges;
+    public boolean enablePermissionRequests;""")
+    return once(text, "        clone.ignoreSizeChanges = ignoreSizeChanges;", """        clone.ignoreSizeChanges = ignoreSizeChanges;
+        clone.enablePermissionRequests = enablePermissionRequests;""")
+
+
+def patch_thin_window(text):
+    # The browser window has an Android permission delegate and modal presenter.
+    # Other surfaces (in particular extension popups) keep the opt-out default.
+    return once(text, "mEnablePermissionRequests = false;",
+                "mEnablePermissionRequests = constraints.enablePermissionRequests;")
+
+
+def patch_download_item(text):
+    # Pause the reader before file initialization on the same sequence. Headers
+    # are available, but a pending picker cannot consume an unbounded response.
+    # Keep the original loader, including POST, cookies and one-use URLs.
+    start = "  TransitionTo(TARGET_PENDING_INTERNAL);\n\n  job_->Start(download_file_.get(),"
+    text = once(text, start, """  if (state_ == INITIAL_INTERNAL && !transient_ && GetURL().SchemeIsHTTPOrHTTPS() &&
+      !base::EqualsCaseInsensitiveASCII(mime_type_, "application/x-chrome-extension") &&
+      !base::EndsWith(GetURL().path(), ".crx", base::CompareCase::INSENSITIVE_ASCII)) {
+    job_->Pause();
+  }
+""" + start)
+    # User pause/resume is distinct from waiting for the target.
+    text = once(text, "      if (job_)\n        job_->Resume(true);",
+                "      if (job_ && state_ != TARGET_PENDING_INTERNAL)\n        job_->Resume(true);")
+    accept = "  destination_info_.target_path = target_info.target_path;"
+    return once(text, accept, """  if (state_ == TARGET_PENDING_INTERNAL && job_ && job_->is_paused() &&
+      !paused_) {
+    job_->Resume(true);
+  }
+""" + accept)
+
+
+def patch_parallel_job(text):
+    return once(text, "  if (result == DOWNLOAD_INTERRUPT_REASON_NONE)\n    BuildParallelRequestAfterDelay();",
+                "  if (result == DOWNLOAD_INTERRUPT_REASON_NONE && !is_paused())\n    BuildParallelRequestAfterDelay();")
+
+
 def patch_download_offer(text):
     # This runs after the policy / offline interceptors, before creating a
     # transfer. Only new, user-initiated, repeatable links may leave this path.
@@ -428,6 +680,14 @@ def patch_download_bridge(text):
 
 
 def patch_download_controller(text):
+    # A download-only external tab has no document to return to. Keep the
+    # upstream safety and last-tab checks, but never launch Chrome's download
+    # activity behind the file picker (or leave a blank tab on tablets).
+    first = text.index("  if (download->IsFromExternalApp()) {")
+    end = text.index("\n  web_contents->Close();", first)
+    if "DownloadOpenSource::kExternalApp" not in text[first:end]:
+        raise ValueError("Unexpected external download route")
+    text = text[:first] + text[end + 1:]
     anchor = "void DownloadController::OnDownloadStarted(DownloadItem* download_item) {"
     return once(text, anchor, """bool DownloadController::OfferLinkDownload(WebContents* contents, const GURL& url) {
   TabAndroid* tab = TabAndroid::FromWebContents(contents);
@@ -457,6 +717,15 @@ def patch_download_controller_java(text):
         return host != null && host.offerLinkDownload(page, url, false);
     }
 """)
+
+
+def patch_document_target(text):
+    # A provider has already reserved a fresh document. Follow Chromium's
+    # system-picker path instead of reserving it again as a filesystem name.
+    return once(text, "      std::move(callback).Run(DownloadConfirmationResult::CONFIRMED_WITH_DIALOG,",
+                """      std::move(callback).Run(result.file_path.IsContentUri()
+                                  ? DownloadConfirmationResult::CONFIRMED
+                                  : DownloadConfirmationResult::CONFIRMED_WITH_DIALOG,""")
 
 
 def patch_download_route(text):
@@ -1130,8 +1399,8 @@ def patch_extension_util(text):
     }
 
     public static void installPackage(
-            WebContents page, String id, String path, Callback<String> done) {
-        ExtensionUtilBridgeJni.get().installPackage(page, id, path, done);
+            WebContents page, String id, String path, boolean local, Callback<String> done) {
+        ExtensionUtilBridgeJni.get().installPackage(page, id, path, local, done);
     }
 
 """ + key + """
@@ -1167,7 +1436,7 @@ def patch_extension_util(text):
         void installPackage(
                 @JniType("content::WebContents*") WebContents page,
                 @JniType("std::string") String id,
-                @JniType("std::string") String path,
+                @JniType("std::string") String path, boolean local,
                 @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
                         Callback<String> done);
 """)
@@ -1304,6 +1573,7 @@ def patch_extension_native(text):
 #include "base/functional/bind.h"
 #include "chrome/browser/extensions/extension_install_prompt.h"
 #include "chrome/browser/extensions/extension_url_overrides.h"
+#include "base/android/path_utils.h"
 #include "extensions/browser/crx_installer.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/install/crx_install_error.h"
@@ -1338,7 +1608,7 @@ static int32_t JNI_ExtensionUtilBridge_InstalledState(
 
 static void JNI_ExtensionUtilBridge_InstallPackage(
     JNIEnv* env, content::WebContents* page, const std::string& id,
-    const std::string& path,
+    const std::string& path, bool local,
     base::OnceCallback<void(const base::android::JavaRef<jobject>&)> done) {
   using extensions::CrxInstaller;
   using extensions::CrxInstallError;
@@ -1350,9 +1620,17 @@ static void JNI_ExtensionUtilBridge_InstallPackage(
                          : nullptr;
   const base::FilePath source(path);
   if (JNI_ExtensionUtilBridge_InstalledState(env, profile, id) != 0 ||
-      !source.IsAbsolute() || source.ReferencesParent() ||
-      !page->GetLastCommittedURL().SchemeIs("https") ||
-      page->GetLastCommittedURL().host() != "microsoftedge.microsoft.com") {
+      !source.IsAbsolute() || source.ReferencesParent()) {
+    std::move(done).Run(base::android::ConvertUTF8ToJavaString(env, "changed"));
+    return;
+  }
+  base::FilePath cache;
+  bool permitted = local
+      ? (base::android::GetCacheDirectory(&cache) && source.DirName() == cache &&
+         source.BaseName().value().starts_with("local-") && source.MatchesExtension(".crx"))
+      : (page->GetLastCommittedURL().SchemeIs("https") &&
+         page->GetLastCommittedURL().host() == "microsoftedge.microsoft.com");
+  if (!permitted) {
     std::move(done).Run(base::android::ConvertUTF8ToJavaString(env, "changed"));
     return;
   }
@@ -3222,6 +3500,20 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[DOWNLOAD_NOTICE] = "2e20e4139d18a9f8f332eac822ed4798037dbede9db20a70f43cb838dfc87c51"
     lab.PINS[DOWNLOAD_COLLECTION] = "d507bf06e0b19f70661207e12353ff09f0d2046ba60e49ca181f1f0e65bdbe97"
     lab.PINS[MEDIA_PARAMS] = "bb2a92f6180beded1172c8c2374f7eb83c7ec87560a6892f6b5a205432d8aadb"
+    lab.PINS[PERMISSION_RESULT] = "caa9f873ca3b929f99ce0d19302ea5418a1c3467b62dafcec5bafc6f34136aa6"
+    lab.PINS[PERMISSION_EVENT_HEADER] = "8258b4910ba0b1ae376c9f2208fdb22f04f923693c84eec3b8116746a036536c"
+    lab.PINS[PERMISSION_EVENT] = "9a4dca6fc5b84e4c9fbdc63ddcfd3085c5d07f2487b0e997c4b136a2bab9ee6e"
+    lab.PINS[PERMISSION_HOST] = "3529515efbae3ff8d20ab2f79a6981d3ad4d41b3aa3dabf2eaa80c7b8dabb99b"
+    lab.PINS[PROMPT_FACTORY] = "0a68377e8c4db9f1f53222220e8f5903bbecfa89033fb3420e65dcd53a2ec350"
+    lab.PINS[PROMPT_MANAGER] = "73fa886d21fb47527eef3c3e06cb2ac6e794e5b39c474afa4aea36777371f7fa"
+    lab.PINS[NOTIFICATION_CHANNELS] = "8c70523050ba2082479f3009312f803c3e1130fd73fe3a6ce592f93fd1cc5c7b"
+    lab.PINS[CONTENT_SETTINGS_MAP] = "dc23896b49a786089a9ed2c763f700454ffb393c2cd8817d5510c78627b51774"
+    lab.PINS[SITE_PROMPT] = "99badfbb9fc4b28728caa339837f037a602e5e14fd9c215b416f3117edada7e1"
+    lab.PINS[ATTACHMENT_LOADER] = "3c3c9a290729ae9858c8a5419044abdbb2183c8a55a0f26e12513f963335c790"
+    lab.PINS[THIN_OPTIONS] = "6c7dc19715daf3fb3466de6d5a70d612e76000a9c0f94f1ef0f1769e888ed673"
+    lab.PINS[THIN_WINDOW] = "113e31071af55d5fe14dc01e2275c3defc625465649d44a966f1a216f1bf5e7a"
+    lab.PINS[DOWNLOAD_ITEM] = "64bfce0e2ca77ee46be9e247e8c9105bbe9aeba368381a645506e706e1c3df25"
+    lab.PINS[PARALLEL_JOB] = "5931b05df94c52850e7af72f22fbceb29b4797dcb13bd74b1aaa175c6a5c2c09"
     lab.PINS[DOWNLOAD_TARGET] = "e6b4201fb980d4bb5e35321fd8f4657c01e5434a022635cc39d93ddf7bf6d993"
     lab.PINS[REVIEW_NATIVE] = "a4449fff718a341d055e563896f287d16a8dd54d03141a28394812ba7d3dcbc3"
     lab.PINS[REVIEW_JAVA] = "f456154eb4764ebeaaca49cb468729286ad9791f790d6cb4bd44d3bb7051636e"
@@ -3385,7 +3677,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(FIRST_RUN): patch_first_run(base[FIRST_RUN]).encode(),
         Path(NATIVE_PAGE): patch_native_page(base[NATIVE_PAGE]).encode(),
         Path(NOTIFICATIONS): patch_notifications(base[NOTIFICATIONS]).encode(),
-        Path(DOWNLOAD_TARGET): (patch_download_route(patch_download_target(base[DOWNLOAD_TARGET])) if embedded else base[DOWNLOAD_TARGET]).encode(),
+        Path(DOWNLOAD_TARGET): (patch_download_route(patch_document_target(patch_download_target(base[DOWNLOAD_TARGET]))) if embedded else base[DOWNLOAD_TARGET]).encode(),
         Path(REVIEW_JAVA): patch_review_java(base[REVIEW_JAVA]).encode(),
         Path(REVIEW_NATIVE): (patch_review_native(base[REVIEW_NATIVE]) if embedded else base[REVIEW_NATIVE]).encode(),
         Path(DOWNLOAD_MESSAGE): patch_download_message(base[DOWNLOAD_MESSAGE]).encode(),
@@ -3498,6 +3790,20 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         for path, source in zip(entries, window_contracts(*(base[p] for p in entries)), strict=True):
             changes[Path(path)] = source.encode()
     for path, patch in (
+        (PERMISSION_RESULT, patch_permission_result),
+        (PERMISSION_EVENT_HEADER, patch_permission_event_header),
+        (PERMISSION_EVENT, patch_permission_event),
+        (PERMISSION_HOST, patch_permission_host),
+        (PROMPT_FACTORY, patch_prompt_factory),
+        (PROMPT_MANAGER, patch_prompt_manager),
+        (NOTIFICATION_CHANNELS, patch_notification_channel_migration),
+        (CONTENT_SETTINGS_MAP, patch_channel_decision),
+        (SITE_PROMPT, patch_site_prompt),
+        (ATTACHMENT_LOADER, patch_attachment_loader),
+        (THIN_OPTIONS, patch_thin_options),
+        (THIN_WINDOW, patch_thin_window),
+        (DOWNLOAD_ITEM, patch_download_item),
+        (PARALLEL_JOB, patch_parallel_job),
         (SAVE_TARGET, patch_save_target),
         (DUPLICATE_TARGET, patch_duplicate_target),
         (OPEN_TARGET, patch_open_target),

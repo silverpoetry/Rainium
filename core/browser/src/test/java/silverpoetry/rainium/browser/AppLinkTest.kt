@@ -34,6 +34,18 @@ class AppLinkTest {
         assertFalse(yes.applies(link, 125, false))
     }
 
+    @Test fun askIsAPermissionChoiceOnly() {
+        assertNull(AppDecision.read(yes.link.storageKey, "ASK|125|456"))
+        for (feature in SiteFeature.entries) {
+            val choices = feature.defaultChoices
+            when {
+                feature == SiteFeature.SENSORS -> assertEquals(listOf(SiteRule.ALLOW, SiteRule.BLOCK), choices)
+                feature.permission -> assertEquals(listOf(SiteRule.ASK, SiteRule.BLOCK), choices)
+                else -> assertTrue(choices.isEmpty())
+            }
+        }
+    }
+
     @Test fun unverifiedRecipientsCanOnlyBeBlocked() {
         assertThrows(IllegalArgumentException::class.java) { yes.copy(installed = 0) }
         assertThrows(IllegalArgumentException::class.java) { yes.copy(link = link.copy(recipient = "")) }

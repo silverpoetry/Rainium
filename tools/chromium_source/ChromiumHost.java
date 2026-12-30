@@ -167,6 +167,13 @@ public final class ChromiumHost implements SourceTabs {
 
     silverpoetry.rainium.AppLinkRouter appLinks() { return mWindow.getAppLinks(); }
 
+    void siteDenied(WebContents page, int type) {
+        Tab tab = current();
+        if (tab == null || !ownsAppLink(tab, page)) return;
+        var feature = SourceSettings.permission(type);
+        if (feature != null) mWindow.siteDenied(page.getLastCommittedUrl().getSpec(), feature);
+    }
+
     boolean ownsAppLink(Tab tab, WebContents page) {
         return mActive && mViewport != null && !tab.isClosing() && !tab.isDestroyed()
                 && tab == current() && page == currentPage() && !mActivity.isInPictureInPictureMode();
@@ -617,6 +624,17 @@ public final class ChromiumHost implements SourceTabs {
         return tab != null && live(tab) && !tab.isOffTheRecord() && tab.getUrl().getSpec().equals(url);
     }
 
+    // Site permissions belong to the selected document in either profile.
+    // Document recovery above must still exclude private tabs.
+    @Override
+    public boolean matchesCurrentSite(int key, String url, boolean privateMode) {
+        Tab tab = current();
+        if (tab == null || tab.getId() != key || tab.isOffTheRecord() != privateMode) return false;
+        WebContents page = tab.getWebContents();
+        return page != null && !page.isDestroyed() && tab.getUrl().getSpec().equals(url)
+                && page.getLastCommittedUrl().getSpec().equals(url);
+    }
+
     @Override
     public boolean goBack() {
         Tab tab = current();
@@ -803,10 +821,36 @@ public final class ChromiumHost implements SourceTabs {
         return tab == null ? -1 : ExtensionUtilBridge.installedState(tab.getProfile(), id);
     }
 
+    private @Nullable WebContents mLocalInstaller;
+    private @Nullable String mLocalId;
+
+    boolean installLocalPackage(String id, String path, Consumer<String> done) {
+        Tab tab = current();
+        if (!mActive || tab == null || tab.isOffTheRecord() || tab.isClosing() || mLocalInstaller != null
+                || mExtensions == null || !id.matches("[a-p]{32}")) return false;
+        WebContents page = tab.getWebContents();
+        java.io.File file = new java.io.File(path);
+        if (page == null || page.isDestroyed() || !file.getName().matches("local-[0-9]+[.]crx")
+                || !mActivity.getCacheDir().equals(file.getParentFile())) return false;
+        if (ExtensionUtilBridge.installedState(tab.getProfile(), id) != 0) {
+            done.accept("此扩展已安装，请在扩展管理中查看");
+            return true;
+        }
+        mLocalInstaller = page;
+        mLocalId = id;
+        ExtensionUtilBridge.installPackage(page, id, path, true, result -> {
+            mLocalInstaller = null;
+            mLocalId = null;
+            schedule();
+            done.accept(result);
+        });
+        return true;
+    }
+
     @Override public boolean installStoreFile(String id, String path, Consumer<String> done) {
         Tab tab = storeTab(id);
         if (tab == null || tab.getWebContents() == null) return false;
-        ExtensionUtilBridge.installPackage(tab.getWebContents(), id, path, result -> {
+        ExtensionUtilBridge.installPackage(tab.getWebContents(), id, path, false, result -> {
             schedule();
             done.accept(result);
         });
@@ -955,9 +999,12 @@ public final class ChromiumHost implements SourceTabs {
             java.util.function.BiConsumer<Boolean, Boolean> respond) {
         SourceViewport viewport = mViewport;
         Tab owner = current();
-        WebContents page = currentPage();
-        if (!mActive || viewport == null || owner == null || owner.isOffTheRecord()
-                || page == null || (source != null && source != page)) return false;
+        if (!mActive || viewport == null || owner == null || owner.isOffTheRecord()) return false;
+        // A home tab owns a WebContents too. Only the matching local request may
+        // use it to display an install prompt, never a renderer or a store page.
+        boolean local = id.equals(mLocalId) && owner.getWebContents() == mLocalInstaller;
+        WebContents page = local ? mLocalInstaller : currentPage();
+        if (page == null || page.isDestroyed() || (source != null && source != page)) return false;
         int[] pixels = new int[96 * 96];
         android.graphics.Bitmap.createScaledBitmap(icon, 96, 96, true)
                 .getPixels(pixels, 0, 96, 0, 0, 96, 96);
@@ -978,7 +1025,8 @@ public final class ChromiumHost implements SourceTabs {
             void answer(@Nullable Boolean accept, boolean restrict) {
                 viewport.withdraw(mPrompt);
                 respond.accept(Boolean.TRUE.equals(accept) && mActive && owner == current()
-                        && page == currentPage() && !page.isDestroyed()
+                        && page == (local ? owner.getWebContents() : currentPage()) && !page.isDestroyed()
+                        && (!local || (page == mLocalInstaller && id.equals(mLocalId)))
                         && origin.equals(page.getLastCommittedUrl()), withhold && restrict);
             }
         }

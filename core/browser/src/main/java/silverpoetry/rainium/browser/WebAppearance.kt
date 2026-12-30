@@ -6,7 +6,7 @@ data class WebAppearance(val night: Boolean, val automatic: Boolean) {
     fun adapt(rule: SiteRule) = when (rule) {
         SiteRule.ALLOW -> true
         SiteRule.BLOCK -> false
-        SiteRule.INHERIT -> automatic
+        SiteRule.INHERIT, SiteRule.ASK -> automatic
     }
     fun shouldDarken(rule: SiteRule) = night && adapt(rule)
 }

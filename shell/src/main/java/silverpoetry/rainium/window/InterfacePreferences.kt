@@ -83,7 +83,7 @@ internal fun InterfacePreferences(
                 window.floating -> "编辑悬浮底栏"
                 else -> "编辑手机底栏"
             }
-            SettingLink(name, "排列按钮，设置长按和上滑操作",
+            SettingLink(name, "添加前进、后退、刷新等按钮，设置长按和上滑操作",
                 R.drawable.ic_toolbar, enabled = !writing) { edit(bar, ToolbarSection.BUTTONS) }
             SettingsToggle("上滑快捷方式", "从按钮向上滑动执行，滑回原位取消", options[Option.SWIPE_UP], !writing) {
                 options.set(Option.SWIPE_UP, it)

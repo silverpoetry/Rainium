@@ -67,9 +67,7 @@ import silverpoetry.rainium.browser.WebTransfers
 import silverpoetry.rainium.downloads.*
 import silverpoetry.rainium.documents.DocumentSource
 import silverpoetry.rainium.platform.LocalNetworkHost
-import silverpoetry.rainium.platform.ExtensionFileHost
 import silverpoetry.rainium.platform.ExtensionStore
-import silverpoetry.rainium.platform.SavedExtension
 import silverpoetry.rainium.platform.withPackages
 import silverpoetry.rainium.browser.TransferReference
 
@@ -276,9 +274,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                     val id = (key as? TransferKey.Published)?.let {
                         store?.packages?.expectedId(TransferReference.Saved(it.id, item.length.coerceAtLeast(0)))
                     }
-                    val host = context as? ExtensionFileHost
-                    check(host?.prepareExtension(SavedExtension(uri, item.name, id)) == true)
-                    dismiss()
+                    installLocalExtension(context, uri, id)?.let { feedback.show(it) }
                 }
                 FileAction.OPEN, FileAction.OPEN_WITH -> {
                     val intent = withContext(Dispatchers.IO) { manager.openIntent(key) }

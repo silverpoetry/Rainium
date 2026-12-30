@@ -217,6 +217,9 @@ bool SelectionPopupController::ShowSelectionMenu(
         self.assertIn("profile->IsOffTheRecord()", native)
         self.assertIn("std::make_unique<ExtensionInstallPrompt>", native)
         self.assertNotIn("CreateSilent", native)
+        self.assertIn("source.DirName() == cache", native)
+        self.assertIn('source.MatchesExtension(".crx")', native)
+        self.assertIn('host() == "microsoftedge.microsoft.com"', native)
         self.assertLess(native.index("set_expected_id(id)"), native.index("InstallCrx(source)"))
 
     def test_apk_keeps_separate_license_texts_verbatim(self):
@@ -289,6 +292,105 @@ bool SelectionPopupController::ShowSelectionMenu(
         self.assertIn("controller.isInitialNavigation()", check)
         self.assertIn("first.isInitialEntry()", check)
 
+    def test_private_site_permissions_are_bound_to_the_actual_selected_document(self):
+        path = Path(__file__).parent
+        host = (path / "ChromiumHost.java").read_text(encoding="utf-8")
+        recovery, site = host.split("public boolean matchesCurrentSite(", 1)
+        self.assertIn("!tab.isOffTheRecord()", recovery.split("public boolean matches(int key", 1)[1])
+        site = site.split("public boolean goBack()", 1)[0]
+        for token in ("Tab tab = current()", "tab.getId() != key", "tab.isOffTheRecord() != privateMode",
+                      "!page.isDestroyed()", "page.getLastCommittedUrl().getSpec().equals(url)"):
+            self.assertIn(token, site)
+        settings = (path / "SourceSettings.java").read_text(encoding="utf-8")
+        self.assertIn("profile.isOffTheRecord() && change == SiteFeature.NOTIFICATIONS", settings)
+        self.assertIn("rule != SiteRule.INHERIT && rule != SiteRule.BLOCK", settings)
+
+    def test_only_opted_in_web_surfaces_may_request_permissions(self):
+        options = apply_source.patch_thin_options(
+            "    public boolean ignoreSizeChanges;\n        clone.ignoreSizeChanges = ignoreSizeChanges;")
+        self.assertIn("public boolean enablePermissionRequests;", options)
+        self.assertIn("clone.enablePermissionRequests = enablePermissionRequests;", options)
+        self.assertIn("constraints.enablePermissionRequests",
+                      apply_source.patch_thin_window("mEnablePermissionRequests = false;"))
+        mediator = apply_source.patch_site_prompt("    private void onLocationAccuracyRadioButtonSelected(")
+        self.assertIn("!mDialogDelegate.isEmbeddedPromptVariant()", mediator)
+        self.assertNotIn(".onAccept(", mediator)
+
+    def test_notifications_use_the_live_window_and_quiet_requests_stay_quiet(self):
+        value = apply_source.patch_prompt_factory(
+            "  if (base::FeatureList::IsEnabled(flag)) { PermissionClapperQuietIcon(); }\n"
+            "  PermissionMessage::Create(web_contents, delegate);\n"
+            "  return PermissionDialog::Create(web_contents, delegate);")
+        self.assertNotIn("PermissionMessage::Create", value)
+        self.assertNotIn("PermissionClapperQuietIcon", value)
+        self.assertLess(value.index("ShouldCurrentRequestUseQuietUI()"), value.index("PermissionDialog::Create"))
+        manager = apply_source.patch_prompt_manager("    if (ShouldDropCurrentRequestIfCannotShowQuietly()) {")
+        self.assertIn("|| ShouldCurrentRequestUseQuietUI()", manager)
+
+    def test_ask_exception_survives_android_channel_migration(self):
+        patched = apply_source.patch_notification_channel_migration(
+            "      CreateChannelForRule(*rule);\n      patterns.emplace_back(rule);")
+        self.assertIn("content_settings::ValueToContentSetting(rule->value)", patched)
+        self.assertLess(patched.index("CONTENT_SETTING_ASK"), patched.index("continue;"))
+        self.assertLess(patched.index("continue;"), patched.index("CreateChannelForRule"))
+        self.assertLess(patched.index("continue;"), patched.index("patterns.emplace_back"))
+        self.assertEqual(patched.count("CreateChannelForRule"), 1)
+
+    def test_final_notification_channel_decision_replaces_only_the_same_site_rule(self):
+        patched = apply_source.patch_channel_decision(
+            "    if (provider_pair.second->SetWebsiteSetting(primary_pattern,\n"
+            "                                                secondary_pattern, content_type,\n"
+            "                                                value, constraints)) {")
+        self.assertIn("content_type == ContentSettingsType::NOTIFICATIONS", patched)
+        self.assertIn("provider_pair.first == ProviderType::kNotificationAndroidProvider", patched)
+        self.assertIn("pref_provider_->SetWebsiteSetting(primary_pattern, secondary_pattern,", patched)
+        self.assertNotIn("Wildcard()", patched)
+        for token in ("!is_off_the_record_", "SessionModel::DURABLE", "GEOLOCATION_WITH_OPTIONS",
+                      "ContentSettingsType::LOCAL_NETWORK"):
+            self.assertLess(patched.index(token), patched.index("prefs_->CommitPendingWrite()"))
+        self.assertEqual(patched.count("prefs_->CommitPendingWrite()"), 1)
+
+    def test_denial_notice_requires_a_default_block_for_the_current_origin(self):
+        changed = apply_source.patch_permission_result("  if (decision.is_final) {\n    UpdateTabContext(")
+        for token in ("!persist && permission_result", "IsInPrimaryMainFrame()",
+                      "PermissionStatusSource::UNSPECIFIED", "PermissionStatus::DENIED",
+                      "GetLastCommittedOrigin().GetURL() == request_data.requesting_origin",
+                      "scope.primary_pattern == ContentSettingsPattern::Wildcard()",
+                      "scope.secondary_pattern == ContentSettingsPattern::Wildcard()",
+                      "entry->delegate().IsBlocked(setting)"):
+            self.assertLess(changed.index(token), changed.index("ReportSiteDenial("))
+        self.assertEqual(changed.count("UpdateTabContext("), 1)
+
+    def test_external_download_no_longer_opens_a_second_activity(self):
+        patched = apply_source.patch_download_controller(
+            "  if (download->IsFromExternalApp()) {\n    open(DownloadOpenSource::kExternalApp);\n  }\n"
+            "  web_contents->Close();\n}\n"
+            "void DownloadController::OnDownloadStarted(DownloadItem* download_item) {")
+        self.assertNotIn("kExternalApp", patched)
+        self.assertEqual(patched.count("web_contents->Close();"), 1)
+
+    def test_pre_target_reader_does_not_run_on_cancel_or_manual_resume(self):
+        item = apply_source.patch_download_item(
+            "      if (job_)\n        job_->Resume(true);\n"
+            "  TransitionTo(TARGET_PENDING_INTERNAL);\n\n  job_->Start(download_file_.get(),\n"
+            "  if (cancel) return;\n  destination_info_.target_path = target_info.target_path;")
+        self.assertLess(item.index("job_->Pause()"), item.index("job_->Start("))
+        self.assertIn("state_ == INITIAL_INTERNAL && !transient_", item)
+        self.assertIn('"application/x-chrome-extension"', item)
+        self.assertIn("job_ && state_ != TARGET_PENDING_INTERNAL", item)
+        self.assertLess(item.index("if (cancel) return;"), item.index("job_->is_paused()"))
+        self.assertIn("!paused_", item)
+        self.assertEqual(item.count("job_->Resume(true)"), 2)
+        parallel = apply_source.patch_parallel_job(
+            "  if (result == DOWNLOAD_INTERRUPT_REASON_NONE)\n    BuildParallelRequestAfterDelay();")
+        self.assertIn("&& !is_paused()", parallel)
+
+    def test_document_grant_is_not_re_reserved_as_a_filename(self):
+        target = apply_source.patch_document_target(
+            "      std::move(callback).Run(DownloadConfirmationResult::CONFIRMED_WITH_DIALOG,")
+        self.assertIn("result.file_path.IsContentUri()", target)
+        self.assertIn(": DownloadConfirmationResult::CONFIRMED_WITH_DIALOG", target)
+
     def test_dialog_owners_and_download_content_intent(self):
         target = apply_source.patch_save_target(
             "    private long mNativeDownloadDialogBridge;\n        mNativeDownloadDialogBridge = 0;\n"
@@ -296,7 +398,9 @@ bool SelectionPopupController::ShowSelectionMenu(
         self.assertIn("mNativeDownloadDialogBridge == 0", target)
         self.assertIn("mWithdrawTarget.run()", target)
         self.assertIn("DownloadLocationDialogType.NAME_CONFLICT", target)
-        self.assertIn("DownloadPromptStatus.SHOW_PREFERENCE", target)
+        self.assertIn("== DownloadPromptStatus.DONT_SHOW", target)
+        self.assertIn("index == -2 && !managed", target)
+        self.assertIn("DocumentsContract.isDocumentUri(activity, target)", target)
         self.assertIn("!managed && !incognito", target)
         self.assertIn("index >= paths.size()", target)
         self.assertNotIn("OVERWRITE", target)

@@ -23,8 +23,13 @@ enum class ClearingResult { FINISHED, STALE, BUSY, UNCONFIRMED }
 /** Only a regular browser window can request these operations. Every method runs
  * on the UI thread, native work is asynchronous. Close estimates when the page leaves. */
 interface BrowsingData {
+    /** Canonical Chromium defaults. Writing one leaves every site exception intact. */
+    fun permissionDefaults(): Map<SiteFeature, PermissionDefault>?
+    fun changeDefault(feature: SiteFeature, rule: SiteRule): Boolean
     /** Read actual regular-profile exceptions. null means unavailable, never "no decisions". */
     fun exceptions(feature: SiteFeature): List<WebsiteRule>?
+    /** Never issue a new grant from the historical list. */
+    fun changeException(entry: WebsiteRule, rule: SiteRule): Boolean
     /** Only matching, current choices may be removed. Never grant a new permission here. */
     fun reset(entries: Set<WebsiteRule>): ClearingResult
     fun estimate(period: DataPeriod, category: DataCategory, changed: (String) -> Unit): AutoCloseable?

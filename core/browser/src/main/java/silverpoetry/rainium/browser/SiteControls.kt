@@ -2,6 +2,7 @@ package silverpoetry.rainium.browser
 
 enum class SiteFeature(val permission: Boolean = false) {
     SCRIPT, SOUND, IMAGES, POPUPS, AUTO_DARK, SENSORS(true), LOCATION(true), CAMERA(true), MICROPHONE(true), CLIPBOARD(true), NOTIFICATIONS(true),
+    LOCAL_NETWORK(true), LOOPBACK_NETWORK(true),
 }
 
 sealed interface SiteAction {
@@ -11,10 +12,21 @@ sealed interface SiteAction {
     data class Allow(val feature: SiteFeature) : SiteAction
 }
 enum class SiteActionResult { FINISHED, SUBMITTED, STALE, DENIED, FAILED }
-enum class SiteRule { INHERIT, ALLOW, BLOCK }
+enum class SiteRule { INHERIT, ALLOW, BLOCK, ASK }
+
+/** Sensors use Chromium's allow/block switch. No site may be granted a
+ * sensitive permission by changing the default for new requests. */
+val SiteFeature.defaultChoices: List<SiteRule> get() = when {
+    !permission -> emptyList()
+    this == SiteFeature.SENSORS -> listOf(SiteRule.ALLOW, SiteRule.BLOCK)
+    else -> listOf(SiteRule.ASK, SiteRule.BLOCK)
+}
+data class PermissionDefault(val rule: SiteRule, val managed: Boolean)
+
 data class SiteValue(
     val rule: SiteRule, val enabled: Boolean,
     val asks: Boolean = false, val systemGranted: Boolean = true,
+    val defaultRule: SiteRule = SiteRule.INHERIT,
 )
 data class SiteKey(val tab: TabInfo, val origin: String) {
     companion object {

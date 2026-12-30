@@ -30,6 +30,7 @@ interface SourceTabs {
     fun remove(key: Int): Boolean
     fun move(key: Int, position: Int): Boolean
     fun matches(key: Int, url: String): Boolean
+    fun matchesCurrentSite(key: Int, url: String, privateMode: Boolean): Boolean
     fun goBack(): Boolean
     fun leaveExternal(): Boolean
     fun restoreCount(): Int
@@ -646,7 +647,8 @@ class SourceViewport(
     override fun printPage(key: SiteKey) =
         SiteKey.from(state.selected, state.address, policy) == key && tabs.printDocument()
     private fun matchesSite(key: SiteKey) = active && !closed && !state.home &&
-        SiteKey.from(state.selected, state.address, policy) == key && tabs.matches(key(key.tab.id) ?: -1, state.address)
+        SiteKey.from(state.selected, state.address, policy) == key &&
+        tabs.matchesCurrentSite(key(key.tab.id) ?: -1, state.address, key.tab.mode == BrowsingMode.PRIVATE)
 
     override fun siteAction(key: SiteKey, action: SiteAction, result: (SiteActionResult) -> Unit) {
         if (!matchesSite(key)) return result(SiteActionResult.STALE)

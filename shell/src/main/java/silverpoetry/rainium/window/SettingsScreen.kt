@@ -57,17 +57,22 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
     window: WindowLayout, frame: DpSize, hasBars: Boolean, writing: Boolean, error: String?, save: (Toolbar) -> Unit,
     edit: (Toolbar, ToolbarSection) -> Unit, close: () -> Unit,
     guide: () -> Unit, searchModel: SearchModel?, active: Boolean = true) {
+    // A menu shortcut owns its own root. Resolve it before the very first frame
+    // so the window slide never also pushes a category over the settings index.
+    var root by rememberSaveable { mutableStateOf(when {
+        actions.showExtensionSettings && actions.regularPage -> SettingPage.EXTENSIONS
+        actions.showUpdates -> SettingPage.UPDATES
+        else -> null
+    }) }
     var selected by rememberSaveable { mutableStateOf<SettingPage?>(null) }
     var extensionId by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(actions.showExtensionSettings) {
-        if (actions.showExtensionSettings) {
-            selected = SettingPage.EXTENSIONS
+    LaunchedEffect(actions.showExtensionSettings, actions.showUpdates) {
+        if (actions.showExtensionSettings || actions.showUpdates) {
+            root = if (actions.showExtensionSettings && actions.regularPage) SettingPage.EXTENSIONS
+                else if (actions.showUpdates) SettingPage.UPDATES else null
+            selected = null
+            extensionId = null
             actions.showExtensionSettings = false
-        }
-    }
-    LaunchedEffect(actions.showUpdates) {
-        if (actions.showUpdates) {
-            selected = SettingPage.UPDATES
             actions.showUpdates = false
         }
     }
@@ -107,8 +112,8 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
         frame.height - (insets.getTop(this) + insets.getBottom(this)).toDp()
     }
     // Touch layout is independent of the width available to the category list.
-    val split = width >= 640.dp * density.fontScale.coerceIn(1f, 1.32f) && height >= 400.dp
-    val destination = selected ?: if (split) screens.firstOrNull { it != SettingPage.GUIDE } else null
+    val split = root == null && width >= 640.dp * density.fontScale.coerceIn(1f, 1.32f) && height >= 400.dp
+    val destination = selected ?: root ?: if (split) screens.firstOrNull { it != SettingPage.GUIDE } else null
     fun back() {
         when {
             writing -> Unit
@@ -133,7 +138,7 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
     }
     val detail: @Composable (SettingPage) -> Unit = { page ->
         if (page == SettingPage.EXTENSIONS) {
-            ExtensionCenter(actions, if (split) null else ::back, close, extensionId, { extensionId = it },
+            ExtensionCenter(actions, if (split) null else ::back, close, extensionId, { extensionId = it }, direct = root != null,
                 updates = { query = ""; selected = SettingPage.UPDATES })
         } else if (page == SettingPage.LICENSES) {
             LicensePage(actions, if (split) null else ::back, close)
@@ -194,7 +199,9 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
             actions, catalog, searchModel, window, bars[window.kind], writing, error, save, edit)
     }
     val body: @Composable () -> Unit = {
-        SettingsLayout(active, requester, ::back, insets, split, width, destination, index, detail)
+        val direct = root
+        if (direct == null) SettingsLayout(active, requester, ::back, insets, split, width, destination, index, detail)
+        else SettingsLayout(active, requester, ::back, insets, false, width, selected, { detail(direct) }, detail)
     }
     val owner = LocalNavigationEventDispatcherOwner.current
     if (LocalMiuix.current && owner != null) {

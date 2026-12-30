@@ -145,6 +145,7 @@ class BrowserActions(
         return true
     }
     internal val options = BrowserPreferences(browser, preferences)
+    fun usesSystemStyle() = options[Option.MIUIX]
     internal val profileData = ProfileDataActions(browser, appDecisions)
     internal val menu = BrowserMenuState()
     internal val menuOpen get() = menu.visible
@@ -185,6 +186,38 @@ class BrowserActions(
     internal fun restoreClosed(key: Long) {
         pendingUndo = null
         if (browser.reopen(key)) dismiss()
+    }
+
+    internal class Denial(val site: SiteKey, val document: Long, val feature: SiteFeature)
+    internal var denial by mutableStateOf<Denial?>(null)
+        private set
+    private val lastDenied = mutableMapOf<SiteFeature, Long>()
+    fun resetSiteNotices() {
+        lastDenied.clear()
+        denial = null
+    }
+    internal var siteFocus: SiteFeature? = null
+        private set
+
+    fun siteDenied(address: String, feature: SiteFeature) {
+        val state = current()
+        if (!feature.permission || state.address != address || hasForegroundPanel() ||
+            state.home || state.fullscreen || state.extensionPanel != null) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (lastDenied[feature]?.let { now - it < 10_000 } == true) return
+        val key = context().siteKey ?: return
+        lastDenied[feature] = now
+        denial = Denial(key, state.documentEpoch, feature)
+    }
+
+    internal fun finishDenial(event: Denial, edit: Boolean) {
+        if (denial !== event) return
+        denial = null
+        if (edit && !hasForegroundPanel() && current().documentEpoch == event.document &&
+            context().siteKey == event.site && run(SITE)) {
+            siteFocus = event.feature
+            lastDenied.remove(event.feature)
+        }
     }
 
     internal var site by mutableStateOf<SiteControls?>(null)
@@ -316,6 +349,8 @@ class BrowserActions(
         overviewMode = null
         panel = null
         site = null
+        siteFocus = null
+        denial = null
     }
 
     internal fun backMenu() {

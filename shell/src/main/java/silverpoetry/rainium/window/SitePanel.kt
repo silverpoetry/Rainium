@@ -1,5 +1,12 @@
 package silverpoetry.rainium.window
 
+import android.Manifest.permission
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import silverpoetry.rainium.design.browserVerticalScroll
 import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.BrowserSwitch
@@ -20,13 +27,18 @@ import silverpoetry.rainium.browser.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: () -> Unit) {
+internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: () -> Unit, focus: SiteFeature? = null) {
+    val privateMode = initial.key.tab.mode == BrowsingMode.PRIVATE
     var current by remember(initial) { mutableStateOf(initial) }
     var failed by remember(initial) { mutableStateOf(false) }
     var clearConfirm by remember(initial) { mutableStateOf(false) }
     var clearing by remember(initial) { mutableStateOf(false) }
     var cleared by remember(initial) { mutableStateOf(false) }
-    var chosen by remember(current.key) { mutableStateOf<SiteFeature?>(null) }
+    var chosen by remember(current.key, focus) { mutableStateOf(focus) }
+    val context = LocalContext.current
+    var more by remember(current.key) { mutableStateOf(false) }
+    var pending by remember(current.key) { mutableStateOf<SiteFeature?>(null) }
+    var systemDenied by remember(current.key) { mutableStateOf(false) }
     var denied by remember(current.key) { mutableStateOf(false) }
     var changedPermissions by remember(current.key) { mutableStateOf(false) }
     val reload = cleared || changedPermissions || listOf(SiteFeature.SCRIPT, SiteFeature.IMAGES, SiteFeature.SENSORS).any {
@@ -34,6 +46,7 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
     }
     fun apply(feature: SiteFeature, rule: SiteRule) {
         denied = false
+        systemDenied = false
         if (feature.permission && rule == SiteRule.ALLOW) {
             browser.siteAction(current.key, SiteAction.Allow(feature)) { answer ->
                 denied = answer == SiteActionResult.DENIED
@@ -50,6 +63,33 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
         if (updated != null) current = updated
         if (feature.permission && !failed) changedPermissions = true
     }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val feature = pending ?: return@rememberLauncherForActivityResult
+        pending = null
+        // Re-read both the origin and the OS grant after the activity resumes.
+        val latest = browser.siteControls(initial.key)
+        when {
+            latest == null -> failed = true
+            latest.values[feature]?.systemGranted == true -> apply(feature, SiteRule.ALLOW)
+            else -> systemDenied = true
+        }
+    }
+    fun chooseRule(feature: SiteFeature, rule: SiteRule) {
+        if (pending != null) return
+        val permissions = when (feature) {
+            SiteFeature.CAMERA -> arrayOf(permission.CAMERA)
+            SiteFeature.MICROPHONE -> arrayOf(permission.RECORD_AUDIO)
+            SiteFeature.LOCATION -> arrayOf(permission.ACCESS_COARSE_LOCATION)
+            SiteFeature.NOTIFICATIONS -> if (android.os.Build.VERSION.SDK_INT >= 33)
+                arrayOf(permission.POST_NOTIFICATIONS) else emptyArray()
+            else -> emptyArray()
+        }
+        if (rule == SiteRule.ALLOW && current.connection == Connection.ENCRYPTED &&
+            current.values[feature]?.systemGranted == false && permissions.isNotEmpty()) {
+            pending = feature
+            request.launch(permissions)
+        } else apply(feature, rule)
+    }
     fun stop() {
         browser.siteAction(current.key, SiteAction.StopCapture) {
             failed = it != SiteActionResult.FINISHED
@@ -57,10 +97,19 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
         }
     }
 
-    AdaptivePanel("网站设置", dismiss) {
+    fun closeChoice() {
+        chosen = null
+        if (focus != null) dismiss()
+    }
+    // A denial opens the relevant decision directly, without stacking two panels.
+    if (focus != null && chosen == null && pending == null && !failed && !denied && !systemDenied) {
+        LaunchedEffect(Unit) { dismiss() }
+        return
+    }
+    if (focus == null || failed || denied || systemDenied) AdaptivePanel("网站设置", dismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 12.dp)) {
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).browserVerticalScroll(rememberScrollState())) {
-                Text(if (initial.key.tab.mode == BrowsingMode.PRIVATE) "无痕网站设置" else "网站设置",
+                Text(if (privateMode) "无痕网站设置" else "网站设置",
                     style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))
                 val origin = initial.key.origin
@@ -86,23 +135,49 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                val uncommon = secondaryPermissions
                 for ((feature, value) in current.values) {
-                    if (feature == current.values.keys.firstOrNull { it.permission }) {
+                    if (feature in uncommon) continue
+                    if (feature == current.values.keys.firstOrNull { it.permission && it !in uncommon }) {
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         Text("网站权限", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     }
-                    SiteRuleRow(feature, value, { chosen = feature }) { apply(feature, it) }
+                    SiteRuleRow(feature, value, privateMode, { chosen = feature }) { apply(feature, it) }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                val extra = current.values.filterKeys { it in uncommon }
+                if (extra.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().clickable { more = !more }.heightIn(min = 60.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("更多权限", style = MaterialTheme.typography.bodyLarge)
+                            if (!more) Text(extra.keys.joinToString("、") { it.label },
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(if (more) "收起" else "展开", color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (more) for ((feature, value) in extra) {
+                        SiteRuleRow(feature, value, privateMode, { chosen = feature }) { apply(feature, it) }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                }
                 if (cleared) {
                     Text("已请求清除此网站的数据。重新加载后检查登录状态。", style = MaterialTheme.typography.bodySmall)
-                } else {
+                } else if (!privateMode) {
                     TextButton(onClick = { clearConfirm = true }, enabled = !clearing) {
                         Text(if (clearing) "正在清除…" else "清除网站数据", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
-            if (denied) Text("系统未允许此项访问，网站权限未更改。", color = MaterialTheme.colorScheme.error)
+            if (systemDenied) {
+                Text("系统未授权，网站权限未更改。", color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null))) }.onFailure { failed = true }
+                }) { Text("打开系统设置") }
+            }
+            if (denied) Text(if (current.connection == Connection.ENCRYPTED) "无法允许此项访问，请检查系统权限。"
+                else "请通过 HTTPS 访问后再授权。", color = MaterialTheme.colorScheme.error)
             if (failed) Text("网页已变化或操作失败，请重新打开网站设置。", color = MaterialTheme.colorScheme.error)
             Spacer(Modifier.height(8.dp))
             BrowserButton(onClick = {
@@ -115,26 +190,37 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
     }
     chosen?.let { feature ->
         val value = current.values[feature] ?: return@let
-        val privateMode = current.key.tab.mode == BrowsingMode.PRIVATE
-        BrowserDialog(onDismissRequest = { chosen = null },
-            title = { Text(feature.label) },
+        BrowserDialog(onDismissRequest = ::closeChoice, title = { Text(feature.label) },
             bodyScrolls = true, text = {
                 Column(Modifier.browserVerticalScroll(rememberScrollState())) {
                     Text(current.key.origin, style = MaterialTheme.typography.bodyMedium)
-                    Text(if (feature == SiteFeature.CLIPBOARD) "允许后，点按此网站时网页可读取一次剪贴板纯文本。标为敏感的内容不会提供。禁止后仍可手动粘贴。"
-                        else if (feature == SiteFeature.SENSORS) "允许后，此网站在前台时可使用设备的运动和方向信息。切换标签或返回桌面时会暂停。"
-                        else if (privateMode) "允许后，无痕窗口关闭前此网站可以使用该权限。"
-                        else "允许后，此网站下次可以直接使用这项权限。可在这里撤销。",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(12.dp))
-                    for ((rule, label) in listOf(SiteRule.INHERIT to "默认", SiteRule.ALLOW to "允许此网站", SiteRule.BLOCK to "禁止")) {
+                    val summary = when (feature) {
+                        SiteFeature.CLIPBOARD -> "允许后，网站可以读取剪贴板中的文字。"
+                        SiteFeature.LOCATION -> "选择「允许」只会共享大致位置。"
+                        SiteFeature.LOCAL_NETWORK -> "可连接同一网络中的设备，例如路由器。"
+                        SiteFeature.LOOPBACK_NETWORK -> "可连接本机上运行的服务。"
+                        else -> null
+                    }
+                    if (summary != null && current.connection == Connection.ENCRYPTED) Text(summary, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    val allow = if (privateMode)
+                        "在无痕窗口中允许" else "允许此网站"
+                    val choices = if (privateMode && feature == SiteFeature.NOTIFICATIONS) {
+                        Text("无痕标签页不接收网站通知。", style = MaterialTheme.typography.bodySmall)
+                        listOf(SiteRule.INHERIT to if (value.defaultRule == SiteRule.BLOCK)
+                            "跟随默认（拒绝并提示）" else "跟随默认设置", SiteRule.BLOCK to "拒绝，不再提示")
+                    } else siteChoices(feature, value.defaultRule, value.rule, allow.takeIf {
+                        current.connection == Connection.ENCRYPTED || value.rule == SiteRule.ALLOW
+                    })
+                    for ((rule, label) in choices) {
                         DialogChoice(label, value.rule == rule) {
                             chosen = null
-                            if (value.rule != rule || !value.systemGranted) apply(feature, rule)
+                            if (value.rule != rule || !value.systemGranted) chooseRule(feature, rule)
                         }
                     }
                 }
-            }, confirmButton = { Action(onClick = { chosen = null }) { Text("取消") } })
+            }, confirmButton = { Action(onClick = ::closeChoice) { Text("取消") } })
     }
     if (clearConfirm) {
         BrowserDialog(onDismissRequest = { clearConfirm = false },
@@ -163,15 +249,17 @@ internal val SiteFeature.label get() = when (this) {
     SiteFeature.IMAGES -> "图片"
     SiteFeature.POPUPS -> "弹出式窗口"
     SiteFeature.SENSORS -> "运动与方向"
-    SiteFeature.LOCATION -> "大致位置"
+    SiteFeature.LOCATION -> "位置"
     SiteFeature.CAMERA -> "摄像头"
     SiteFeature.MICROPHONE -> "麦克风"
     SiteFeature.CLIPBOARD -> "读取剪贴板"
     SiteFeature.NOTIFICATIONS -> "网站通知"
+    SiteFeature.LOCAL_NETWORK -> "本地网络设备"
+    SiteFeature.LOOPBACK_NETWORK -> "本机上的服务"
 }
 
 @Composable
-private fun SiteRuleRow(feature: SiteFeature, value: SiteValue, choose: () -> Unit, change: (SiteRule) -> Unit) {
+private fun SiteRuleRow(feature: SiteFeature, value: SiteValue, privateMode: Boolean, choose: () -> Unit, change: (SiteRule) -> Unit) {
     val policy = when {
         feature == SiteFeature.AUTO_DARK -> when {
             value.rule == SiteRule.INHERIT && value.enabled -> "跟随设置 · 浅色网页转深色"
@@ -179,9 +267,10 @@ private fun SiteRuleRow(feature: SiteFeature, value: SiteValue, choose: () -> Un
             value.enabled -> "系统开启深色模式时转为深色"
             else -> "仅用网站配色"
         }
-        value.asks -> "默认"
-        value.rule == SiteRule.INHERIT -> if (value.enabled) "默认允许" else "默认禁止"
-        value.rule == SiteRule.BLOCK -> "已禁止"
+        privateMode && feature == SiteFeature.NOTIFICATIONS && value.rule != SiteRule.BLOCK -> "无痕标签页不接收通知"
+        value.asks -> "使用时询问"
+        value.rule == SiteRule.INHERIT -> if (value.enabled) "默认允许" else "默认拒绝"
+        value.rule == SiteRule.BLOCK -> "已拒绝，不再提示"
         !value.systemGranted -> "网站已允许，系统未授权"
         else -> "已允许"
     }

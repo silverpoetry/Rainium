@@ -74,7 +74,7 @@ import silverpoetry.rainium.feature.search.SearchModel
 import silverpoetry.rainium.feature.search.SearchSettings
 import silverpoetry.rainium.search.*
 
-private enum class BottomNotice { COPY, NETWORK, UNDO, DOWNLOAD, EXTENSION, SESSION, UPDATE, STORE_UPDATES }
+private enum class BottomNotice { COPY, PERMISSION, NETWORK, UNDO, DOWNLOAD, EXTENSION, SESSION, UPDATE, STORE_UPDATES }
 
 // Keep the exiting page bound to its own model. A second tap can open another editor
 // before the first exit finishes, even when both edit the same physical toolbar.
@@ -416,12 +416,26 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val barMode = actions.overviewMode ?: mode
     val homeWallpaper = (homeEdit?.framing ?: (homeEdit?.draft ?: layout)?.style?.wallpaper(
         mode == BrowsingMode.PRIVATE || homeEdit?.framingPrivate == true))?.forAppearance(darkSystemTheme)
+    val homeBackdropStyle = homeWallpaper ?: WallpaperStyle()
+    val customPicture = online && homeVisible && homeBackdropStyle.picture != null
+    val wallpaperSize = remember(viewport) {
+        WallpaperSize(viewport.width.coerceAtLeast(1), viewport.height.coerceAtLeast(1)).bucket()
+    }
+    val decoded = rememberWallpaper(homeStore, homeBackdropStyle, if (customPicture) wallpaperSize else null,
+        if (customPicture) homeEdit?.image(homeBackdropStyle) else null)
+    val statusPhoto = homeEdit?.framingImage ?: decoded.image
+    val inset = WindowInsets.statusBars.getTop(LocalDensity.current)
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val darkPhotoIcons = remember(statusPhoto, homeBackdropStyle, viewport, inset, rtl) {
+        statusPhoto?.useDarkStatusIcons(homeBackdropStyle, viewport, inset, rtl)
+    }
     val darkHomeInk = homeWallpaper?.solidInk?.let { it != Color.White }.takeIf { homeVisible }
     val darkStatusIcons = when {
         immersivePlayer || scannerVisible -> false
         plainBars || certificate != null -> !darkSystemTheme && barMode != BrowsingMode.PRIVATE
         launchTone != null -> launchTone.luminance() >= .179f
         darkHomeInk != null -> darkHomeInk
+        homeVisible && darkPhotoIcons != null -> darkPhotoIcons
         homeEdit != null -> false
         window.floatingTop && homeVisible -> false
         !homeVisible && (!webUnderlay || state.extensionManager || state.failure != null ||
@@ -494,13 +508,6 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val displayed = editor?.draft ?: layout
             val privateWallpaper = mode == BrowsingMode.PRIVATE || editor?.framingPrivate == true
             val style = homeWallpaper ?: WallpaperStyle()
-            val customPicture = online &&
-                homeVisible && style.picture != null
-            val wallpaperSize = remember(viewport) {
-                WallpaperSize(viewport.width.coerceAtLeast(1), viewport.height.coerceAtLeast(1)).bucket()
-            }
-            val decoded = rememberWallpaper(homeStore, style, if (customPicture) wallpaperSize else null,
-                if (customPicture) editor?.image(style) else null)
             val picture = decoded.image
             val homeReady = layout != null || readFailed || homeStore == null || !online
             val homeImageReady = decoded.ready
@@ -660,12 +667,21 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 !actions.menuOpen && !actions.showingPrompt() && state.webChoice == null &&
                 state.repost == null && state.extensionPanel == null && certificate == null && state.failure == null
             val selectionVisible = canOverlay && state.webSelection != null && !state.home && !preparing
+            val denied = actions.denial
+            if (denied != null) LaunchedEffect(denied, commands.siteKey, state.documentEpoch) {
+                if (denied.site == commands.siteKey && denied.document == state.documentEpoch) {
+                    kotlinx.coroutines.delay(6000)
+                }
+                actions.finishDenial(denied, edit = false)
+            }
             val notice = when {
                 !canOverlay || state.webSelection != null -> null
                 state.copyProposal != null && !state.home -> BottomNotice.COPY
                 network != null && !network.replacePage && !networkClosed && !state.loading && !network.problem.certificate &&
                     state.connection != Connection.DANGEROUS -> BottomNotice.NETWORK
                 imeVisible -> null
+                denied != null && denied.site == commands.siteKey && denied.document == state.documentEpoch ->
+                    BottomNotice.PERMISSION
                 mode == BrowsingMode.REGULAR && actions.pendingUndo != null -> BottomNotice.UNDO
                 mode == BrowsingMode.REGULAR && actions.hasDownloadResult -> BottomNotice.DOWNLOAD
                 online && mode == BrowsingMode.REGULAR && !state.home && !preparing && !webIme &&
@@ -749,7 +765,6 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             if (homeVisible) {
                 Box(Modifier.matchParentSize().glassSource(glass?.source)) {
                     HomeScene(editor, style, wallpaper, privateWallpaper)
-                    if (wallpaper != null && (!wide || groupedTop || editor != null)) StatusContrast()
                 }
             }
             val scroll = remember(collapsed) { ToolbarScroll() }
@@ -904,7 +919,6 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                     }
                                 }) {
                                 HomeBackdrop(style, wallpaper, privateWallpaper)
-                                if (wallpaper != null && !wide) StatusContrast()
                             }
                         }
                     }
@@ -938,6 +952,13 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                     }
                                 }
                             }
+                            BottomNotice.PERMISSION -> denied?.let { event -> key(event) {
+                                silverpoetry.rainium.design.MiuixActionMessage(
+                                    "已拒绝" + event.feature.label + "请求", null, "设置", 4200, placement,
+                                    onAction = { actions.finishDenial(event, edit = true) },
+                                    onDismiss = { actions.finishDenial(event, edit = false) },
+                                    leading = { Icon(event.feature.symbol, null, Modifier.size(19.dp)) })
+                            } }
                             BottomNotice.UNDO -> TabUndo(actions, message)
                             BottomNotice.DOWNLOAD -> DownloadReady(actions, placement)
                             BottomNotice.NETWORK -> network?.let { failure ->
@@ -1229,7 +1250,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
         }
         SITE -> {
             val initial = actions.site
-            if (initial != null && initial.key == commands.siteKey) SitePanel(initial, browser, actions::dismiss)
+            if (initial != null && initial.key == commands.siteKey) SitePanel(initial, browser, actions::dismiss, actions.siteFocus)
             else LaunchedEffect(Unit) { actions.dismiss() }
         }
         SAVE_BOOKMARK -> {
@@ -1454,18 +1475,4 @@ internal fun StatusLegibility(height: androidx.compose.ui.unit.Dp, tint: Color, 
         )
     }
     Spacer(Modifier.fillMaxWidth().height(extent).background(brush))
-}
-
-/** Fade below the icon area so there is no hard boundary at the window inset. */
-@Composable
-private fun StatusContrast() {
-    val status = WindowInsets.statusBars
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val height = with(density) { status.getTop(this).toDp() }
-    if (height > 0.dp) Spacer(Modifier.fillMaxWidth().height(height + 24.dp)
-        .background(androidx.compose.ui.graphics.Brush.verticalGradient(
-            0f to androidx.compose.ui.graphics.Color.Black.copy(alpha = .66f),
-            (height / (height + 24.dp)) to androidx.compose.ui.graphics.Color.Black.copy(alpha = .60f),
-            1f to androidx.compose.ui.graphics.Color.Transparent,
-        )))
 }

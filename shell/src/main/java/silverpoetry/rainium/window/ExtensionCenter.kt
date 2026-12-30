@@ -172,7 +172,7 @@ private data class ExtensionRoute(val id: String) : NavKey
 
 @Composable
 internal fun ExtensionCenter(actions: BrowserActions, back: (() -> Unit)?, close: () -> Unit,
-    target: String?, select: (String?) -> Unit, updates: () -> Unit) {
+    target: String?, select: (String?) -> Unit, direct: Boolean, updates: () -> Unit) {
     val manager = rememberExtensionManager(actions)
     val registry = manager.inventory
     val selected = registry?.items?.find { it.item.id == target }
@@ -187,23 +187,13 @@ internal fun ExtensionCenter(actions: BrowserActions, back: (() -> Unit)?, close
         if (registry != null && target != null && selected == null && !manager.busy) select(null)
     }
     SettingsStack(selected?.let { ExtensionRoute(it.item.id) }, onBack = { select(null) }, index = {
-        SettingsPageFrame("扩展管理", "返回设置", back, scrollState = if (discover) storeScroll else mine,
+        SettingsPageFrame("扩展管理", if (direct) "返回浏览器" else "返回设置", back, scrollState = if (discover) storeScroll else mine,
             glassEnabled = actions.options[Option.DOCK_BLUR]) {
             ExtensionColumn {
                 val colors = MaterialTheme.colorScheme
-                Row(Modifier.fillMaxWidth().background(colors.onSurface.copy(alpha = .065f), CircleShape).padding(4.dp)) {
-                    listOf("我的扩展", "发现").forEachIndexed { index, label ->
-                        val active = discover == (index == 1)
-                        Box(Modifier.weight(1f).clip(CircleShape)
-                            .background(if (active) colors.surfaceContainerLowest else Color.Transparent)
-                            .selectable(active, role = Role.Tab) { discover = index == 1 }.heightIn(min = 42.dp),
-                            contentAlignment = Alignment.Center) {
-                            Text(label, style = MaterialTheme.typography.titleSmall,
-                                color = if (active) colors.primary else colors.onSurfaceVariant)
-                        }
-                    }
-                }
+                SettingsTabs(listOf("我的扩展", "发现"), if (discover) 1 else 0) { discover = it == 1 }
                 ManagerError(manager)
+                SettingsGroup("") { LocalExtensionLink(manager) }
                 if (discover) {
                     ExtensionSuggestions(manager, ::open)
                     SettingsGroup("扩展商店") {

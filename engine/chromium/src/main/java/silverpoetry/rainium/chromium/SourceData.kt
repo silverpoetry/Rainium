@@ -5,9 +5,12 @@ import java.util.function.Consumer
 
 /** A detached panel must not be able to edit a different profile or a different website. */
 interface SourceProfile {
+    fun permissionDefaults(): Map<SiteFeature, PermissionDefault>?
+    fun changeDefault(feature: SiteFeature, rule: SiteRule): Boolean
     fun settings(address: String, feature: SiteFeature?, rule: SiteRule?): Map<SiteFeature, SiteValue>?
     fun rules(feature: SiteFeature): List<WebsiteRule>?
     fun resetRule(rule: WebsiteRule): Boolean
+    fun changeException(entry: WebsiteRule, rule: SiteRule): Boolean
     fun counter(period: DataPeriod, category: DataCategory, result: Consumer<String>): AutoCloseable?
     fun sites(result: Consumer<List<StoredSite>?>)
     fun removeSite(site: StoredSite, finished: Consumer<ClearingResult>)
@@ -16,7 +19,15 @@ interface SourceProfile {
 
 internal class SourceData(private val profile: SourceProfile, private val valid: () -> Boolean) : BrowsingData {
     private var busy = false
+    override fun permissionDefaults() = if (valid()) profile.permissionDefaults() else null
+    override fun changeDefault(feature: SiteFeature, rule: SiteRule) =
+        !busy && valid() && rule in feature.defaultChoices && profile.changeDefault(feature, rule)
+
     override fun exceptions(feature: SiteFeature) = if (valid()) profile.rules(feature) else null
+
+    override fun changeException(entry: WebsiteRule, rule: SiteRule): Boolean =
+        !busy && valid() && entry.feature.permission && rule != SiteRule.ALLOW &&
+            profile.changeException(entry, rule)
 
     override fun reset(entries: Set<WebsiteRule>): ClearingResult {
         if (busy) return ClearingResult.BUSY

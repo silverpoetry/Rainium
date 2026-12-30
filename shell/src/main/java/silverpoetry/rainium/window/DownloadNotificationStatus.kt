@@ -39,7 +39,7 @@ internal fun DownloadPreferences() {
     val host = context as? DownloadPromptHost
     var ask by remember(host) { mutableStateOf(host?.askBeforeSaving()) }
     if (host != null) SettingsToggle("每次下载前询问",
-        if (ask == null) "由浏览器策略管理" else "使用 Rainium 下载时，先确认文件名和位置",
+        if (ask == null) "由浏览器策略管理" else "确认文件名和位置后继续下载。等待确认时可能会接收部分数据。",
         ask == true, enabled = ask != null) {
         host.setAskBeforeSaving(it)
         ask = host.askBeforeSaving()

@@ -166,6 +166,17 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         if ((state.selected?.mode == BrowsingMode.PRIVATE) == privateMode) commands.showDownloads()
     }
 
+    fun siteDenied(address: String, feature: silverpoetry.rainium.browser.SiteFeature) {
+        commands.siteDenied(address, feature)
+    }
+
+    fun websitePermission(message: String, originEnd: Int, feature: silverpoetry.rainium.browser.SiteFeature?,
+        deny: String, once: String, allow: String, accuracy: Int,
+        guard: Long, filtered: Runnable, answer: java.util.function.BiConsumer<Int, Boolean>) =
+        silverpoetry.rainium.window.WebsiteRequest(host, commands.usesSystemStyle(),
+            state.selected?.mode == BrowsingMode.PRIVATE, message, originEnd, feature, deny, once, allow,
+            accuracy, guard, filtered, answer)
+
     fun requestDownloadTarget(kind: String, name: String, bytes: Long, locations: List<String>,
                               selected: Int, privateMode: Boolean,
                               reply: java.util.function.BiConsumer<Int, String>): Runnable =
@@ -179,6 +190,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     }
 
     private fun present(next: WindowState) {
+        if (state.selected != next.selected || state.documentEpoch != next.documentEpoch) commands.resetSiteNotices()
         if (state.selected != next.selected) commands.dismissDownload()
         if (state.selected?.mode != next.selected?.mode) commands.cancelDownloadTargets()
         if (Build.VERSION.SDK_INT >= 33) {

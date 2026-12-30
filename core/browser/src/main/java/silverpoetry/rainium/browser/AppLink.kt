@@ -34,7 +34,7 @@ data class AppLink(val origin: String, val scheme: String, val recipient: String
 
 data class AppDecision(val link: AppLink, val choice: SiteRule, val installed: Long, val modified: Long) {
     init {
-        require(choice != SiteRule.INHERIT && modified > 0 && installed >= 0)
+        require((choice == SiteRule.ALLOW || choice == SiteRule.BLOCK) && modified > 0 && installed >= 0)
         require(choice != SiteRule.ALLOW || (link.recipient.isNotBlank() && installed > 0))
     }
     fun applies(current: AppLink, firstInstall: Long, trusted: Boolean): Boolean =

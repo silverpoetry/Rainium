@@ -25,6 +25,7 @@ import kotlinx.coroutines.yield
 import silverpoetry.rainium.address.WebAddress
 import silverpoetry.rainium.browser.*
 import silverpoetry.rainium.design.BrowserDialog
+import silverpoetry.rainium.design.DialogChoice
 
 private fun String.displaySite() = WebAddress.parse(this)?.let { it.scheme + "://" + it.authority } ?: this
 
@@ -39,9 +40,10 @@ private sealed interface Choice {
         override val allow = row.decision == SiteRule.ALLOW
         override val subtitle = when {
             row.automatic -> "已自动阻止"
+            row.decision == SiteRule.ASK -> "使用时询问"
             allow -> "允许"
             else -> "拒绝"
-        } + if (row.secondary != "*" && row.secondary != origin) " · 嵌入于 " + row.secondary.displaySite() else ""
+        } + if (row.secondary.isNotEmpty() && row.secondary != "*" && row.secondary != origin) " · 嵌入于 " + row.secondary.displaySite() else ""
     }
     data class App(val row: AppDecision, val appName: String?) : Choice {
         override val origin = row.link.origin
@@ -75,7 +77,21 @@ private data class Revocation(val title: String, val values: List<Choice>, val b
 
 @Composable
 internal fun WebsiteChoices(page: DataPage, profile: BrowsingData, actions: BrowserActions, modifier: Modifier) {
-    val apps = page == DataPage.OPEN_APPS
+    if (page == DataPage.OPEN_APPS) {
+        WebsiteRecords(true, profile, actions, modifier)
+        return
+    }
+    var selected by remember(profile) { mutableIntStateOf(0) }
+    Column(modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsTabs(listOf("默认权限", "单独设置的网站"), selected) { selected = it }
+        if (selected == 0) PermissionSettings(profile, Modifier.weight(1f))
+        else WebsiteRecords(false, profile, actions, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun WebsiteRecords(apps: Boolean, profile: BrowsingData, actions: BrowserActions, modifier: Modifier) {
+    val page = if (apps) DataPage.OPEN_APPS else DataPage.PERMISSIONS
     val store = actions.appDecisions
     val context = LocalContext.current.applicationContext
     val colors = MaterialTheme.colorScheme
@@ -84,6 +100,7 @@ internal fun WebsiteChoices(page: DataPage, profile: BrowsingData, actions: Brow
     var failed by remember(page) { mutableStateOf(false) }
     val feedback = remember(page) { PageFeedback() }
     var query by remember(page) { mutableStateOf("") }
+    var editing by remember(page, profile) { mutableStateOf<WebsiteRule?>(null) }
     var confirmation by remember(page) { mutableStateOf<Revocation?>(null) }
     LaunchedEffect(page, revision, profile, actions.profileData.revision) {
         failed = false
@@ -146,9 +163,8 @@ internal fun WebsiteChoices(page: DataPage, profile: BrowsingData, actions: Brow
         LazyColumn(state = groupScroll, modifier = layer.fillMaxSize().scrollSemantics(groupScroll),
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Text(if (apps) "网页链接默认在浏览器中打开。主动点击打开应用时才会询问，移除记录后恢复询问。无痕模式不使用这些记录。"
-                    else "可重置单项或整个网站。浏览记录、登录状态和 Android 系统权限会保留。",
+            if (apps) item {
+                Text("网页链接默认在浏览器中打开。主动点击打开应用时才会询问，移除记录后恢复询问。无痕模式不使用这些记录。",
                     Modifier.padding(horizontal = 8.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
             if (failed) item {
@@ -161,7 +177,7 @@ internal fun WebsiteChoices(page: DataPage, profile: BrowsingData, actions: Brow
                     Text(if (filtering) "正在查找…" else "共 " + shown.size + " 个网站", Modifier.weight(1f), color = colors.onSurfaceVariant,
                         style = MaterialTheme.typography.labelLarge)
                     if (query.isBlank()) TextButton({
-                        confirmation = Revocation(if (apps) "清除所有应用跳转记录？" else "重置所有网站权限？", all)
+                        confirmation = Revocation(if (apps) "清除所有应用跳转记录？" else "让所有网站恢复默认权限？", all)
                     }) { Text(if (apps) "清除全部" else "重置全部") }
                 }
             }
@@ -169,7 +185,7 @@ internal fun WebsiteChoices(page: DataPage, profile: BrowsingData, actions: Brow
                 Text(when {
                     query.isNotBlank() -> "没有匹配的记录"
                     apps -> "还没有记住的应用跳转选择"
-                    else -> "没有单独设置权限的网站"
+                    else -> "在网页菜单的「网站设置」里单独修改权限后，会显示在这里。"
                 }, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyLarge)
             }
             items(shown, key = { it.origin }, contentType = { "site" }) { group ->
@@ -202,7 +218,13 @@ internal fun WebsiteChoices(page: DataPage, profile: BrowsingData, actions: Brow
                                 }, modifier = Modifier.semantics {
                                     contentDescription = "拒绝跳转 " + subject
                                 }) { Text("拒绝") }
-                                TextButton({
+                                val entry = (row as? Choice.Web)?.row
+                                if (entry != null && entry.feature.permission && !entry.automatic &&
+                                    (entry.secondary.isEmpty() || entry.secondary == "*" || entry.secondary == entry.origin)) {
+                                    TextButton({ editing = entry }, modifier = Modifier.semantics {
+                                        contentDescription = "更改权限 " + subject
+                                    }) { Text("更改") }
+                                } else TextButton({
                                     confirmation = Revocation(if (apps) "恢复每次询问？" else "重置这项权限？", listOf(row))
                                 }, modifier = Modifier.semantics {
                                     contentDescription = (if (apps) "移除跳转 " else "重置权限 ") + subject
@@ -213,6 +235,32 @@ internal fun WebsiteChoices(page: DataPage, profile: BrowsingData, actions: Brow
                 }
             }
         }
+    }
+    editing?.let { entry ->
+        val feature = entry.feature
+        val inherited = remember(entry, profile) { profile.permissionDefaults()?.get(feature) }
+        BrowserDialog(onDismissRequest = { editing = null }, title = { Text(feature.label) },
+            text = {
+                Column {
+                    Text(entry.origin.displaySite(), style = MaterialTheme.typography.bodyMedium)
+                    if (inherited == null || inherited.managed) {
+                        Text("此权限无法修改", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        val choices = siteChoices(feature, inherited.rule, entry.decision,
+                            "已允许".takeIf { entry.decision == SiteRule.ALLOW })
+                        choices.forEach { (rule, label) ->
+                            DialogChoice(label, entry.decision == rule) {
+                                editing = null
+                                if (rule != entry.decision) {
+                                    val ok = profile.changeException(entry, rule)
+                                    feedback.show(if (ok) "已更改" else "无法更改，请检查最新设置")
+                                    revision++
+                                }
+                            }
+                        }
+                    }
+                }
+            }, confirmButton = { Action(onClick = { editing = null }) { Text("取消") } })
     }
     confirmation?.let { change ->
         val selected = change.values

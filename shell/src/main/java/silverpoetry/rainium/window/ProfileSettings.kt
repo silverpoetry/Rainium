@@ -83,7 +83,7 @@ private fun DataSettingsPage(
                     return@Column
                 }
                 SettingsGroup("网站与应用") {
-                    SettingLink(DataPage.PERMISSIONS.label, "查看或撤销各网站的权限和内容设置", R.drawable.ic_site) {
+                    SettingLink(DataPage.PERMISSIONS.label, "位置、摄像头、通知和单独设置的网站", R.drawable.ic_site) {
                         route(DataPage.PERMISSIONS)
                     }
                     if (actions.appDecisions != null) {

@@ -13,6 +13,9 @@ import org.chromium.chrome.browser.browsing_data.TimePeriod;
 import org.chromium.chrome.browser.profiles.Profile;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.components.browser_ui.site_settings.WebsitePreferenceBridge;
+import org.chromium.components.browser_ui.site_settings.GeolocationSetting;
+import org.chromium.components.browser_ui.site_settings.PermissionInfo;
+import org.chromium.components.permissions.PermissionUtil;
 import org.chromium.components.browsing_data.content.BrowsingDataModel;
 import org.chromium.components.content_settings.ContentSetting;
 import org.chromium.components.content_settings.ContentSettingsType;
@@ -33,6 +36,7 @@ import silverpoetry.rainium.browser.DataCategory;
 import silverpoetry.rainium.browser.DataPeriod;
 import silverpoetry.rainium.browser.ExtensionCatalog;
 import silverpoetry.rainium.browser.SiteFeature;
+import silverpoetry.rainium.browser.PermissionDefault;
 import silverpoetry.rainium.browser.SiteRule;
 import silverpoetry.rainium.browser.SiteValue;
 import silverpoetry.rainium.browser.StoredSite;
@@ -101,12 +105,68 @@ final class SourceSettings implements SourceProfile {
             case POPUPS -> ContentSettingsType.POPUPS;
             case AUTO_DARK -> ContentSettingsType.AUTO_DARK_WEB_CONTENT;
             case SENSORS -> ContentSettingsType.SENSORS;
-            case LOCATION -> ContentSettingsType.GEOLOCATION;
+            case LOCATION -> PermissionUtil.getGeolocationType();
             case CAMERA -> ContentSettingsType.MEDIASTREAM_CAMERA;
             case MICROPHONE -> ContentSettingsType.MEDIASTREAM_MIC;
             case CLIPBOARD -> ContentSettingsType.CLIPBOARD_READ_WRITE;
             case NOTIFICATIONS -> ContentSettingsType.NOTIFICATIONS;
+            case LOCAL_NETWORK -> ContentSettingsType.LOCAL_NETWORK;
+            case LOOPBACK_NETWORK -> ContentSettingsType.LOOPBACK_NETWORK;
         };
+    }
+
+    /** Seed the two quiet defaults once. The marker is not a copy of the
+     * choices: subsequent edits, including ASK, live solely in Chromium. */
+    static void initializePermissions(Context context, Profile profile) {
+        if (profile.isOffTheRecord()) return;
+        var migration = context.getSharedPreferences("website_permissions", Context.MODE_PRIVATE);
+        if (migration.getBoolean("quiet_defaults_v1", false)) return;
+        for (var feature : new SiteFeature[]{SiteFeature.LOCATION, SiteFeature.NOTIFICATIONS}) {
+            int category = type(feature);
+            if (!locked(profile, category) && defaultRule(profile, category) == SiteRule.ASK) {
+                WebsitePreferenceBridge.setContentSettingEnabled(profile, category, false);
+            }
+        }
+        migration.edit().putBoolean("quiet_defaults_v1", true).apply();
+    }
+
+    static @Nullable SiteFeature permission(int category) {
+        for (var feature : SiteFeature.values()) {
+            if (feature.getPermission() && type(feature) == category) return feature;
+        }
+        return null;
+    }
+
+    private static boolean locked(Profile profile, int category) {
+        return WebsitePreferenceBridge.isContentSettingManaged(profile, category)
+                || !WebsitePreferenceBridge.isContentSettingUserModifiable(profile, category);
+    }
+
+    private static SiteRule defaultRule(Profile profile, int category) {
+        return decision(WebsitePreferenceBridge.getDefaultContentSetting(profile, category));
+    }
+
+    @Override public @Nullable Map<SiteFeature, PermissionDefault> permissionDefaults() {
+        Profile profile = regular();
+        if (profile == null) return null;
+        var defaults = new EnumMap<SiteFeature, PermissionDefault>(SiteFeature.class);
+        for (var feature : SiteFeature.values()) {
+            if (!feature.getPermission()) continue;
+            int category = type(feature);
+            defaults.put(feature, new PermissionDefault(defaultRule(profile, category), locked(profile, category)));
+        }
+        return defaults;
+    }
+
+    @Override public boolean changeDefault(SiteFeature feature, SiteRule rule) {
+        Profile profile = regular();
+        if (profile == null || !feature.getPermission() || locked(profile, type(feature))) return false;
+        // The native Android bridge maps "enabled" to ASK for promptable
+        // permissions, including both location accuracies, and ALLOW for sensors.
+        SiteRule enabled = feature == SiteFeature.SENSORS ? SiteRule.ALLOW : SiteRule.ASK;
+        if (rule != SiteRule.BLOCK && rule != enabled) return false;
+        WebsitePreferenceBridge.setContentSettingEnabled(profile, type(feature), rule == enabled);
+        return defaultRule(profile, type(feature)) == rule;
     }
 
     private boolean granted(SiteFeature feature) {
@@ -124,8 +184,30 @@ final class SourceSettings implements SourceProfile {
         return switch (setting) {
             case ContentSetting.ALLOW -> SiteRule.ALLOW;
             case ContentSetting.BLOCK -> SiteRule.BLOCK;
+            case ContentSetting.ASK -> SiteRule.ASK;
             default -> SiteRule.INHERIT;
         };
+    }
+
+    // Chromium registers one geolocation type per field trial. The other
+    // type is not a permission and must never reach the embargo lookup.
+    private static void setPermission(Profile profile, int category, String origin,
+            String embedder, int value) {
+        if (category == ContentSettingsType.GEOLOCATION_WITH_OPTIONS) {
+            var info = new PermissionInfo(category, origin, embedder, false);
+            // An explicit grant in the settings panel only shares approximate
+            // location. Precise access requires the website's native prompt.
+            info.setGeolocationSetting(profile, value == ContentSetting.DEFAULT ? null :
+                    new GeolocationSetting(value, value == ContentSetting.ALLOW ? ContentSetting.ASK : value));
+        } else {
+            // Android's per-site notification channel has higher precedence
+            // than an ASK exception. Clear that channel only for this explicit edit.
+            if (category == ContentSettingsType.NOTIFICATIONS && value == ContentSetting.ASK) {
+                WebsitePreferenceBridge.setPermissionSettingForOrigin(
+                        profile, category, origin, embedder, ContentSetting.DEFAULT);
+            }
+            WebsitePreferenceBridge.setPermissionSettingForOrigin(profile, category, origin, embedder, value);
+        }
     }
 
     private List<WebsiteRule> exceptions(Profile profile, SiteFeature feature) {
@@ -133,7 +215,9 @@ final class SourceSettings implements SourceProfile {
         int category = type(feature);
         if (feature.getPermission()) {
             for (var item : mPrefs.getPermissionInfo(profile, category)) {
-                Integer value = item.getContentSetting(profile);
+                Integer value = category == ContentSettingsType.GEOLOCATION_WITH_OPTIONS
+                        ? Integer.valueOf(item.getGeolocationSetting(profile).mApproximate)
+                        : item.getContentSetting(profile);
                 if (value == null || decision(value) == SiteRule.INHERIT) continue;
                 String secondary = item.getEmbedder();
                 rows.add(new WebsiteRule(item.getOrigin(), feature, decision(value),
@@ -161,14 +245,19 @@ final class SourceSettings implements SourceProfile {
         if (origin.isEmpty()) return null;
         if (change != null && rule != null) {
             if (WebsitePreferenceBridge.isContentSettingManaged(profile, type(change))) return null;
+            if (change.getPermission() && locked(profile, type(change))) return null;
+            if (profile.isOffTheRecord() && change == SiteFeature.NOTIFICATIONS
+                    && rule != SiteRule.INHERIT && rule != SiteRule.BLOCK) return null;
+            if (rule == SiteRule.ASK && (!change.getPermission() || change == SiteFeature.SENSORS)) return null;
             if (change.getPermission() && rule == SiteRule.ALLOW && !granted(change)) return null;
             int value = switch (rule) {
                 case INHERIT -> ContentSetting.DEFAULT;
                 case ALLOW -> ContentSetting.ALLOW;
                 case BLOCK -> ContentSetting.BLOCK;
+                case ASK -> ContentSetting.ASK;
             };
             if (change.getPermission()) {
-                WebsitePreferenceBridge.setPermissionSettingForOrigin(profile, type(change), origin, origin, value);
+                setPermission(profile, type(change), origin, origin, value);
             } else {
                 WebsitePreferenceBridge.setContentSettingDefaultScope(profile, type(change), url, url, value);
             }
@@ -177,7 +266,9 @@ final class SourceSettings implements SourceProfile {
         var values = new EnumMap<SiteFeature, SiteValue>(SiteFeature.class);
         for (SiteFeature feature : SiteFeature.values()) {
             int category = type(feature);
-            int effective = WebsitePreferenceBridge.getContentSetting(profile, category, url, url);
+            int effective = category == ContentSettingsType.GEOLOCATION_WITH_OPTIONS
+                    ? WebsitePreferenceBridge.getGeolocationSettingForOrigin(profile, origin, origin).mApproximate
+                    : WebsitePreferenceBridge.getContentSetting(profile, category, url, url);
             SiteRule chosen = SiteRule.INHERIT;
             for (WebsiteRule row : exceptions(profile, feature)) {
                 if (!(origin.equals(row.getOrigin()) || origin.equals(row.getOrigin() + "/"))) continue;
@@ -188,7 +279,8 @@ final class SourceSettings implements SourceProfile {
                 }
             }
             values.put(feature, new SiteValue(chosen, effective == ContentSetting.ALLOW,
-                    effective == ContentSetting.ASK, granted(feature)));
+                    effective == ContentSetting.ASK, granted(feature),
+                    feature.getPermission() ? defaultRule(profile, category) : SiteRule.INHERIT));
         }
         return values;
     }
@@ -198,13 +290,31 @@ final class SourceSettings implements SourceProfile {
         return profile == null ? null : exceptions(profile, feature);
     }
 
+    @Override public boolean changeException(WebsiteRule row, SiteRule rule) {
+        Profile profile = regular();
+        var feature = row.getFeature();
+        if (profile == null || !feature.getPermission() || locked(profile, type(feature))
+                || row.getAutomatic() || !exceptions(profile, feature).contains(row)) return false;
+        String secondary = row.getSecondary();
+        if (!secondary.isEmpty() && !secondary.equals("*") && !secondary.equals(row.getOrigin())) return false;
+        if (rule == SiteRule.INHERIT) return resetRule(row);
+        if (rule != SiteRule.BLOCK && (rule != SiteRule.ASK || feature == SiteFeature.SENSORS)) return false;
+        setPermission(profile, type(feature), row.getOrigin(), row.getOrigin(),
+                rule == SiteRule.ASK ? ContentSetting.ASK : ContentSetting.BLOCK);
+        for (var entry : exceptions(profile, feature)) {
+            if (entry.getOrigin().equals(row.getOrigin()) && entry.getSecondary().equals(secondary)
+                    && entry.getDecision() == rule && !entry.getAutomatic()) return true;
+        }
+        return false;
+    }
+
     @Override public boolean resetRule(WebsiteRule row) {
         Profile profile = regular();
         SiteFeature feature = row.getFeature();
         if (profile == null || WebsitePreferenceBridge.isContentSettingManaged(profile, type(feature))
                 || !exceptions(profile, feature).contains(row)) return false;
         if (feature.getPermission()) {
-            WebsitePreferenceBridge.setPermissionSettingForOrigin(profile, type(feature), row.getOrigin(),
+            setPermission(profile, type(feature), row.getOrigin(),
                     row.getSecondary().isEmpty() ? row.getOrigin() : row.getSecondary(), ContentSetting.DEFAULT);
         } else {
             WebsitePreferenceBridge.setContentSettingCustomScope(profile, type(feature), row.getOrigin(),

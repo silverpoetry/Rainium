@@ -92,6 +92,8 @@ class SourceLaunchTabs : SourceTabs {
     override fun remove(key: Int) = live?.remove(key) ?: false
     override fun move(key: Int, position: Int) = live?.move(key, position) ?: false
     override fun matches(key: Int, url: String) = live?.matches(key, url) ?: false
+    override fun matchesCurrentSite(key: Int, url: String, privateMode: Boolean) =
+        live?.matchesCurrentSite(key, url, privateMode) ?: false
     override fun goBack() = live?.goBack() ?: false
     override fun leaveExternal() = live?.leaveExternal() ?: false
     override fun restoreCount() = live?.restoreCount() ?: 0
