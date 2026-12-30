@@ -34,7 +34,9 @@ class SettingEntriesTest {
     @Test fun privateControlsAreSearchableAndThePlayerUsesOneDestination() {
         for (text in listOf("无痕", "无痕扩展", "桌面图标", "收藏夹"))
             assertEquals(listOf(SettingPage.DATA), settingGroups.flatten().filter { it.matches(text) })
-        assertEquals(7, settingGroups.flatten().size)
+        assertEquals(9, settingGroups.flatten().size)
+        assertTrue(SettingPage.GUIDE.matches("必应"))
+        assertTrue(SettingPage.EXTENSIONS.matches("扩展权限"))
         assertEquals(1, settingGroups.flatten().count { it == SettingPage.VIDEO })
     }
 

@@ -1,6 +1,15 @@
 // The standard history API keeps its Chromium permission checks.
 // Only the regular profile may attach. No URLs or site data come from page script.
 #include <limits>
+#include "base/strings/string_util.h"
+#include "components/prefs/pref_service.h"
+#include "extensions/browser/extension_prefs.h"
+#include "extensions/browser/extension_registrar.h"
+#include "extensions/browser/extension_system.h"
+#include "extensions/browser/management_policy.h"
+#include "extensions/browser/uninstall_reason.h"
+#include "extensions/common/manifest_handlers/permissions_parser.h"
+#include "extensions/common/permissions/permissions_data.h"
 #include "base/no_destructor.h"
 #include "chrome/browser/extensions/extension_util.h"
 #include "extensions/browser/extension_util.h"
@@ -62,8 +71,9 @@ static std::vector<std::string> JNI_ExtensionUtilBridge_PrivateExtensions(
         (!active && !registry->disabled_extensions().Contains(item->id()))) {
       continue;
     }
-    const bool allowed = extensions::util::IsIncognitoEnabled(item.get(), profile);
-    const char* status = !extensions::util::CanBeIncognitoEnabled(item.get()) ? "unsupported"
+    bool allowed = false;
+    extensions::ExtensionPrefs::Get(profile)->ReadPrefAsBoolean(item->id(), "incognito", &allowed);
+    const char* status = !extensions::util::CanBeIncognitoEnabled(item.get()) ? (active ? "unsupported" : "disabled_unsupported")
                          : !active ? (allowed ? "disabled_allowed" : "disabled")
                          : allowed ? "allowed" : "blocked";
     rows.insert(rows.end(), {item->id(), item->name(), item->VersionString(), status});
@@ -79,7 +89,9 @@ static bool JNI_ExtensionUtilBridge_SetPrivateAccess(
   }
   auto* registry = extensions::ExtensionRegistry::Get(profile);
   const auto* item = registry ? registry->GetInstalledExtension(id) : nullptr;
-  if (!item || !UserExtension(*item) || item->VersionString() != version ||
+  if (!profile->GetPrefs()->GetBoolean("rainium.private_extensions") ||
+      !item || !UserExtension(*item) || item->VersionString() != version ||
+      !extensions::ExtensionSystem::Get(profile)->management_policy()->UserMayModifySettings(item, nullptr) ||
       !extensions::util::CanBeIncognitoEnabled(item) ||
       (!registry->enabled_extensions().Contains(id) &&
        (enable || !registry->disabled_extensions().Contains(id)))) {
@@ -98,6 +110,98 @@ static bool JNI_ExtensionUtilBridge_PrivateActionAllowed(
   auto* registry = extensions::ExtensionRegistry::Get(profile);
   const auto* item = registry ? registry->enabled_extensions().GetByID(id) : nullptr;
   return item && UserExtension(*item) && extensions::util::IsIncognitoEnabled(item, profile);
+}
+
+namespace {
+constexpr char kPrivateExtensions[] = "rainium.private_extensions";
+
+std::string RainiumChanges(Profile* profile, const extensions::Extension& item) {
+  auto* policy = extensions::ExtensionSystem::Get(profile)->management_policy();
+  if (!policy || !policy->UserMayModifySettings(&item, nullptr)) return {};
+  const auto& id = item.id();
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  std::string changes = "p";
+  if (registry->enabled_extensions().Contains(id) && !policy->MustRemainEnabled(&item, nullptr))
+    changes += "d";
+  if (registry->disabled_extensions().Contains(id) && !policy->MustRemainDisabled(&item, nullptr) &&
+      extensions::ExtensionPrefs::Get(profile)->GetDisableReasons(id) ==
+          extensions::DisableReasonSet{extensions::disable_reason::DISABLE_USER_ACTION})
+    changes += "e";
+  if (!policy->MustRemainInstalled(&item, nullptr)) changes += "r";
+  return changes;
+}
+
+std::string SitesForRainium(const extensions::URLPatternSet& hosts) {
+  std::vector<std::string> sites;
+  for (const auto& pattern : hosts) sites.push_back(pattern.GetAsString());
+  return base::JoinString(sites, "\n");
+}
+
+std::string APIsForRainium(const extensions::PermissionSet& permissions) {
+  auto values = permissions.GetAPIsAsStrings();
+  return base::JoinString(std::vector<std::string>(values.begin(), values.end()), "\n");
+}
+}  // namespace
+
+static std::vector<std::string> JNI_ExtensionUtilBridge_ExtensionInventory(JNIEnv*, Profile* profile) {
+  if (!profile || !profile->IsRegularProfile() || profile->IsOffTheRecord()) return {};
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  if (!registry) return {};
+  std::vector<std::string> rows{profile->GetPrefs()->GetBoolean(kPrivateExtensions) ? "on" : "off"};
+  for (const auto& item : registry->GenerateInstalledExtensionsSet()) {
+    if (!UserExtension(*item) || (!registry->enabled_extensions().Contains(item->id()) &&
+        !registry->disabled_extensions().Contains(item->id()))) continue;
+    const auto& required = extensions::PermissionsParser::GetRequiredPermissions(item.get());
+    const auto& optional = extensions::PermissionsParser::GetOptionalPermissions(item.get());
+    const auto* data = item->permissions_data();
+    const auto& active = data->active_permissions();
+    rows.insert(rows.end(), {item->id(), item->VersionString(), RainiumChanges(profile, *item),
+        item->was_installed_by_default() ? "bundled" : StoreFor(profile, *item),
+        APIsForRainium(required), APIsForRainium(optional), APIsForRainium(active),
+        SitesForRainium(active.explicit_hosts()), SitesForRainium(active.scriptable_hosts()),
+        SitesForRainium(data->withheld_permissions().effective_hosts()),
+        SitesForRainium(optional.explicit_hosts()), SitesForRainium(required.explicit_hosts())});
+  }
+  return rows;
+}
+
+static bool JNI_ExtensionUtilBridge_ChangeExtension(JNIEnv*, Profile* profile,
+    const std::string& id, const std::string& version, const std::string& command) {
+  if (!profile || !profile->IsRegularProfile() || profile->IsOffTheRecord()) return false;
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  auto* registrar = extensions::ExtensionRegistrar::Get(profile);
+  auto* prefs = extensions::ExtensionPrefs::Get(profile);
+  if (!registry || !registrar || !prefs) return false;
+  if (id.empty() && version.empty() && (command == "allow" || command == "deny")) {
+    const bool allow = command == "allow";
+    if (profile->GetPrefs()->GetBoolean(kPrivateExtensions) == allow) return true;
+    profile->GetPrefs()->SetBoolean(kPrivateExtensions, allow);
+    if (profile->GetPrefs()->GetBoolean(kPrivateExtensions) != allow) return false;
+    // Iterate a snapshot. Reload can synchronously unregister an action.
+    for (const auto& item : registry->GenerateInstalledExtensionsSet()) {
+      bool grant = false;
+      if (UserExtension(*item) && prefs->ReadPrefAsBoolean(item->id(), "incognito", &grant) && grant) {
+        prefs->SetIsIncognitoEnabled(item->id(), grant);
+        if (registry->enabled_extensions().Contains(item->id())) registrar->ReloadExtension(item->id());
+      }
+    }
+    profile->GetPrefs()->CommitPendingWrite();
+    return true;
+  }
+  const auto* item = registry->GetInstalledExtension(id);
+  if (!item || !UserExtension(*item) || item->VersionString() != version) return false;
+  const auto changes = RainiumChanges(profile, *item);
+  if (command == "remove" && changes.find('r') != std::string::npos)
+    return registrar->UninstallExtension(id, extensions::UNINSTALL_REASON_USER_INITIATED, nullptr);
+  if (command == "enable" && changes.find('e') != std::string::npos) {
+    registrar->EnableExtension(id);
+    return registry->enabled_extensions().Contains(id);
+  }
+  if (command == "disable" && changes.find('d') != std::string::npos) {
+    registrar->DisableExtension(id, {extensions::disable_reason::DISABLE_USER_ACTION});
+    return registry->disabled_extensions().Contains(id);
+  }
+  return false;
 }
 
 static std::vector<std::string> JNI_ExtensionUtilBridge_UpdateSources(JNIEnv* env, Profile* profile) {

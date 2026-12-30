@@ -1064,6 +1064,14 @@ def patch_extension_util(text):
         ExtensionUtilBridgeJni.get().importVisits(token, urls, titles, times, finished);
     }
 
+    public static List<String> extensionInventory(Profile profile) {
+        return ExtensionUtilBridgeJni.get().extensionInventory(profile);
+    }
+
+    public static boolean changeExtension(Profile profile, String id, String version, String command) {
+        return ExtensionUtilBridgeJni.get().changeExtension(profile, id, version, command);
+    }
+
     public static List<String> privateExtensions(Profile profile) {
         return ExtensionUtilBridgeJni.get().privateExtensions(profile);
     }
@@ -1106,6 +1114,10 @@ def patch_extension_util(text):
         void importVisits(long token, @JniType("std::vector<std::string>") List<String> urls,
                 @JniType("std::vector<std::u16string>") List<String> titles,
                 @JniType("std::vector<int64_t>") long[] times, @JniType("base::OnceClosure") Runnable finished);
+        @JniType("std::vector<std::string>") List<String> extensionInventory(
+                @JniType("Profile*") Profile profile);
+        boolean changeExtension(@JniType("Profile*") Profile profile, @JniType("std::string") String id,
+                @JniType("std::string") String version, @JniType("std::string") String command);
         @JniType("std::vector<std::string>") List<String> privateExtensions(
                 @JniType("Profile*") Profile profile);
         boolean setPrivateAccess(@JniType("Profile*") Profile profile,
@@ -1124,6 +1136,23 @@ def patch_extension_util(text):
                 @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
                         Callback<String> done);
 """)
+
+
+def patch_private_extensions(text):
+    # Keep Chromium's saved grants per extension. Apply the profile switch
+    # before building renderer and preference maps, including cold startup.
+    text = once(text, "  registry->RegisterDictionaryPref(pref_names::kExtensions);",
+                '  registry->RegisterBooleanPref("rainium.private_extensions", false);\n'
+                "  registry->RegisterDictionaryPref(pref_names::kExtensions);")
+    text = once(text, "  return ReadPrefAsBooleanAndReturn(extension_id, kPrefIncognitoEnabled);",
+                '  return prefs_->GetBoolean("rainium.private_extensions") &&\n'
+                '         ReadPrefAsBooleanAndReturn(extension_id, kPrefIncognitoEnabled);')
+    return once(text, """  if (!IsolatedModeReplacesIncognito()) {
+    extension_pref_value_map_->SetExtensionIncognitoState(extension_id,
+                                                          enabled);""",
+                """  if (!IsolatedModeReplacesIncognito()) {
+    extension_pref_value_map_->SetExtensionIncognitoState(
+        extension_id, IsIncognitoEnabled(extension_id));""")
 
 
 def patch_extension_prefs(text):
@@ -1555,7 +1584,8 @@ namespace blink {
 class WebLocalFrame;
 
 // Straight ARGB: document canvas, top, bottom, mask (attached top 1,
-// attached bottom 2, complex cover 4 or constrained scrolled background 8).
+// attached bottom 2, complex cover 4 or constrained scrolled background 8,
+// effective root scroller outside LayoutView 16).
 // An unavailable document returns zero in every field.
 BLINK_EXPORT std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* frame);
 BLINK_EXPORT std::array<uint64_t, 6> RainiumVideoSurface(
@@ -1596,6 +1626,7 @@ def patch_blink_edges(text):
     text = once(text, include, include + """
 
 #include "third_party/blink/public/web/web_rainium_edges.h"
+#include "third_party/blink/renderer/core/frame/root_frame_viewport.h"
 #include "third_party/blink/renderer/core/frame/browser_controls.h"
 #include "third_party/blink/public/platform/web_media_player.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_html_video_element.h"
@@ -1727,8 +1758,16 @@ std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* web_frame) {
   std::array<uint32_t, 4> result = {canvas.MakeOpaque().Rgb(), 0, 0, 0};
   // A full-bleed hero may be in normal flow without a composited layer.
   // Never authorize a cover readback from a scrolled or zoomed document.
-  const bool at_origin = view->LayoutViewport() &&
-      view->LayoutViewport()->GetScrollOffset().y() == 0 &&
+  // Only LayoutView gets the expanded paint clip in patch_root_clip.
+  // Blink can promote a descendant to handle viewport scrolling. Its offset
+  // then moves while LayoutView stays still and its own clip stays intact.
+  auto* layout = view->LayoutViewport();
+  auto* root_viewport = view->GetRootFrameViewport();
+  if (root_viewport && &root_viewport->LayoutViewport() != layout) {
+    result[3] |= 16;
+  }
+  const auto* scrolling = root_viewport ? &root_viewport->LayoutViewport() : layout;
+  const bool at_origin = scrolling && scrolling->GetScrollOffset().y() == 0 &&
       frame->GetPage()->GetVisualViewport().VisibleRect().y() == 0;
   const bool has_layers = root->Layer()->HasSelfPaintingLayerDescendant();
   if (!has_layers && !at_origin) {
@@ -3197,7 +3236,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(BUNDLE_LOCATION): patch_bundle_location(base[BUNDLE_LOCATION]).encode(),
         Path(HISTORY_TAB): (patch_history_tab(base[HISTORY_TAB]) if embedded else base[HISTORY_TAB]).encode(),
         Path(EXTENSION_UTIL): patch_extension_util(base[EXTENSION_UTIL]).encode(),
-        Path(EXTENSION_PREFS): patch_extension_prefs(base[EXTENSION_PREFS]).encode(),
+        Path(EXTENSION_PREFS): patch_private_extensions(patch_extension_prefs(base[EXTENSION_PREFS])).encode(),
         Path(EXTENSION_UPDATER): (patch_auto_updates(base[EXTENSION_UPDATER]) if embedded
                                   else base[EXTENSION_UPDATER]).encode(),
         Path(EXTENSION_NATIVE): once(

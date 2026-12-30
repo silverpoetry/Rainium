@@ -39,9 +39,20 @@ class BrowserActions(
 ) {
     val updates = ReleaseCheck(preferences)
     val storeUpdates = StoreUpdates(preferences)
+    private val introduction = preferences
+    internal val needsIntroduction get() = introduction?.getBoolean("setup_seen_1", false) == false
+    internal fun introductionSeen() { introduction?.edit()?.putBoolean("setup_seen_1", true)?.apply() }
+    internal var showExtensionSettings by mutableStateOf(false)
     internal var showUpdates by mutableStateOf(false)
+    internal fun visitExtension(url: String): Boolean =
+        regularPage && browser.policy.accepts(url) && browser.navigate(url)
+    internal fun extensionTools(): Boolean = regularPage && browser.openExtensions()
     internal var showPrivateSettings by mutableStateOf(false)
     internal fun privateExtensions() = browser.privateExtensions()
+    internal fun inventory() = browser.extensionInventory()
+    internal fun changeExtension(item: PrivateExtension, action: ExtensionChange) = browser.changeExtension(item, action)
+    internal fun allowPrivateExtensions(allow: Boolean) = browser.allowPrivateExtensions(allow)
+    internal fun shortcutFor(id: String) = current().extensionActions.firstOrNull { it.id == id }
     internal fun setPrivateAccess(item: PrivateExtension, enable: Boolean) = browser.setPrivateAccess(item, enable)
     internal val regularPage get() = current().selected?.mode == BrowsingMode.REGULAR
     internal fun releasePage(tag: String?): Boolean {
@@ -380,7 +391,7 @@ class BrowserActions(
             EXTENSIONS -> if (ctx.mode == BrowsingMode.PRIVATE) {
                 menu.open()
                 menu.showExtensions()
-            } else return browser.openExtensions()
+            } else showExtensionSettings = true
             SHARE -> {
                 shareTarget = checkNotNull(ctx.state.selected) to ctx.state.address
                 panel = SHARE

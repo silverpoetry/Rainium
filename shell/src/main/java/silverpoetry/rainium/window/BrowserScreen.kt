@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.zIndex
@@ -132,6 +133,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val online = browser.policy.online
     val scanner = androidx.compose.ui.platform.LocalContext.current.applicationContext as? ScannerHost
     var preferencesOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var guideOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(actions.showExtensionSettings) {
+        if (actions.showExtensionSettings && actions.regularPage) preferencesOpen = true
+    }
     var scanning by remember(state.selected, state.home) { mutableStateOf(false) }
     var layout by remember(homeStore) { mutableStateOf(initial?.home) }
     // Bind the saved layout, never an editor draft or the filtered list shown in private mode.
@@ -153,7 +158,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     // Opening settings from the engine strip keeps this tab's editor and its unsent draft alive.
     var engineSettings by remember(browser, state.selected, actions.panel, actions.sharedText) { mutableStateOf(false) }
     val searchSettingsOpen = searchModel != null && (engineSettings || actions.panel == SEARCH_SETTINGS)
-    val configure = preferencesOpen || searchSettingsOpen || editingBar || homeEdit != null
+    val configure = preferencesOpen || guideOpen || searchSettingsOpen || editingBar || homeEdit != null
     val scope = rememberCoroutineScope()
     DisposableEffect(actions, configure) {
         actions.configuring = configure
@@ -325,6 +330,16 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val inDownloads = panel == DOWNLOADS
     val rendering = windowRendering()
     val started = rendering.started
+    val launcher = (context as? android.app.Activity)?.intent?.action == android.content.Intent.ACTION_MAIN
+    val regular = state.selected?.mode == BrowsingMode.REGULAR
+    LaunchedEffect(online, started, regular, launcher, state.fullscreen, layout != null, readFailed) {
+        if (!regular) guideOpen = false
+        else if (online && started && launcher && actions.needsIntroduction && !state.fullscreen &&
+            !configure && panel == null && (homeStore == null || layout != null || readFailed)) {
+            guideOpen = true
+        }
+    }
+    val guideMotion = rememberPageMotion(guideOpen && regular)
     val settingsMotion = rememberPageMotion(preferencesOpen)
     val downloadsMotion = rememberPageMotion(inDownloads)
     val libraryMotion = rememberPageMotion(inLibrary)
@@ -336,8 +351,9 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     // Capture the live tab before the overview enters. Its busy flag also flips
     // before selecting a returning tab, so the first exit frame is never blank.
     val overview = if (panel == TABS) remember(browser) { OverviewPresentation(actions.gestures.pull) } else null
-    val settingsRendering = rendering
-        .behind(searchSettingsOpen, searchMotion, colors.surfaceContainerLow)
+    val guideRendering = rendering.behind(searchSettingsOpen, searchMotion, colors.surfaceContainerLow)
+    val settingsRendering = guideRendering
+        .behind(guideOpen && regular, guideMotion, colors.surfaceContainerLow)
         .behind(editingBar && toolbarStore != null, toolbarMotion, colors.surfaceContainerLow)
     val contentRendering = settingsRendering
         .behind(preferencesOpen, settingsMotion, colors.surfaceContainerLow)
@@ -582,7 +598,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 else -> 0
             }
             val underlay = if (dock && !wide && !state.extensionManager) nativeInset else 0
-            val extendBottom = nativeInset > 0 && (underlay == 0 || edge?.fixedBottom == true)
+            // Keep the backing and layout insets constant. A covered edge belongs
+            // to the app window, never to the uninitialised tail of a SurfaceView.
+            val extendBottom = nativeInset > 0 && (underlay == 0 || edge?.reserveBottom == true)
+            val footerTone = (edge?.bottom ?: colors.surface).copy(alpha = 1f)
             val network = state.networkFailure
             val webWindow = webUnderlay && showBars && !state.extensionManager && certificate == null &&
                 state.failure == null && network?.replacePage != true
@@ -605,7 +624,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             }
             val gestureDriven = dock || wide
             val dockMotion = remember(collapsed, gestureDriven) {
-                if (movableBar && gestureDriven) DockMotion(scope) else null
+                if (movableBar && gestureDriven) DockMotion(scope, followRoot = dock) else null
             }
             DisposableEffect(dockMotion) { onDispose { dockMotion?.dispose() } }
             LaunchedEffect(keepOpen, finding, dockMotion) {
@@ -704,7 +723,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 else -> false
             }
             val bandGlass = if (recordBand && showBars && actions.options[Option.DOCK_BLUR] &&
-                supportsGlass()) rememberGlassSource() else null
+                supportsGlass()) {
+                if (backdrop == ToolbarBackdrop.FOOTER) rememberGlassSource { drawRect(footerTone) }
+                else rememberGlassSource()
+            } else null
             // The first page-band read belongs to the new document. Keep
             // the rail on the same material until the read has succeeded.
             val pendingGlass = if (topGlass && glass?.source == null &&
@@ -730,8 +752,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             }
             val scroll = remember(collapsed) { ToolbarScroll() }
             val drag = if (!collapsible) Modifier else if (dockMotion != null) {
-                // Screen-space motion also covers nested web scrollers, without
-                // treating viewport compensation as an opposite scroll.
+                // Screen coordinates provide velocity. Only a change to the root
+                // scroll offset can start collapsing a floating bottom toolbar.
                 Modifier.then(ObserveDock(dockMotion))
             } else Modifier.motionEventSpy { event ->
                 val y = event.rawY / density.density
@@ -741,13 +763,15 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> scroll.end()
                 }
             }
-            // Gesture-driven bars already receive touch events. Continuous Chromium offsets
-            // are needed only while a live page backdrop or a scroll-driven control consumes them.
+            // Share one root-offset subscription with the glass. No DOM probes
+            // or additional bitmaps are needed to identify the scroll owner.
             val glassUpdates = if (pageBackdrop && !state.showProgress) glass?.updates else null
             val trackBar = !gestureDriven && collapsible
-            val observe = samplePage && (trackBar || glassUpdates != null)
+            val followRoot = dock && dockMotion != null && collapsible
+            val observe = samplePage && (trackBar || followRoot || glassUpdates != null)
             val onOffset by rememberUpdatedState<(Float, Boolean) -> Unit> { offset, user ->
                 glassUpdates?.trySend(Unit)
+                if (followRoot) dockMotion.onRootOffset(offset, user)
                 if (trackBar && !actions.menuOpen && actions.panel == null) {
                     collapsed.value = scroll.update(offset, user)
                 }
@@ -819,7 +843,13 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         // A SurfaceView punches through the window background.
                         // Keep its compositor running, but do not expose its old
                         // buffer through the home while waiting for the new frame.
-                        .drawWithContent { if (!homeVisible && !enteringTab) drawContent() }
+                        .drawWithContent {
+                            if (!homeVisible && !enteringTab) {
+                                if (extendBottom) clipRect(bottom = (size.height - nativeInset).coerceAtLeast(0f)) {
+                                    this@drawWithContent.drawContent()
+                                } else drawContent()
+                            }
+                        }
                         .layout { measurable, constraints ->
                             val rail = topMotion?.heightPx() ?: railHeight
                             val origin = if (webWindow) statusHeight + rail else 0
@@ -832,10 +862,11 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     // Match a reserved viewport with one solid color. No copies of
                     // text, page buttons or stretched scanlines under the controls.
                     if (extendBottom && !homeVisible && !preparing && !state.home) {
-                        val fill = edge?.bottom ?: colors.surface
+                        // Paint outside the glass capture. Re-recording a backdrop
+                        // must never clear the actual strip, even for one frame.
                         Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .height(with(density) { nativeInset.toDp() })
-                            .glassSource(if (backdrop == ToolbarBackdrop.FOOTER) bandGlass else null).background(fill))
+                            .height(with(density) { nativeInset.toDp() }).background(footerTone)
+                            .glassSource(if (backdrop == ToolbarBackdrop.FOOTER) bandGlass else null))
                     }
                     if (network?.replacePage == true && !preparing && !state.home) {
                         Surface(Modifier.matchParentSize().padding(bottom = protectedBottom), color = colors.surface) {
@@ -875,7 +906,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                             }
                         }
                     }
-                    ViewportControls(Modifier.matchParentSize().padding(bottom = protectedBottom), glass?.source) {
+                    // A dock crop contains the theme fallback outside its narrow band.
+                    // Never show it behind an arbitrary selection on the page.
+                    ViewportControls(Modifier.matchParentSize().padding(bottom = protectedBottom),
+                        if (selectionVisible) glass?.popupSource else glass?.source) {
                         if (selectionVisible) {
                             state.webSelection?.let { selection ->
                                 SelectionBar(selection, commands.enabled(SHARE), actions::editSharedText,
@@ -913,7 +947,9 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                 }
                             }
                             BottomNotice.EXTENSION -> EdgeDownload(browser, state, actions.storeUpdates.catalog,
-                                Modifier.align(Alignment.BottomCenter).zIndex(1f).padding(12.dp))
+                                Modifier.align(Alignment.BottomCenter).zIndex(1f).padding(12.dp)) {
+                                actions.showExtensionSettings = true
+                            }
                             BottomNotice.UPDATE -> actions.updates.notice?.let { tag ->
                                 BrowserMessage(message,
                                     action = { MessageAction("查看", { actions.releasePage(tag) }) },
@@ -1109,13 +1145,27 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     if (state.repost == null && state.webChoice == null) DownloadPrompts(actions, mode)
     state.webChoice?.let { request -> key(request) { WebChoiceDialog(request) } }
     if (settingsMotion != null) PageSlide(settingsMotion, preferencesOpen) {
-        val showSettings = preferencesOpen && !editingBar && !searchSettingsOpen
+        val showSettings = preferencesOpen && !guideOpen && !editingBar && !searchSettingsOpen
         Box(Modifier.renderContent(settingsRendering).then(if (showSettings) Modifier else
             Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false })) {
             SettingsScreen(actions, catalog, bars, window, frame, toolbarStore != null, writingBar, barError, ::savePreference,
                 edit = { bar, section ->
                     barPage = ToolbarDestination(bar, section)
-                }, close = { preferencesOpen = false }, active = showSettings)
+                }, close = { preferencesOpen = false }, guide = { guideOpen = true }, active = showSettings)
+        }
+    }
+    if (guideMotion != null && regular) PageSlide(guideMotion, guideOpen) {
+        Box(Modifier.renderContent(guideRendering)) {
+            SetupGuide(actions, window.kind, layout, homeStore, { layout = it },
+                catalog?.selected(SearchScope.GLOBAL)?.name,
+                if (searchModel != null) ({ engineSettings = true }) else null,
+                active = guideOpen && !searchSettingsOpen, close = { guideOpen = false },
+                openStore = { url ->
+                    if (actions.visitExtension(url)) {
+                        guideOpen = false
+                        preferencesOpen = false
+                    }
+                })
         }
     }
     if (searchModel != null && searchMotion != null) PageSlide(searchMotion, searchSettingsOpen) {

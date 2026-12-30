@@ -30,6 +30,9 @@ interface BrowserViewport : BrowserWindow {
     /** Only the foreground, committed store listing may initiate installation. */
     fun storeState(id: String): Int
     fun installStoreFile(id: String, path: String, done: (String) -> Unit): Boolean
+    fun extensionInventory(): silverpoetry.rainium.browser.ExtensionInventory? = null
+    fun allowPrivateExtensions(allow: Boolean): Boolean = false
+    fun changeExtension(item: PrivateExtension, action: silverpoetry.rainium.browser.ExtensionChange): Boolean = false
     fun privateExtensions(): List<PrivateExtension>
     fun setPrivateAccess(item: PrivateExtension, enable: Boolean): Boolean
     fun extensionView(panel: ExtensionPanel): View?

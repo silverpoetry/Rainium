@@ -42,6 +42,8 @@ interface SourceTabs {
     fun desktop(key: Int, address: String, enabled: Boolean): Boolean
     fun transfer(id: String, command: DownloadCommand): Boolean
     fun download(key: Int, url: String): Boolean
+    fun extensionInventory(): List<String> = emptyList()
+    fun changeExtension(id: String, version: String, command: String): Boolean = false
     fun privateExtensions(): List<String>
     fun setPrivateAccess(id: String, version: String, enable: Boolean): Boolean
     fun matchesAction(key: Int, url: String): Boolean
@@ -669,6 +671,16 @@ class SourceViewport(
     override fun controlVideo(video: PageVideo, action: VideoAction) = media.control(video, action)
     override fun documentPlayer(video: PageVideo) = media.player(video)
     override fun handoff(video: PageVideo) = media.handoff(video)
+    override fun extensionInventory() = if (!active || closed) null else
+        silverpoetry.rainium.browser.ExtensionInventory.decode(tabs.extensionInventory(), privateExtensions())
+
+    override fun allowPrivateExtensions(allow: Boolean) = active && !closed &&
+        tabs.changeExtension("", "", if (allow) "allow" else "deny")
+
+    override fun changeExtension(item: PrivateExtension, action: silverpoetry.rainium.browser.ExtensionChange) =
+        active && !closed && state.selected?.mode == BrowsingMode.REGULAR &&
+            tabs.changeExtension(item.id, item.version, action.name.lowercase())
+
     override fun privateExtensions() =
         if (closed || !active) emptyList() else PrivateExtension.decode(tabs.privateExtensions())
 

@@ -20,7 +20,22 @@ import kotlinx.coroutines.launch
 /** One continuous position per document. Writes during a swipe are observed by
  * the toolbar layout, not the page composition. Only release needs a coroutine. */
 @Stable
-internal class DockMotion(private val scope: CoroutineScope) {
+internal class DockMotion(private val scope: CoroutineScope, followRoot: Boolean = false) {
+    private val travel = if (followRoot) RootScrollTravel() else null
+
+    fun onRootOffset(y: Float, user: Boolean) {
+        travel?.let { advance(it.offset(y, user)) }
+    }
+
+    private fun advance(delta: Float) {
+        if (delta == 0f || delta < 0f && position.floatValue == 0f && !dragging && !restingCompact) return
+        if (!dragging) {
+            settleJob?.cancel()
+            dragging = true
+        }
+        position.floatValue = DockScrollGesture.advance(position.floatValue, delta)
+    }
+
     private val gesture = DockScrollGesture()
     private val velocity = VelocityTracker()
     private val position = mutableFloatStateOf(0f)
@@ -37,6 +52,7 @@ internal class DockMotion(private val scope: CoroutineScope) {
         when (val action = event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (dragging) finish(restingCompact)
+                travel?.begin()
                 gesture.begin(x, y)
                 velocity.resetTracking()
                 velocity.addPosition(event.eventTime, Offset(x, y))
@@ -44,13 +60,10 @@ internal class DockMotion(private val scope: CoroutineScope) {
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                 velocity.addPosition(event.eventTime, Offset(x, y))
                 gesture.move(x, y)?.let { delta ->
-                    if (!dragging) {
-                        settleJob?.cancel()
-                        dragging = true
-                    }
-                    position.floatValue = DockScrollGesture.advance(position.floatValue, delta)
+                    advance(travel?.consume(delta) ?: delta)
                 }
                 if (action == MotionEvent.ACTION_UP) {
+                    travel?.end()
                     gesture.cancel()
                     if (dragging) {
                         val speed = -velocity.calculateVelocity().y
@@ -63,16 +76,19 @@ internal class DockMotion(private val scope: CoroutineScope) {
     }
 
     fun cancel() {
+        travel?.end()
         gesture.cancel()
         if (dragging) finish(restingCompact)
     }
 
     fun expand() {
+        travel?.end()
         gesture.cancel()
         finish(false)
     }
 
     fun dispose() {
+        travel?.end()
         gesture.cancel()
         dragging = false
         settleJob?.cancel()

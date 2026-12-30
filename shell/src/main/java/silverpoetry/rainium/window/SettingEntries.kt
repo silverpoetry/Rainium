@@ -14,6 +14,8 @@ internal enum class SettingPage(val title: String, val summary: String, val icon
     UPDATES("检查更新", "Rainium 与已安装扩展", R.drawable.ic_refresh, "升级 自动检查更新 自动更新 扩展更新 新版本 GitHub"),
     LICENSES("开源许可", "Chromium、界面和媒体组件", R.drawable.ic_page,
         "关于 授权 第三方 声明 版权 credits license MIUIX AndroidX Media3"),
+    EXTENSIONS("扩展管理", "已安装、权限与商店", R.drawable.ic_extensions, "插件 扩展权限 纸间 翻译 Dark Reader 添加扩展"),
+    GUIDE("设置向导", "主页、浏览与无痕", R.drawable.ic_settings, "首次设置 新手 引导 快速设置 壁纸 必应"),
     VIDEO("智能播放器", "视频播放、播放手势、系统媒体卡片", R.drawable.ic_playback,
         "网页视频工具 独立播放 Rainium 快进 倍速 快退 滑动 长按 锁屏 音频 通知栏 封面")
 }
@@ -21,8 +23,8 @@ internal enum class SettingPage(val title: String, val summary: String, val icon
 /** The index order also determines the initial pane on wide screens. */
 internal val settingGroups = listOf(
     listOf(SettingPage.BARS, SettingPage.SEARCH, SettingPage.WEB),
-    listOf(SettingPage.VIDEO, SettingPage.DATA),
-    listOf(SettingPage.UPDATES, SettingPage.LICENSES),
+    listOf(SettingPage.VIDEO, SettingPage.EXTENSIONS, SettingPage.DATA),
+    listOf(SettingPage.GUIDE, SettingPage.UPDATES, SettingPage.LICENSES),
 )
 
 internal data class ToggleEntry(val key: Option, val title: String, val description: String? = null)

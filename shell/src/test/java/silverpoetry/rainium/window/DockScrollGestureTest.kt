@@ -4,6 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DockScrollGestureTest {
+    @Test fun motionNeedsActualRootScrollAndIgnoresRestoredAndLateOffsets() {
+        val travel = RootScrollTravel()
+        travel.offset(88f, false)
+        travel.begin()
+        assertEquals(0f, travel.consume(36f), 0f)
+        assertEquals(0f, travel.offset(88f, true), 0f)
+        assertEquals(0f, travel.offset(95f, false), 0f)
+        travel.end()
+        assertEquals(0f, travel.offset(104f, true), 0f)
+        travel.begin()
+        assertEquals(0f, travel.consume(28f), 0f)
+        assertEquals(28f, travel.offset(123f, true), 0f)
+        assertEquals(0f, travel.offset(131f, true), 0f)
+        assertEquals(5f, travel.consume(5f), 0f)
+        assertEquals(-10f, travel.consume(-10f), 0f)
+        travel.end()
+        travel.begin()
+        assertEquals(0f, travel.consume(8f), 0f)
+        assertEquals(-4f, travel.consume(-4f), 0f)
+        assertEquals(0f, travel.offset(150f, true), 0f)
+    }
+
     @Test fun reservedFooterHoldsOnlyTheBottomDockAndReleasesItWithThePage() {
         val pending = PageEdge(null, null, pendingLayout = true)
         val fixed = PageEdge(null, null, fixedBottom = true)

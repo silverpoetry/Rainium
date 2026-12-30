@@ -50,3 +50,45 @@ internal class DockScrollGesture {
         }
     }
 }
+
+/** A pointer can cross a dialog, carousel or inner scroller without moving the
+ * page. Keep the unconsumed distance until Chromium confirms root travel.
+ * A downward drag is always allowed to reveal the toolbar. */
+internal class RootScrollTravel {
+    private var last = Float.NaN
+    private var pending = 0f
+    private var tracking = false
+    private var moved = false
+
+    fun begin() {
+        tracking = true
+        pending = 0f
+        moved = false
+    }
+
+    fun end() {
+        tracking = false
+        pending = 0f
+    }
+
+    fun offset(y: Float, user: Boolean): Float {
+        if (!y.isFinite()) return 0f
+        val advanced = tracking && user && y > last
+        last = y
+        if (!advanced) return 0f
+        moved = true
+        val distance = pending
+        pending = 0f
+        return distance
+    }
+
+    fun consume(delta: Float): Float {
+        if (!tracking) return 0f
+        if (!moved && delta > 0f) {
+            pending += delta
+            return 0f
+        }
+        pending = 0f
+        return delta
+    }
+}

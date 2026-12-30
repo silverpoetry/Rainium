@@ -28,9 +28,9 @@ Use a top tab strip on wide windows and a compact layout in split screen. The la
 | :---: | :---: |
 | ![Paper reader and typography controls](docs/assets/tablet-paper-large.png) | ![Video controls](docs/assets/tablet-player.png) |
 
-Load an unpacked extension from the extension manager in a regular tab. [Paper](examples/paper) ships enabled. Open it from the main menu to read an article or a text selection and adjust typography and colors. Paper 2.1 handles short posts and uses Mozilla Readability on less structured pages. It keeps links, lists, tables and code. Tap a picture to request it from its source. Extension compatibility varies. For supported web videos, use the floating controls to switch to the player. Protected media and some live streams may require the website's own player.
+Open the extension manager in Settings to review permissions and site access. Use its developer tools to load an unpacked extension in a regular tab. [Paper](examples/paper) ships enabled. Open it from the main menu to read an article or a text selection and adjust typography and colors. Paper 2.1 handles short posts and uses Mozilla Readability on less structured pages. It keeps links, lists, tables and code. Tap a picture to request it from its source. Extension compatibility varies. For supported web videos, use the floating controls to switch to the player. Protected media and some live streams may require the website's own player.
 
-In private tabs, bookmarks, saved history and home shortcuts can be hidden individually. Extensions start with private access off and can be allowed one at a time in privacy settings.
+In private tabs, bookmarks, saved history and home shortcuts can be hidden individually. Private access for extensions is off by default. Turn it on in privacy settings, then allow each extension individually.
 
 Regular and private tabs have separate vector scenes. Captured on a physical phone in portrait and a tablet in landscape at native resolution. Screenshots start below the system status bar, except for the full-screen video player. Home shortcuts were added for these screenshots and are not preinstalled. A local demo site serves the article and silent clip. The reader is the bundled Paper extension.
 

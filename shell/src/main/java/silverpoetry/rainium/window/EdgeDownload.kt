@@ -27,16 +27,16 @@ internal fun WindowState.extensionOfferPage(): Boolean =
 /** A browser-owned action, independent of the store's Edge-only install button.
  * Neither a navigation nor a script on the page can authorize a download. */
 @Composable
-internal fun EdgeDownload(browser: BrowserViewport, state: WindowState, catalog: StoreCatalog?, modifier: Modifier) {
+internal fun EdgeDownload(browser: BrowserViewport, state: WindowState, catalog: StoreCatalog?, modifier: Modifier, manage: () -> Unit) {
     if (Build.VERSION.SDK_INT < 29 || !state.extensionOfferPage() || catalog == null) return
     val product = remember(state.address) { EdgeProduct.fromPage(state.address) } ?: return
     key(state.selected, state.documentEpoch, product.id) {
-        EdgeProductAction(browser, product, catalog, modifier)
+        EdgeProductAction(browser, product, catalog, modifier, manage)
     }
 }
 
 @Composable
-private fun EdgeProductAction(browser: BrowserViewport, product: EdgeProduct, catalog: StoreCatalog, modifier: Modifier) {
+private fun EdgeProductAction(browser: BrowserViewport, product: EdgeProduct, catalog: StoreCatalog, modifier: Modifier, manage: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
@@ -122,7 +122,7 @@ private fun EdgeProductAction(browser: BrowserViewport, product: EdgeProduct, ca
         when {
             installing -> Unit
             busy -> MessageAction("取消", { job?.cancel() })
-            installed > 0 -> MessageAction("管理", { browser.openExtensions() })
+            installed > 0 -> MessageAction("管理", manage)
             else -> MessageAction(if (error == null) "安装" else "重试", ::install)
         }
     }) {

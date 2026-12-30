@@ -55,6 +55,8 @@ internal fun SettingIndexRow(page: SettingPage?, value: String?, current: Boolea
 @Composable
 private fun SettingBadge(page: SettingPage?) {
     val fill = when (page) {
+        SettingPage.EXTENSIONS -> Color(0xFF14B7AE)
+        SettingPage.GUIDE -> Color(0xFF508AFF)
         SettingPage.BARS -> Color(0xFF7667EE)
         SettingPage.WEB, SettingPage.SEARCH -> Color(0xFF4B80F7)
         SettingPage.VIDEO -> Color(0xFFFF8246)
@@ -79,6 +81,21 @@ private fun SettingBadge(page: SettingPage?) {
                         quadraticTo(14f, 24.7f, 12.3f, 22f); lineTo(12f, 16f)
                         quadraticTo(7.5f, 15.6f, 7.5f, 13.4f); close()
                     }, white)
+                }
+                SettingPage.GUIDE -> {
+                    drawCircle(white, 8.7f, center, style = stroke)
+                    drawPath(Path().apply {
+                        moveTo(19.2f, 8.8f); lineTo(16.1f, 16.1f); lineTo(8.8f, 19.2f)
+                        lineTo(11.9f, 11.9f); close()
+                    }, white)
+                    drawCircle(fill, 1.15f, center)
+                }
+                SettingPage.EXTENSIONS -> {
+                    for (left in listOf(5.5f, 15.5f)) for (top in listOf(5.5f, 15.5f)) {
+                        if (left > 10f && top < 10f) {
+                            line(19f, 5.7f, 19f, 12.1f); line(15.8f, 8.9f, 22.2f, 8.9f)
+                        } else drawRoundRect(white, Offset(left, top), Size(7f, 7f), CornerRadius(2f))
+                    }
                 }
                 SettingPage.SEARCH -> {
                     drawCircle(white, 6.5f, Offset(12.4f, 12.4f), style = stroke)

@@ -48,11 +48,13 @@ def verify(device, run, floating=False, underlay=False):
     if floating:
         cases.extend([("floating", 880), ("nested", 880), ("large", 820)])
     if underlay:
+        if floating:
+            cases.extend([("inner", 880), ("promoted", 880)])
         # The compositor covers the whole display. DOM layout always stops at
         # the toolbar, irrespective of how much of the URL capsule is visible.
         cases = [(name, DOCK_WEB_HEIGHT) for name, _ in cases]
     for case, expected in cases:
-        login = case in ("floating", "nested")
+        login = case in ("floating", "nested", "inner", "promoted")
         footer = "none" if case == "flow" else case
         top = "flow" if case == "flow" else "fixed"
         prefix = f"dock-{run}-{case}"
@@ -97,9 +99,10 @@ def verify(device, run, floating=False, underlay=False):
         scroll = [item["y"] for item in samples]
         assert_gesture(heights, scroll, expected)
         if underlay:
-            # Floating sign-in buttons leave the viewport edge unobstructed.
-            reserved = case in ("fixed", "large")
-            expected_menu = [True] * 4 if reserved else [True, False, True, False]
+            # Identical login buttons must not decide whether a swipe collapses
+            # the toolbar. Changing just the scroll owner changes that result.
+            full = case in ("fixed", "large", "inner", "promoted")
+            expected_menu = [True] * 4 if full else [True, False, True, False]
             if menus != expected_menu:
                 raise AssertionError(f"{case}: menu visibility {menus}, expected {expected_menu}")
         taps = []

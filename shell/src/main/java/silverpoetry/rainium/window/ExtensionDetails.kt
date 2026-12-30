@@ -25,9 +25,11 @@ private val permissionNames = mapOf(
     "management" to "管理其他扩展",
 )
 
-private fun permissionLabel(id: String) = permissionNames[id]?.let { "$it（$id）" } ?: id
+internal fun permissionSummary(id: String) = permissionNames[id] ?: id
 
-private fun siteLabel(pattern: String) = when (pattern) {
+internal fun permissionLabel(id: String) = permissionNames[id]?.let { "$it（$id）" } ?: id
+
+internal fun siteLabel(pattern: String) = when (pattern) {
     "<all_urls>" -> "所有支持的网址（<all_urls>）"
     "*://*/*" -> "所有 HTTP 和 HTTPS 网站（*://*/*）"
     "https://*/*" -> "所有 HTTPS 网站（https://*/*）"

@@ -14,7 +14,9 @@ import silverpoetry.rainium.platform.BrowserViewport
 import kotlin.coroutines.resume
 
 internal data class PageEdge(val top: Color?, val bottom: Color?, val fixedBottom: Boolean = false,
-    val pendingLayout: Boolean = false) {
+    val pendingLayout: Boolean = false, val separateScroller: Boolean = false) {
+    // A promoted root still reports viewport offsets, but its paint is clipped.
+    val reserveBottom get() = separateScroller || fixedBottom
     val darkIcons get() = top?.let { it.luminance() >= .179f }
 }
 
@@ -53,7 +55,7 @@ internal class FooterAppearance {
         }
         last = now
         val stable = checkNotNull(current)
-        return PageEdge(Color(edges.top), stable.color, stable.fixed)
+        return PageEdge(Color(edges.top), stable.color, stable.fixed, separateScroller = edges.separateScroller)
     }
 
     fun interrupt() { candidate = null }
@@ -72,7 +74,7 @@ internal fun pageEdge(browser: BrowserViewport, state: WindowState, allowed: Boo
     var colors by remember(browser, state.selected, state.documentEpoch) {
         mutableStateOf(PageEdge(null, null))
     }
-    val footer = remember(browser, state.selected, state.documentEpoch, viewport) { FooterAppearance() }
+    val footer = remember(browser, state.selected, state.documentEpoch) { FooterAppearance() }
     var exhausted by remember(browser, state.selected, state.documentEpoch) { mutableStateOf(false) }
     val ready = observing && !state.awaitingFirstFrame && !state.showProgress && state.address.isNotEmpty()
     LaunchedEffect(browser, backdropUpdates, viewport, state.selected, state.documentEpoch,

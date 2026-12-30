@@ -863,6 +863,21 @@ public final class ChromiumHost implements SourceTabs {
         return mDownloads.control(id, command);
     }
 
+    @Override public List<String> extensionInventory() {
+        Tab tab = current();
+        return !mActive || tab == null ? List.of()
+                : ExtensionUtilBridge.extensionInventory(tab.getProfile().getOriginalProfile());
+    }
+
+    @Override public boolean changeExtension(String id, String version, String command) {
+        Tab tab = current();
+        if (!mActive || tab == null || (tab.isOffTheRecord() && !id.isEmpty())) return false;
+        boolean result = ExtensionUtilBridge.changeExtension(
+                tab.getProfile().getOriginalProfile(), id, version, command);
+        schedule();
+        return result;
+    }
+
     @Override public List<String> privateExtensions() {
         Tab tab = current();
         return tab == null ? List.of()
@@ -1110,7 +1125,14 @@ public final class ChromiumHost implements SourceTabs {
         @Override public void onPinchEnded() {
             if (mViewport != null) mViewport.pageFrame();
         }
-        @Override public void onScrollStarted(int y, int extent, boolean up) { mScrolling = true; }
+        @Override public void onScrollStarted(int y, int extent, boolean up) {
+            // The offset is measured in root pixels, even for an inner scroller.
+            // Start the gesture with a fresh baseline, including after a tab switch.
+            if (mTracking == ScrollTracking.OFFSETS && mViewport != null) {
+                mViewport.scrolled(y, false);
+            }
+            mScrolling = true;
+        }
         @Override public void onFlingStartGesture(int y, int extent, boolean up) { mScrolling = true; }
         @Override public void onScrollEnded(int y, int extent) {
             mScrolling = false;

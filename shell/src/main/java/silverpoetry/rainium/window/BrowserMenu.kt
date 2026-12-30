@@ -162,7 +162,7 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                                 val run = item.executable
                                 BrowserListItem(
                                     headlineContent = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                                    supportingContent = { Text(if (run) "在当前网页运行" else "打开网页后可运行") },
+                                    supportingContent = if (run) null else ({ Text("当前网页不可用") }),
                                     leadingContent = { ExtensionIcon(actions, item) },
                                     trailingContent = if (edit == null) null else ({
                                         IconButton({ edit(ToolbarSection.EXTENSIONS) }) {
@@ -176,32 +176,6 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                                 )
                             }
                         }
-                    }
-                    if (commands.hasExtensionCatalogs) {
-                        Spacer(Modifier.height(10.dp))
-                        Text("获取扩展", Modifier.padding(start = 12.dp, top = 6.dp, bottom = 8.dp),
-                            style = MaterialTheme.typography.labelLarge, color = colors.primary)
-                        Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceContainerLow) {
-                            Column {
-                                for (store in ExtensionCatalog.entries) {
-                                    BrowserListItem(
-                                        headlineContent = { Text(store.label) },
-                                        supportingContent = { Text(store.domain, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        leadingContent = { Icon(if (store == ExtensionCatalog.CHROME) Icons.Outlined.Storefront
-                                            else Icons.Outlined.ShoppingBag, null, tint = colors.primary) },
-                                        trailingContent = { Icon(painterResource(R.drawable.ic_open_in_new), null, tint = colors.onSurfaceVariant) },
-                                        containerColor = Color.Transparent,
-                                        modifier = Modifier.clickable(role = Role.Button) {
-                                            if (!actions.openCatalog(store)) android.widget.Toast.makeText(
-                                                context, "暂时无法打开商店", android.widget.Toast.LENGTH_SHORT).show()
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        Text("打开 Edge 扩展详情页，在底部「添加到 Rainium」中点「安装」。",
-                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 } else {
                     BrowserMenuGrid(entries, columns, byId, commands, actions,

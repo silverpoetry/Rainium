@@ -49,6 +49,11 @@
     .with-footer { padding-bottom: calc(60px + var(--safe-b)) }
     :root.floating:not(.nested)::after { content: ""; display: block; height: 1px }
     .floating .with-footer { padding-bottom: 0 }
+    /* Identical floating control, but only the list owns scroll. */
+    /* Full-viewport overflow is eligible for Blink's implicit root scroller. */
+    .promoted .fixed main { position: absolute; inset: 0; overflow-y: auto }
+    :root.inner, .inner body { height: 100%; overflow: hidden }
+    .inner .fixed main { position: absolute; inset: 60px 0 0; overflow-y: auto; padding-top: 16px }
     .floating footer { left: auto; right: 16px; bottom: 14px; width: 144px; height: 48px; border-radius: 24px; justify-content: center }
     .floating footer span { display: none }
     .large footer { height: 240px }
@@ -89,7 +94,9 @@
     document.body.classList.add(mode);
     const footer = prefs.get('bottom');
     const nested = footer === 'nested';
-    const floating = footer === 'floating' || nested;
+    const inner = footer === 'inner' || footer === 'promoted';
+    const floating = footer === 'floating' || nested || inner;
+    if (inner) document.documentElement.classList.add(footer);
     if (floating || footer === 'fixed' || footer === 'large') document.body.classList.add('with-footer');
     if (floating) document.documentElement.classList.add('floating');
     if (nested || footer === 'large') document.documentElement.classList.add(footer);
@@ -161,7 +168,7 @@
         return r.height ? [Math.round(r.top), Math.round(r.bottom)] : null;
       };
       const entry = {
-        event: reason, y: Math.round(scrollY), inner: innerHeight, layout: document.documentElement.clientHeight,
+        event: reason, y: Math.round(inner ? document.querySelector('main').scrollTop : scrollY), inner: innerHeight, layout: document.documentElement.clientHeight,
         visual: vv && { offset: vv.offsetTop, height: vv.height, scale: vv.scale },
         svh: el('small').offsetHeight, lvh: el('large').offsetHeight, dvh: el('dynamicHeight').offsetHeight,
         safe: [safe.paddingTop, safe.paddingBottom], top: rect(topBar), bottom: rect(bottomBar), last: rect(el('last'))
@@ -227,6 +234,7 @@
       clearTimeout(timer);
       timer = setTimeout(() => measure(event.type), 180);
     }
+    if (inner) document.querySelector('main').addEventListener('scroll', settled, {passive:true});
     for (const target of [window,window.visualViewport]) {
       if (!target) continue;
       for (const type of ['scroll','resize']) target.addEventListener(type, settled, {passive:true});

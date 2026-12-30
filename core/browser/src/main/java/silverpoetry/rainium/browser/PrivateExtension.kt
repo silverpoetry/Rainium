@@ -2,7 +2,10 @@ package silverpoetry.rainium.browser
 
 /** Transient view of a Chromium grant. This is intentionally not a backed-up preference. */
 data class PrivateExtension(val id: String, val name: String, val version: String, val status: Access) {
-    enum class Access { ALLOWED, BLOCKED, UNSUPPORTED, DISABLED, DISABLED_ALLOWED }
+    enum class Access { ALLOWED, BLOCKED, UNSUPPORTED, DISABLED, DISABLED_ALLOWED, DISABLED_UNSUPPORTED }
+    val enabled get() = status != Access.DISABLED && status != Access.DISABLED_ALLOWED &&
+        status != Access.DISABLED_UNSUPPORTED
+    val supported get() = status != Access.UNSUPPORTED && status != Access.DISABLED_UNSUPPORTED
     val allowed get() = status == Access.ALLOWED || status == Access.DISABLED_ALLOWED
     val canChange get() = allowed || status == Access.BLOCKED
 

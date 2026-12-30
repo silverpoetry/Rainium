@@ -55,8 +55,15 @@ import silverpoetry.rainium.search.SearchScope
 internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, bars: Map<ToolbarKind, Toolbar>,
     window: WindowLayout, frame: DpSize, hasBars: Boolean, writing: Boolean, error: String?, save: (Toolbar) -> Unit,
     edit: (Toolbar, ToolbarSection) -> Unit, close: () -> Unit,
-    active: Boolean = true) {
+    guide: () -> Unit, active: Boolean = true) {
     var selected by rememberSaveable { mutableStateOf<SettingPage?>(null) }
+    var extensionId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(actions.showExtensionSettings) {
+        if (actions.showExtensionSettings) {
+            selected = SettingPage.EXTENSIONS
+            actions.showExtensionSettings = false
+        }
+    }
     LaunchedEffect(actions.showUpdates) {
         if (actions.showUpdates) {
             selected = SettingPage.UPDATES
@@ -74,8 +81,10 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
         }
     }
     val focus = LocalFocusManager.current
-    val screens = remember(query, hasBars, window.tablet) {
-        settingGroups.flatten().filter { (hasBars || it != SettingPage.BARS) && it.matches(query, window.tablet) }
+    val screens = remember(query, hasBars, window.tablet, actions.regularPage) {
+        settingGroups.flatten().filter { (hasBars || it != SettingPage.BARS) &&
+            (actions.regularPage || (it != SettingPage.EXTENSIONS && it != SettingPage.GUIDE)) &&
+            it.matches(query, window.tablet) }
     }
     val matchingInfo = query.isNotBlank() && "关于与诊断 内核版本 Chromium 版本 崩溃 闪退 Rainium".contains(query.trim(), ignoreCase = true)
     fun about() {
@@ -98,10 +107,11 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
     }
     // Touch layout is independent of the width available to the category list.
     val split = width >= 640.dp * density.fontScale.coerceIn(1f, 1.32f) && height >= 400.dp
-    val destination = selected ?: if (split) screens.firstOrNull() else null
+    val destination = selected ?: if (split) screens.firstOrNull { it != SettingPage.GUIDE } else null
     fun back() {
         when {
             writing -> Unit
+            destination == SettingPage.EXTENSIONS && extensionId != null -> extensionId = null
             destination == SettingPage.DATA && dataPage != null -> dataPage = null
             !split && selected != null -> selected = null
             query.isNotEmpty() -> { query = ""; focus.clearFocus() }
@@ -113,12 +123,18 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
     val index: @Composable () -> Unit = {
         SettingsIndex(query, screens, matchingInfo, split, destination.takeIf { split }, menuScroll,
             catalog?.selected(SearchScope.GLOBAL)?.name, active, actions.options[Option.DOCK_BLUR],
-            onQuery = { query = it.take(64); selected = null; dataPage = null },
+            onQuery = { query = it.take(64); selected = null; dataPage = null; extensionId = null },
             back = ::back, about = ::about,
-            open = { page -> focus.clearFocus(); dataPage = null; selected = page })
+            open = { page ->
+                focus.clearFocus()
+                if (page == SettingPage.GUIDE) guide() else { dataPage = null; extensionId = null; selected = page }
+            })
     }
     val detail: @Composable (SettingPage) -> Unit = { page ->
-        if (page == SettingPage.LICENSES) {
+        if (page == SettingPage.EXTENSIONS) {
+            ExtensionCenter(actions, if (split) null else ::back, close, extensionId, { extensionId = it },
+                updates = { query = ""; selected = SettingPage.UPDATES })
+        } else if (page == SettingPage.LICENSES) {
             LicensePage(actions, if (split) null else ::back, close)
         } else if (page == SettingPage.UPDATES) {
             val updates = actions.updates

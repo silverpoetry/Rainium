@@ -25,10 +25,10 @@ class AddressAndBackdropTest {
                     }
                 }
                 val page = PageEdge(null, null)
-                for (fixed in listOf(false, true)) {
-                    val edge = page.copy(fixedBottom = fixed)
-                    val layer = window.toolbarBackdrop(false, false, edge.fixedBottom)
-                    assertEquals(bottom && fixed, layer.holdsDockOpen(window.floating, edge))
+                for (fixed in listOf(false, true)) for (separate in listOf(false, true)) {
+                    val edge = page.copy(fixedBottom = fixed, separateScroller = separate)
+                    val layer = window.toolbarBackdrop(false, false, edge.reserveBottom)
+                    assertEquals(bottom && (fixed || separate), layer.holdsDockOpen(window.floating, edge))
                 }
             }
         }
