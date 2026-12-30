@@ -45,7 +45,10 @@ final class SourceSettings implements SourceProfile {
     private final Supplier<@Nullable Tab> mCurrent;
     private final WebsitePreferenceBridge mPrefs = new WebsitePreferenceBridge();
 
-    SourceSettings(Context context, Supplier<@Nullable Tab> current) {
+    private final Runnable mRefreshThemes;
+
+    SourceSettings(Context context, Supplier<@Nullable Tab> current, Runnable refreshThemes) {
+        mRefreshThemes = refreshThemes;
         mContext = context;
         mCurrent = current;
     }
@@ -80,7 +83,9 @@ final class SourceSettings implements SourceProfile {
     }
 
     void darkPages(boolean automatic) {
-        Profile profile = regular();
+        // This is the app-wide preference, even when the visible tab is private.
+        Tab tab = mCurrent.get();
+        Profile profile = tab == null ? null : tab.getProfile().getOriginalProfile();
         int type = ContentSettingsType.AUTO_DARK_WEB_CONTENT;
         if (profile != null && !WebsitePreferenceBridge.isContentSettingManaged(profile, type)
                 && WebsitePreferenceBridge.isContentSettingEnabled(profile, type) != automatic) {
@@ -168,6 +173,7 @@ final class SourceSettings implements SourceProfile {
                 WebsitePreferenceBridge.setContentSettingDefaultScope(profile, type(change), url, url, value);
             }
         }
+        if (change == SiteFeature.AUTO_DARK && rule != null) mRefreshThemes.run();
         var values = new EnumMap<SiteFeature, SiteValue>(SiteFeature.class);
         for (SiteFeature feature : SiteFeature.values()) {
             int category = type(feature);
@@ -204,6 +210,7 @@ final class SourceSettings implements SourceProfile {
             WebsitePreferenceBridge.setContentSettingCustomScope(profile, type(feature), row.getOrigin(),
                     row.getSecondary(), ContentSetting.DEFAULT);
         }
+        if (feature == SiteFeature.AUTO_DARK) mRefreshThemes.run();
         return !exceptions(profile, feature).contains(row);
     }
 

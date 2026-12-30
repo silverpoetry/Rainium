@@ -319,9 +319,9 @@ private fun SettingsCategory(
                 SettingPage.WEB -> {
                     SettingsGroup("默认应用") {
                         DefaultBrowserPreference()
-                        DownloaderPreference()
                         PasswordSettings(actions)
                     }
+                    SettingsGroup("下载") { DownloadPreferences() }
                     SettingsGroup("网页显示") { SettingsSwitches(current, actions.options) }
                 }
                 SettingPage.VIDEO -> PlayerSettingGroups(actions.options)

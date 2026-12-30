@@ -1106,6 +1106,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
         }
     }
     state.repost?.let { request -> key(request) { EnginePrompt(request) {} } }
+    if (state.repost == null && state.webChoice == null) DownloadPrompts(actions, mode)
     state.webChoice?.let { request -> key(request) { WebChoiceDialog(request) } }
     if (settingsMotion != null) PageSlide(settingsMotion, preferencesOpen) {
         val showSettings = preferencesOpen && !editingBar && !searchSettingsOpen

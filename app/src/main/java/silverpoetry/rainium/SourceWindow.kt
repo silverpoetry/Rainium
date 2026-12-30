@@ -97,6 +97,10 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         }
         session.dismissExtensions = commands::closeExtensionsMenu
         session.downloads.progress = commands::updateDownload
+        session.downloads.started = {
+            if (host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+                state.selected?.mode == BrowsingMode.REGULAR) commands.askDownloadPermission()
+        }
         session.downloads.attention = commands::updateReviews
         session.downloads.published = { id ->
             if (host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
@@ -158,6 +162,16 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     fun editSharedText(text: String) = commands.editSharedText(text)
     fun dismissOverlays() = commands.dismiss()
 
+    fun showDownloads(privateMode: Boolean) {
+        if ((state.selected?.mode == BrowsingMode.PRIVATE) == privateMode) commands.showDownloads()
+    }
+
+    fun requestDownloadTarget(kind: String, name: String, bytes: Long, locations: List<String>,
+                              selected: Int, privateMode: Boolean,
+                              reply: java.util.function.BiConsumer<Int, String>): Runnable =
+        commands.requestDownloadTarget(kind, name, bytes, locations, selected, privateMode, reply)
+
+
     private fun leaveExternal(): Boolean {
         if (commands.hasForegroundPanel() || state.fullscreen || state.webChoice != null ||
             state.repost != null || state.extensionPanel != null || state.documentCanGoBack) return false
@@ -166,6 +180,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
 
     private fun present(next: WindowState) {
         if (state.selected != next.selected) commands.dismissDownload()
+        if (state.selected?.mode != next.selected?.mode) commands.cancelDownloadTargets()
         if (Build.VERSION.SDK_INT >= 33) {
             val hidden = next.tabs.any { it.mode == BrowsingMode.PRIVATE }
             if (privateRecents != hidden) host.setRecentsScreenshotEnabled(!hidden)
@@ -200,6 +215,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     fun stopped() = session.stopped()
 
     override fun close() {
+        commands.cancelDownloadTargets()
         library?.close()
         library = null
         appLinks.cancel()

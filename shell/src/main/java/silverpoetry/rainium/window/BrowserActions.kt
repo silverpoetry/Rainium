@@ -220,6 +220,31 @@ class BrowserActions(
         needsReview(mode) || (mode == BrowsingMode.REGULAR && running)
     internal val hasDownloadResult by derivedStateOf { downloaded != null }
 
+    internal var askNotices by mutableStateOf(false)
+    fun askDownloadPermission() { askNotices = true }
+
+    private val targets = mutableStateListOf<SavePrompt>()
+    internal val savePrompt get() = targets.firstOrNull()
+
+    fun requestDownloadTarget(kind: String, name: String, bytes: Long, locations: List<String>,
+                              selected: Int, privateMode: Boolean,
+                              reply: java.util.function.BiConsumer<Int, String>): Runnable {
+        val prompt = SavePrompt(kind, name, bytes, locations, selected, privateMode, reply)
+        val mode = if (privateMode) BrowsingMode.PRIVATE else BrowsingMode.REGULAR
+        if (targets.size >= 8 || current().selected?.mode != mode) reply.accept(-1, "")
+        else targets.add(prompt)
+        return Runnable { targets.remove(prompt) }
+    }
+
+    internal fun answer(prompt: SavePrompt, index: Int, name: String) {
+        if (targets.remove(prompt)) prompt.reply.accept(index, name)
+    }
+
+    fun cancelDownloadTargets() {
+        askNotices = false
+        targets.toList().forEach { answer(it, -1, "") }
+    }
+
     fun updateDownload(item: WebTransfer?) {
         downloading = item?.takeIf { it.mode == BrowsingMode.REGULAR && it.phase == DownloadPhase.RUNNING }
     }

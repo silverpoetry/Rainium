@@ -1,9 +1,14 @@
 package silverpoetry.rainium.window
 
-import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,17 +20,42 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import silverpoetry.rainium.platform.DownloadPermissionHost
-import silverpoetry.rainium.platform.TransferNotices
+import silverpoetry.rainium.design.BrowserDialog
+import silverpoetry.rainium.design.DialogGroup
+import silverpoetry.rainium.design.DialogLink
+import silverpoetry.rainium.platform.DownloadFolders
+import silverpoetry.rainium.platform.DownloadNotifications as Notices
+import silverpoetry.rainium.platform.DownloadPromptHost
 
 @Composable
-internal fun DownloadNotificationStatus() {
+internal fun DownloadPreferences() {
     val context = LocalContext.current
-    val host = context as? DownloadPermissionHost ?: return
-    if (context.applicationContext !is TransferNotices) return
+    val folders = remember(context) { DownloadFolders(context) }
+    var choose by remember { mutableStateOf(false) }
+    var location by remember(context) { mutableStateOf(DownloadFolders.current(context)) }
+    DownloaderPreference()
+    SettingLink("下载位置", location.label, R.drawable.ic_folder) { choose = true }
+    if (choose) DownloadLocations(folders, location, { location = it }, { choose = false })
+    val host = context as? DownloadPromptHost
+    var ask by remember(host) { mutableStateOf(host?.askBeforeSaving()) }
+    if (host != null) SettingsToggle("每次下载前询问",
+        if (ask == null) "由浏览器策略管理" else "使用 Rainium 下载时，先确认文件名和位置",
+        ask == true, enabled = ask != null) {
+        host.setAskBeforeSaving(it)
+        ask = host.askBeforeSaving()
+    }
+    DownloadNotificationStatus(preference = true)
+}
+
+@Composable
+internal fun DownloadNotificationStatus(preference: Boolean = false, open: Boolean = false,
+                                       onClose: () -> Unit = {}) {
+    val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var revision by remember { mutableIntStateOf(0) }
-    var hint by remember { mutableStateOf<String?>(null) }
+    var show by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<Notices.Status?>(null) }
+    var error by remember { mutableStateOf(false) }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) revision++
@@ -33,27 +63,71 @@ internal fun DownloadNotificationStatus() {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(revision) {
-        hint = withContext(Dispatchers.IO) {
-            val manager = context.getSystemService(NotificationManager::class.java)
-            try {
-                fun blocked(id: String) = manager.getNotificationChannel(id)?.importance == NotificationManager.IMPORTANCE_NONE
-                when {
-                    !manager.areNotificationsEnabled() -> "下载通知已关闭"
-                    blocked(TransferNotices.LIVE) && blocked(TransferNotices.RESULT) -> "下载通知已关闭"
-                    blocked(TransferNotices.LIVE) -> "进度通知已关闭"
-                    blocked(TransferNotices.RESULT) -> "结果通知已关闭"
-                    else -> null
-                }
-            } catch (_: RuntimeException) { null }
+    LaunchedEffect(revision, open, show) {
+        status = withContext(Dispatchers.IO) {
+            try { Notices.status(context) } catch (_: RuntimeException) { null }
         }
     }
-    val description = hint ?: return
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(description, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = host::manageDownloadPermission) { Text("通知设置") }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { revision++ }
+    val warning = status?.warning
+    if (preference) {
+        SettingLink("下载通知", warning ?: "下载进度、完成提醒与系统权限", R.drawable.ic_download) { show = true }
+    } else if (warning != null) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(warning, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { show = true }) { Text("通知设置") }
+        }
     }
+    if (!open && !show) return
+    fun close() { show = false; error = false; onClose() }
+    fun settings(channel: String? = null) { error = !context.openNotificationSettings(channel) }
+    fun label(value: Boolean?) = when {
+        status?.allowed == false -> "应用通知已关闭"
+        value == null -> "首次使用后可设置"
+        value -> "已开启"
+        else -> "已关闭"
+    }
+    BrowserDialog(::close, title = { Text("下载通知") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("仅管理 Rainium 的下载。系统下载和第三方下载器由对应应用发送通知。",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DialogGroup {
+                if (Notices.needsPermission(context)) {
+                    DialogLink("允许发送通知", Icons.Outlined.Notifications) {
+                        Notices.requested(context)
+                        permission.launch(Notices.PERMISSION)
+                    }
+                }
+                DialogLink("系统通知设置", Icons.Outlined.Settings) { settings() }
+            }
+            DialogGroup {
+                DialogLink("下载进度 · " + label(status?.progress), Icons.Outlined.Download) {
+                    settings(Notices.PROGRESS.takeIf { status?.progress != null && status?.allowed == true })
+                }
+                DialogLink("下载完成 · " + label(status?.result), Icons.Outlined.Done) {
+                    settings(Notices.RESULT.takeIf { status?.result != null && status?.allowed == true })
+                }
+            }
+            if (error) Text("请在系统的应用信息中打开通知管理", color = MaterialTheme.colorScheme.error)
+        }
+    }, confirmButton = { Action(::close) { Text("完成") } })
+}
+
+private fun Context.openNotificationSettings(channel: String?): Boolean {
+    val app = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+    val specific = channel?.let {
+        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, it)
+    }
+    val info = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+    for (intent in listOfNotNull(specific, app, info)) {
+        try {
+            startActivity(intent)
+            return true
+        } catch (_: android.content.ActivityNotFoundException) {
+        } catch (_: SecurityException) { }
+    }
+    return false
 }

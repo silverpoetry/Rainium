@@ -16,6 +16,7 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
     var attention: (Boolean, Boolean) -> Unit = { _, _ -> }
     private val openedAt = System.currentTimeMillis()
     var progress: (WebTransfer?) -> Unit = {}
+    var started: () -> Unit = {}
     var published: (Long) -> Unit = {}
 
     // The provider may hide a flagged file, or still report it as 100% running.
@@ -68,6 +69,8 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
             }
         }
         val old = entries.remove(id)
+        if (!initial && !privateMode && old == null && id !in completed && created >= openedAt &&
+            (phase == DownloadPhase.RUNNING || (phase == null && mediaId > 0))) started()
         if (phase != null) {
             val task = WebTransfer(id, name, received.coerceAtLeast(0), total.coerceAtLeast(0), created, mode,
                 phase, resume, if (phase == DownloadPhase.INTERRUPTED) DownloadIssue.INTERRUPTED else null)
@@ -93,6 +96,7 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
         reviewObservers.clear()
         attention = { _, _ -> }
         observers.clear()
+        started = {}
         progress = {}
         published = {}
     }

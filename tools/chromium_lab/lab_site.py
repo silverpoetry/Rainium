@@ -46,6 +46,81 @@ TOOLBAR = b"""<!doctype html><meta charset=utf-8>
 <style>html{background:#f7f8fa;font:18px system-ui;color:#222}body{height:660vh;margin:0}
 h3{margin:0;padding:24vh 18vw}a{display:block;color:#4880bf;font-size:1rem;padding:2em 0}</style>
 <h3>Rainium<a href="/lab/toolbar-dark">Details</a></h3>"""
+SELECTION = """<!doctype html><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rainium | Selection</title>
+<style>
+body { margin:0; color:#171717; background:white; font:18px/28px sans-serif }
+p,input { position:absolute; margin:0; left:40px }
+p { right:0 }
+input { font:18px/28px sans-serif; top:431px; width:70%; padding:8px }
+a { color:inherit }
+output { position:absolute; top:132px; left:24px; padding:6px; font:14px/21px monospace;
+         background:#eee; pointer-events:none; user-select:none; white-space:pre }
+</style>
+<p style="top:8px">There is a browser window</p>
+<p style="top:66px;left:0">Rainium 文字选择和复制</p>
+<output></output>
+<p style="top:231px">Rainium browser selection</p>
+<p style="top:310px;left:17px">地址栏和<a href="/lab/next">标签页的导航工具</a>示例<br>跨行选择，拖动右边手柄。</p>
+<p style="bottom:2px">Bottom browser selection</p>
+<input value="Sample editing">
+<script>
+const report = document.querySelector("output");
+let touches = 0;
+function update() {
+    const text = getSelection().toString().trim();
+    const expected = ["browser", "Rainium browser", "browser selection", "Rainium browser selection"];
+    const colors = ["#fed75b", "#31b590", "#eb9350", "#9955ab"];
+    report.style.background = colors[expected.indexOf(text)] || "#eeeeee";
+    report.textContent = innerWidth + "x" + innerHeight + " touches=" + touches +
+        "\\nLength " + text.length + " " + text.slice(0, 20);
+}
+document.addEventListener("selectionchange", update);
+document.addEventListener("touchstart", () => { ++touches; update(); }, {passive:true});
+window.addEventListener("resize", update);
+update();
+</script>""".encode("utf-8")
+
+THEME_EDGE = b"""<!doctype html><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<meta name=theme-color content="#fafafa"><title>Rainium | Web appearance</title>
+<style>
+body{margin:0;font:18px system-ui;background:#fafafa;color:#151515;min-height:300vh}
+button{margin:4px;padding:12px;border:0;border-radius:20px}
+footer{position:fixed;inset:auto 0 0;height:60px;background:#fafafa;color:#222}
+body.dark footer,body.dark{background:#121212;color:#fff}
+html[data-darkreader-mode] body{color:#f2f2f2;background:#20384c}
+</style>
+<button id=pulse>Pulse</button><button id=change>Theme</button>
+<button id=reader>Reader</button><button id=bar>Bar</button>
+<p>System theme and fixed footer</p><output></output>
+<footer>Home &nbsp; Explore &nbsp; Messages</footer>
+<script>
+const root=document.documentElement,body=document.body,meta=document.querySelector('meta[name=theme-color]');
+const out=document.querySelector('output');
+function show(){out.textContent=(matchMedia('(prefers-color-scheme: dark)').matches?'Night':'Day')+' / '+innerHeight}
+show();onresize=show;
+function theme(){
+ const dark=body.classList.toggle('dark');
+ meta.content=dark?'#121212':'#fafafa';
+}
+const footer=document.querySelector('footer');
+const barPulse=new URLSearchParams(location.search).get('pulse')==='bar';
+if(barPulse)footer.style.cssText='background:#121212;color:white';
+function toggleBar(){footer.hidden=!footer.hidden}
+document.querySelector('#change').onclick=theme;
+document.querySelector('#pulse').onclick=e=>{
+ e.target.disabled=true;let n=0;
+ const t=setInterval(()=>{if(barPulse)toggleBar();else theme();if(++n===24){clearInterval(t);e.target.disabled=false}},115)
+};
+document.querySelector('#reader').onclick=()=>{
+ if(root.hasAttribute('data-darkreader-mode'))root.removeAttribute('data-darkreader-mode');
+ else root.setAttribute('data-darkreader-mode','dynamic');
+};
+document.querySelector('#bar').onclick=toggleBar;
+</script>"""
+
 WINDOW_EDGE = b"""<!doctype html><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>Rainium | Window geometry</title>
@@ -214,7 +289,7 @@ class LabSite:
                 self.details = {}
                 if self.headers.get("Host") not in self.server.hosts:
                     return self._respond(400)
-                if not re.fullmatch(r"/lab/(index|next|edges|protected|post|ready|metrics|dnr-test|media|avc[.]mp4|playback|picture|toolbar|toolbar-dark|window-edge|apps|only|inputs|login|links|land|redirect|file-review|sample[.](?:apk|txt)|rainium-tile[.]svg)", url.path):
+                if not re.fullmatch(r"/lab/(index|next|edges|protected|post|ready|metrics|dnr-test|media|avc[.]mp4|playback|picture|toolbar|toolbar-dark|theme-edge|window-edge|selection|apps|only|inputs|login|links|land|redirect|file-review|sample[.](?:apk|txt)|rainium-tile[.]svg)", url.path):
                     return self._respond(404)
                 self.resource = url.path
                 is_post = self.command == "POST"
@@ -231,6 +306,8 @@ class LabSite:
                         return self._respond(400)
                     self.details = {"playback": data.decode("ascii")}
                     return self._respond(204)
+                if url.path == "/lab/theme-edge":
+                    return self._respond(200, THEME_EDGE, "text/html; charset=utf-8")
                 if url.path == "/lab/media" and site.clip:
                     return self._respond(200, VIDEO, "text/html; charset=utf-8")
                 if url.path == "/lab/avc.mp4" and site.clip:
@@ -268,6 +345,8 @@ class LabSite:
                     return self._respond(200, INPUTS, "text/html; charset=utf-8")
                 if url.path == "/lab/login":
                     return self._respond(401, headers=(("WWW-Authenticate", 'Basic realm="Rainium lab"'),))
+                if url.path == "/lab/selection":
+                    return self._respond(200, SELECTION, "text/html; charset=utf-8")
                 if url.path == "/lab/window-edge":
                     return self._respond(200, WINDOW_EDGE, "text/html; charset=utf-8")
                 if url.path in ("/lab/toolbar", "/lab/toolbar-dark"):

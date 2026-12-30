@@ -82,7 +82,7 @@ internal fun rememberDockBackdrop(
 
     // A rail needs only the strip underneath it. Popups keep their larger
     // capture through the exit animation, without an extra sampling loop.
-    val retained = remember(browser, state.selected, state.address, overlayOnly) { mutableStateOf(false) }
+    val retained = remember(browser, state.selected, state.documentEpoch, overlayOnly) { mutableStateOf(false) }
     LaunchedEffect(retained, expanded) {
         if (!expanded && retained.value) delay(420)
         retained.value = expanded
@@ -91,7 +91,7 @@ internal fun rememberDockBackdrop(
     if (overlayOnly && !coverWindow) return null
 
     val density = LocalDensity.current.density
-    return key(browser, state.selected, state.address, state.documentEpoch, state.appearanceRevision,
+    return key(browser, state.selected, state.documentEpoch, state.appearanceRevision,
         viewport, density, bottomInset, siteInset, topInset, overlayOnly) {
         var band by remember { mutableStateOf<Band?>(null) }
         var root by remember { mutableStateOf(IntOffset.Zero) }
@@ -124,7 +124,9 @@ internal fun rememberDockBackdrop(
         DisposableEffect(backdrop) {
             onDispose { band = null }
         }
-        LaunchedEffect(backdrop, coverWindow, state.showProgress) {
+        // Same-document navigations can repeatedly update the URL without
+        // replacing the surface. Keep its material while refreshing the strip.
+        LaunchedEffect(backdrop, coverWindow, state.showProgress, state.address) {
             if (state.showProgress) return@LaunchedEffect
             suspend fun refresh(): Boolean {
                 withFrameNanos { }
@@ -142,7 +144,7 @@ internal fun rememberDockBackdrop(
             backdrop.updates.tryReceive()
             for (attempt in 0..3) {
                 if (refresh()) break
-                if (attempt < 3) delay(48) else band = null
+                if (attempt < 3) delay(48)
             }
             // At most one copy and one trailing request. No timer while idle.
             for (event in backdrop.updates) {
@@ -150,7 +152,7 @@ internal fun rememberDockBackdrop(
                 backdrop.updates.tryReceive()
                 if (!refresh()) {
                     delay(64)
-                    if (!refresh()) band = null
+                    refresh()
                 }
             }
         }

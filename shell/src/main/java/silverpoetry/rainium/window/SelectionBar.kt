@@ -26,6 +26,24 @@ import androidx.compose.ui.zIndex
 import silverpoetry.rainium.browser.WebSelection
 import silverpoetry.rainium.browser.WebSelection.Action
 
+/** Selection bounds can arrive before the first compositor frame shows the grips.
+ * Reserve one grip on the text-facing side of the panel at either screen edge. */
+internal fun selectionMenuTop(top: Int, bottom: Int, height: Int, panel: Int, gap: Int, grip: Int): Int {
+    val last = (height - panel - gap).coerceAtLeast(0)
+    val above = top - panel - gap - if (bottom + grip > height) grip else 0
+    val below = bottom + grip + gap
+    return when {
+        above >= gap -> above
+        below <= last -> below
+        // A selection spanning the viewport leaves neither outside edge free.
+        // Leave both endpoints accessible by placing the bar between them.
+        bottom - top >= panel + 2 * (gap + grip) ->
+            (top.coerceAtLeast(0) + bottom.coerceAtMost(height) - panel) / 2
+        top >= height - bottom -> above
+        else -> below
+    }.coerceIn(0, last)
+}
+
 /** In-window controls retain the renderer's focus, including on vendor ROMs and nested displays. */
 @Composable
 internal fun SelectionBar(
@@ -64,13 +82,12 @@ internal fun SelectionBar(
         val gap = 8.dp.roundToPx()
         val panel = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0,
             maxWidth = (constraints.maxWidth - 2 * gap).coerceAtLeast(0)))
-        val above = selection.top - panel.height - gap
-        val top = if (above >= gap) above else selection.bottom + 2 * gap
+        val top = selectionMenuTop(selection.top, selection.bottom, constraints.maxHeight,
+            panel.height, gap, grip = if (contextMenu) gap else 24.dp.roundToPx())
         layout(constraints.maxWidth, constraints.maxHeight) {
             val x = (selection.centerX - panel.width / 2)
                 .coerceIn(gap, (constraints.maxWidth - panel.width - gap).coerceAtLeast(gap))
-            val y = top.coerceIn(0, (constraints.maxHeight - panel.height - gap).coerceAtLeast(0))
-            panel.place(x, y)
+            panel.place(x, top)
         }
     }
     val commands = @Composable {

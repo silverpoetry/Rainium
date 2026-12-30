@@ -1,5 +1,10 @@
 package silverpoetry.rainium.source;
 
+import org.chromium.chrome.browser.download.DownloadDialogBridge;
+import org.chromium.chrome.browser.download.DownloadPromptStatus;
+import org.chromium.components.download.DownloadCollectionBridge;
+import silverpoetry.rainium.platform.DownloadFolders;
+import silverpoetry.rainium.platform.DownloadPromptHost;
 import android.widget.FrameLayout;
 import silverpoetry.rainium.window.PlayerTransitionHost;
 import silverpoetry.rainium.window.WindowPicture;
@@ -67,7 +72,33 @@ import org.chromium.url.GURL;
 /** Rainium owns the window. Chromium supplies the profile, tabs and a content-only compositor. */
 public final class RainiumActivity extends ComponentActivity implements WindowPort,
         JavascriptModalDialog.Presenter, ActivityLifecycleDispatcherProvider, ModalDialogManagerHolder,
+        DownloadDialogBridge.TargetHost, DownloadPromptHost,
         PlayerTransitionHost, org.chromium.ui.base.WindowAndroid.PageInputs {
+
+    @Override public Runnable requestDownloadTarget(String kind, String filename, long bytes,
+            java.util.List<String> locations, int selected, boolean incognito,
+            java.util.function.BiConsumer<Integer, String> answer) {
+        if (mHost == null || isFinishing() || isDestroyed()) {
+            answer.accept(-1, "");
+            return () -> {};
+        }
+        return mHost.shell().requestDownloadTarget(kind, filename, bytes, locations, selected,
+                incognito, answer);
+    }
+
+    @Override public @Nullable Boolean askBeforeSaving() {
+        if (mHost == null) return null;
+        Profile profile = ProfileManager.getLastUsedRegularProfile();
+        if (DownloadDialogBridge.isLocationDialogManaged(profile)) return null;
+        return DownloadDialogBridge.getPromptForDownloadAndroid(profile) == DownloadPromptStatus.SHOW_PREFERENCE;
+    }
+
+    @Override public void setAskBeforeSaving(boolean enabled) {
+        if (askBeforeSaving() == null) return;
+        DownloadDialogBridge.setPromptForDownloadAndroid(ProfileManager.getLastUsedRegularProfile(),
+                enabled ? DownloadPromptStatus.SHOW_PREFERENCE : DownloadPromptStatus.DONT_SHOW);
+    }
+
     private final WindowPicture mPicture = new WindowPicture(this);
     @Override public WindowPicture getWindowPicture() { return mPicture; }
 
@@ -227,6 +258,8 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
                         mWindow, mSelector, BrowserWindowType.NORMAL, SupportedProfileType.MIXED, null),
                 null);
         SourceExtensions.registerWindow(task, original, mWindow);
+        var app = getApplicationContext();
+        DownloadCollectionBridge.downloadFolder = () -> DownloadFolders.current(app).getRelative();
         OfflineContentAggregatorNotificationBridgeUiFactory.instance();
         DownloadManagerService.getDownloadManagerService().onActivityLaunched(new DownloadMessageUiDelegate());
         mHost = new ChromiumHost(this, task, mHome);
@@ -252,6 +285,17 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
 
     private @Nullable Tab receive(Intent intent) {
         if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;
+        if ((getPackageName() + ".SHOW_DOWNLOADS").equals(intent.getAction())) {
+            if (IntentHandler.wasIntentSenderChrome(intent)) {
+                boolean incognito = intent.getBooleanExtra("private", false);
+                mPane.post(() -> {
+                    if (mHost != null && !isDestroyed() && !isFinishing()) {
+                        mHost.shell().showDownloads(incognito);
+                    }
+                });
+            }
+            return null;
+        }
         // Old notifications may still name the internal launcher alias. Never accept
         // a tab id from the public VIEW/SEND contract or replay a URL on a missing tab.
         if ((getPackageName() + ".RESUME_TAB").equals(intent.getAction())

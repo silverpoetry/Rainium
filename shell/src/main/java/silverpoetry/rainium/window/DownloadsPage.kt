@@ -86,6 +86,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
     val directories = remember(context) { silverpoetry.rainium.platform.DownloadFolders(context) }
     var location by remember { mutableStateOf(silverpoetry.rainium.browser.DownloadFolder.ROOT) }
     var locationsVisible by remember { mutableStateOf(false) }
+    var notificationsVisible by remember { mutableStateOf(false) }
     var defaultsVisible by remember { mutableStateOf(false) }
     var toolsVisible by remember { mutableStateOf(false) }
     LaunchedEffect(directories) {
@@ -416,10 +417,9 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                         toolsVisible = false
                         locationsVisible = true
                     }
-                    val host = context as? silverpoetry.rainium.platform.DownloadPermissionHost
-                    if (host != null) CommandItem("下载通知", Icons.Outlined.Notifications) {
+                    CommandItem("下载通知", Icons.Outlined.Notifications) {
                         toolsVisible = false
-                        host.manageDownloadPermission()
+                        notificationsVisible = true
                     }
                     CommandDivider()
                     CommandItem("刷新任务", Icons.Outlined.Refresh) { toolsVisible = false; revision++ }
@@ -441,7 +441,10 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                         modifier = Modifier.padding(horizontal = preferenceGutter).padding(top = if (miuix) 12.dp else 6.dp,
                             bottom = 6.dp),
                         enabled = !selecting, onClose = if (miuix) null else ({ filter = null }))
-                    if (!privateMode && !selecting && filter == null) DownloadNotificationStatus()
+
+                    if (!privateMode && !selecting && filter == null) {
+                        DownloadNotificationStatus(open = notificationsVisible) { notificationsVisible = false }
+                    }
                     if (privateMode) Text("仅显示无痕下载任务。已保存的文件可在系统下载目录查看。", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     if (jobs == null || removing) BrowserProgress(Modifier.fillMaxWidth())

@@ -153,6 +153,37 @@ bool ExtensionMenuModel::HasVisibleItems() const { return false; }"""
             self.assertNotIn("ExtensionMenuModel", source)
             self.assertNotIn("getMenuModelBridge()", source)
 
+    def test_selection_endpoints_use_one_document_origin(self):
+        source = """  config.enable_adaptive_handle_orientation =
+      base::CommandLine::ForCurrentProcess()->HasSwitch(
+          switches::kEnableAdaptiveSelectionHandleOrientation);
+  if (ime_adapter_android_) {
+    ime_adapter_android_->UpdateFrameInfo(metadata.selection.start, dip_scale,
+                                          top_content_offset);
+  }
+  UpdateTouchSelectionController(metadata.selection, metadata.page_scale_factor,
+                                 top_content_offset, viewport);"""
+        result = apply_source.patch_selection_viewport(source)
+        self.assertIn("top_content_offset / dip_scale", result)
+        self.assertIn("bound->SetEdge(", result)
+        self.assertIn("bound->SetVisibleEdge(", result)
+        self.assertIn("UpdateFrameInfo(selection.start, dip_scale,", result)
+        self.assertIn("UpdateTouchSelectionController(selection,", result)
+        self.assertIn("enable_adaptive_handle_orientation = true", result)
+        with self.assertRaises(ValueError):
+            apply_source.patch_selection_viewport(result)
+
+    def test_handle_geometry_is_updated_when_it_first_appears(self):
+        events = ("SELECTION_HANDLES_SHOWN", "INSERTION_HANDLE_SHOWN")
+        code = "".join(f"            case SelectionEventType.{e}:\n"
+                       "                mSelectionRect.set(left, top, right, bottom);\n"
+                       "                break;\n" for e in events)
+        updated = apply_source.patch_handle_menu_bounds(
+            code + "        outRect.set(getSelectionRectRelativeToContainingView());")
+        self.assertEqual(updated.count("invalidateContentRect();"), 2)
+        self.assertIn("outRect.union(bounds);", updated)
+        self.assertIn("rect.isEmpty()", updated)
+
     def test_touch_handle_is_not_a_new_link_press(self):
         link = """  if (!RuntimeEnabledFeatures::LongPressLinkSelectTextEnabled() &&
       hit_test_result.IsLiveLink()) {"""
@@ -257,6 +288,43 @@ bool SelectionPopupController::ShowSelectionMenu(
         self.assertIn("TabLaunchType.FROM_LONGPRESS_BACKGROUND", check)
         self.assertIn("controller.isInitialNavigation()", check)
         self.assertIn("first.isInitialEntry()", check)
+
+    def test_dialog_owners_and_download_content_intent(self):
+        target = apply_source.patch_save_target(
+            "    private long mNativeDownloadDialogBridge;\n        mNativeDownloadDialogBridge = 0;\n"
+            "                        (dirs) -> {")
+        self.assertIn("mNativeDownloadDialogBridge == 0", target)
+        self.assertIn("mWithdrawTarget.run()", target)
+        self.assertIn("DownloadLocationDialogType.NAME_CONFLICT", target)
+        self.assertIn("DownloadPromptStatus.SHOW_PREFERENCE", target)
+        self.assertIn("!managed && !incognito", target)
+        self.assertIn("index >= paths.size()", target)
+        self.assertNotIn("OVERWRITE", target)
+        notice = apply_source.patch_download_notice("        return builder.build();")
+        self.assertIn("getIsTransient()", notice)
+        self.assertIn("getIsOffTheRecord()", notice)
+        self.assertIn("IntentUtils.addTrustedIntentExtras(show)", notice)
+        self.assertIn("RainiumActivity.class", notice)
+        self.assertNotIn("getFileName", notice)
+        self.assertNotIn("getOriginalUrl", notice)
+
+    def test_web_darkening_does_not_depend_on_a_chrome_experiment(self):
+        sample = ("import org.chromium.chrome.browser.flags.ChromeFeatureList;\n"
+                  "        if (ChromeFeatureList.isEnabled(ChromeFeatureList.FORCE_WEB_CONTENTS_DARK_MODE)) {}\n"
+                  "        Profile profile = Profile.fromWebContents(webContents);\n"
+                  "        return isNightModeEnabled(webContents)\n"
+                  "                && WebContentsDarkModeController.isEnabledForUrl(profile, url);")
+        result = apply_source.patch_web_theme(sample)
+        for condition in ("isNightModeEnabled", "isGlobalUserSettingsEnabled", "isEnabledForUrl"):
+            self.assertIn(condition, result)
+        self.assertNotIn("ChromeFeatureList", result)
+        style = apply_source.patch_dark_style(
+            "  force_dark_mode_enabled_ = settings->GetForceDarkModeEnabled();")
+        self.assertIn('root->getAttribute(dark_reader_mode) == "dynamic"', style)
+        marker = apply_source.patch_dark_marker(
+            "void Element::AttributeChanged(const AttributeModificationParams& params) {\n  ParseAttribute(params);")
+        self.assertIn("params.old_value != params.new_value", marker)
+        self.assertIn("GetDocument().ColorSchemeChanged()", marker)
 
     def test_download_conflict_keeps_picker_and_only_reserves_a_new_name(self):
         site = """  if (base::android::device_info::is_desktop()) {

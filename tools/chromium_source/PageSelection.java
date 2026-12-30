@@ -61,7 +61,7 @@ final class PageSelection extends ActionModeCallback {
         return !released && !page.isDestroyed() && tab.getWebContents() == page;
     }
 
-    @Nullable ActionMode start(View pane) {
+    @Nullable ActionMode start(PageTouchPane pane) {
         if (!live()) return null;
         if (active != null) active.finish();
         Mode mode = new Mode(pane);
@@ -100,7 +100,7 @@ final class PageSelection extends ActionModeCallback {
     }
 
     private final class Mode extends ActionMode {
-        private final View pane;
+        private final PageTouchPane pane;
         private final Menu menu;
         private final Map<Action, MenuItem> items = new LinkedHashMap<>();
         private @Nullable WebSelection shown;
@@ -109,7 +109,7 @@ final class PageSelection extends ActionModeCallback {
         private boolean linkAvailable;
         private long generation;
 
-        Mode(View pane) {
+        Mode(PageTouchPane pane) {
             this.pane = pane;
             // Menu as a capability list only. No PopupMenu is shown.
             menu = new PopupMenu(pane.getContext(), pane).getMenu();
@@ -169,7 +169,9 @@ final class PageSelection extends ActionModeCallback {
             int[] b = new int[2];
             content.getLocationInWindow(a);
             pane.getLocationInWindow(b);
-            rect.offset(a[0] - b[0], a[1] - b[1]);
+            // Android action bounds use the full surface. Compose places these
+            // controls inside the safe document area, just like touch dispatch.
+            rect.offset(a[0] - b[0], a[1] - b[1] - pane.contentTop());
             long token = ++generation;
             var actions = new java.util.LinkedHashSet<Action>();
             if (items.containsKey(Action.COPY)) actions.add(Action.COPY);

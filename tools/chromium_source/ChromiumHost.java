@@ -67,6 +67,7 @@ public final class ChromiumHost implements SourceTabs {
     private final TabModelSelector mSelector;
     private final View mRoot;
     private final SourceWindow mWindow;
+    SourceWindow shell() { return mWindow; }
     private final @Nullable NativeSession mSession;
     private final SourceSettings mSettings;
     private @Nullable RecentlyClosedBridge mRecent;
@@ -157,7 +158,7 @@ public final class ChromiumHost implements SourceTabs {
         mRoot = mActivity.getWindow().getDecorView();
         mSelector = port.tabs();
         mSession = port.managesSessions() ? new NativeSession(mActivity, mSelector, this::schedule) : null;
-        mSettings = new SourceSettings(mActivity, this::current);
+        mSettings = new SourceSettings(mActivity, this::current, this::refreshThemes);
         mWindow = launcher != null ? launcher
                 : new SourceWindow(mActivity, this, port.viewport(), port.launch(),
                         silverpoetry.rainium.resources.Icons.notices,
@@ -1034,6 +1035,19 @@ public final class ChromiumHost implements SourceTabs {
 
     @Override public void darkPages(boolean automatic) {
         mSettings.darkPages(automatic);
+        refreshThemes();
+    }
+
+    private void refreshThemes() {
+        for (boolean privateMode : new boolean[] {false, true}) {
+            TabModel model = mSelector.getModel(privateMode);
+            for (int i = 0; i < model.getCount(); i++) {
+                Tab tab = model.getTabAt(i);
+                if (tab == null || !live(tab)) continue;
+                WebContents page = tab.getWebContents();
+                if (page != null && !page.isDestroyed()) page.notifyRendererPreferenceUpdate();
+            }
+        }
     }
 
     @Override public SourceSettings profile() { return mSettings; }

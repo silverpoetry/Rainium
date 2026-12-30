@@ -15,6 +15,8 @@ final class PageTouchPane extends FrameLayout {
     private int mContentTop;
     private int mStreamTop;
 
+    int contentTop() { return mContentTop; }
+
     void contentTop(int pixels) {
         mContentTop = pixels;
     }

@@ -21,6 +21,29 @@ class SourceTransfersTest {
             DownloadLinks.resolve("https://example.org/a", null, null), media, 1, initial)
     }
 
+    @Test fun onlyNewRegularTasksCanTriggerTheNotificationRequest() {
+        var requests = 0
+        transfers.started = { requests++ }
+        val now = System.currentTimeMillis()
+        fun emit(id: String, phase: DownloadPhase?, initial: Boolean = false, privateMode: Boolean = false) {
+            transfers.update(id, "download.txt", 1, 2, now, privateMode, phase, false,
+                null, if (phase == null) 42L else 0L, now, initial)
+        }
+
+        update("old", DownloadPhase.RUNNING)
+        emit("snapshot", DownloadPhase.RUNNING, initial = true)
+        emit("snapshot", DownloadPhase.RUNNING)
+        emit("secret", DownloadPhase.RUNNING, privateMode = true)
+        emit("secret", null, privateMode = true)
+        assertEquals(0, requests)
+        repeat(2) { emit("fresh", DownloadPhase.RUNNING) }
+        emit("fresh", null)
+        assertEquals(1, requests)
+        // A short transfer may be complete before we receive its first event.
+        repeat(2) { emit("short", null) }
+        assertEquals(2, requests)
+    }
+
     @Test fun noCrossProfileActionsOrPrivateNotices() {
         var row: WebTransfer? = null
         var regular = emptyList<WebTransfer>()

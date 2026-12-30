@@ -119,6 +119,8 @@ class LabTests(unittest.TestCase):
                     "only": ("Stayed on the web",),
                     "toolbar": ("#f7f8fa", "/lab/toolbar-dark"),
                     "toolbar-dark": ("#23313c",),
+                    "theme-edge": ("position:fixed", "data-darkreader-mode", "prefers-color-scheme",
+                                   "barPulse", "toggleBar", "setInterval"),
                     "window-edge": ("linear-gradient", "position:sticky", "id=first", "id=last", "innerHeight"),
                     "inputs": ("<optgroup", "disabled", "multiple", "type=date", "type=time",
                                "type=color", "method=post", "requestDevice", "prompt("),
@@ -234,6 +236,10 @@ class LabTests(unittest.TestCase):
             tile, payload = get("/lab/rainium-tile.svg", 200)
             self.assertEqual(tile.getheader("Content-Type"), "image/svg+xml")
             self.assertIn(b"<svg ", payload)
+            _, selection = get("/lab/selection", 200)
+            self.assertIn(b"selectionchange", selection)
+            self.assertIn(b"Rainium browser selection", selection)
+            self.assertNotIn(b"fetch(", selection)
             get("/lab/protected", 403)
             page, _ = get("/lab/index", 200)
             cookie = {"Cookie": page.getheader("Set-Cookie").split(";")[0]}

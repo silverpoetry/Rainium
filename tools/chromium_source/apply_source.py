@@ -24,6 +24,15 @@ LIFECYCLE = "chrome/android/java/src/org/chromium/chrome/browser/init/ActivityLi
 FIRST_RUN = "chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java"
 NATIVE_PAGE = "chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java"
 NOTIFICATIONS = "chrome/browser/notifications/android/java/src/org/chromium/chrome/browser/notifications/permissions/NotificationPermissionController.java"
+WEB_THEME = "chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/WebContentsThemeClient.java"
+STYLE_ENGINE = "third_party/blink/renderer/core/css/style_engine.cc"
+DOM_ELEMENT = "third_party/blink/renderer/core/dom/element.cc"
+SAVE_TARGET = "chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DownloadDialogBridge.java"
+DUPLICATE_TARGET = "chrome/android/java/src/org/chromium/chrome/browser/download/DuplicateDownloadDialogBridge.java"
+OPEN_TARGET = "chrome/android/java/src/org/chromium/chrome/browser/download/OpenDownloadDialogBridge.java"
+DOWNLOAD_NOTICE = "chrome/android/java/src/org/chromium/chrome/browser/download/DownloadNotificationFactory.java"
+DOWNLOAD_COLLECTION = "components/download/internal/common/android/java/src/org/chromium/components/download/DownloadCollectionBridge.java"
+MEDIA_PARAMS = "third_party/android_provider/java/src/org/chromium/third_party/android/provider/MediaStoreUtils.java"
 DOWNLOAD_TARGET = "chrome/browser/download/chrome_download_manager_delegate.cc"
 REVIEW_NATIVE = "chrome/browser/download/android/dangerous_download_dialog_bridge.cc"
 REVIEW_JAVA = "chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DangerousDownloadDialogBridge.java"
@@ -65,6 +74,209 @@ def once(text, key, value):
     if text.count(key) != 1:
         raise ValueError(f"Expected a single match for {key}")
     return text.replace(key, value)
+
+
+def patch_web_theme(text):
+    # The shell exposes this setting independently of Chrome's experiments.
+    start = text.index("        if (ChromeFeatureList.isEnabled(ChromeFeatureList.FORCE_WEB_CONTENTS_DARK_MODE))")
+    end = text.index("        Profile profile = Profile.fromWebContents(webContents);", start)
+    text = once(text[:start] + text[end:],
+                "import org.chromium.chrome.browser.flags.ChromeFeatureList;\n", "")
+    return once(text, "        return isNightModeEnabled(webContents)\n",
+                "        return isNightModeEnabled(webContents)\n"
+                "                && WebContentsDarkModeController.isGlobalUserSettingsEnabled(profile)\n")
+
+
+def patch_dark_style(text):
+    key = "  force_dark_mode_enabled_ = settings->GetForceDarkModeEnabled();"
+    return once(text, key, key + """
+  // Dynamic themes own only the document they have actually styled. Keep
+  // prefers-color-scheme, the profile and exceptions for other sites intact.
+  if (force_dark_mode_enabled_) {
+    DEFINE_STATIC_LOCAL(const AtomicString, dark_reader_mode,
+                        ("data-darkreader-mode"));
+    Element* root = GetDocument().documentElement();
+    if (root && root->getAttribute(dark_reader_mode) == "dynamic")
+      force_dark_mode_enabled_ = false;
+  }""")
+
+
+def patch_dark_marker(text):
+    key = """void Element::AttributeChanged(const AttributeModificationParams& params) {
+  ParseAttribute(params);"""
+    return once(text, key, key + """
+  if (this == GetDocument().documentElement() &&
+      params.name.LocalName() == "data-darkreader-mode" &&
+      params.old_value != params.new_value && GetDocument().IsActive()) {
+    GetDocument().ColorSchemeChanged();
+  }""")
+
+
+def patch_save_target(text):
+    # Keep Chromium's reservation, conflict detection and security verdict. Only
+    # the visible prompt and the single-directory default belong to the host.
+    field = "    private long mNativeDownloadDialogBridge;"
+    text = once(text, field, field + """
+    private @Nullable Runnable mWithdrawTarget;
+
+    public interface TargetHost {
+        Runnable requestDownloadTarget(String kind, String filename, long bytes,
+                java.util.List<String> locations, int selected, boolean incognito,
+                java.util.function.BiConsumer<Integer, String> answer);
+    }
+""")
+    text = once(text, "        mNativeDownloadDialogBridge = 0;", """        mNativeDownloadDialogBridge = 0;
+        if (mWithdrawTarget != null) mWithdrawTarget.run();
+        mWithdrawTarget = null;""")
+    key = "                        (dirs) -> {"
+    return once(text, key, key + """
+                            if (mNativeDownloadDialogBridge == 0) return;
+                            if (activity instanceof TargetHost host) {
+                                mLocationDialogType = dialogType;
+                                boolean managed = isLocationDialogManaged(profile);
+                                boolean incognito = profile.isOffTheRecord();
+                                if (dirs.size() == 1 && !managed && !incognito
+                                        && dialogType == DownloadLocationDialogType.DEFAULT
+                                        && getPromptForDownloadAndroid(profile) != DownloadPromptStatus.SHOW_PREFERENCE
+                                        && dirs.get(0).type == DirectoryOption.DownloadLocationDirectoryType.DEFAULT
+                                        && dirs.get(0).location != null) {
+                                    setDownloadAndSaveFileDefaultDirectory(profile, dirs.get(0).location);
+                                    onDownloadLocationDialogComplete(suggestedPath, false);
+                                    return;
+                                }
+                                String kind = switch (dialogType) {
+                                    case DownloadLocationDialogType.NAME_CONFLICT -> "conflict";
+                                    case DownloadLocationDialogType.NAME_TOO_LONG -> "long";
+                                    case DownloadLocationDialogType.LOCATION_FULL -> "full";
+                                    case DownloadLocationDialogType.LOCATION_NOT_FOUND -> "missing";
+                                    default -> "save";
+                                };
+                                java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+                                java.util.ArrayList<String> paths = new java.util.ArrayList<>();
+                                String preferred = getDownloadDefaultDirectory(profile);
+                                int selected = 0;
+                                for (DirectoryOption dir : dirs) {
+                                    String path = dir.location;
+                                    if (path == null || !new java.io.File(path).isAbsolute()
+                                            || dir.type == DirectoryOption.DownloadLocationDirectoryType.ERROR
+                                            || (totalBytes > 0 && dir.availableSpace >= 0
+                                                && dir.availableSpace < totalBytes)) continue;
+                                    if (path.equals(preferred)) selected = paths.size();
+                                    paths.add(path);
+                                    labels.add(dir.type == DirectoryOption.DownloadLocationDirectoryType.DEFAULT
+                                            ? "内部存储" : dir.name == null ? path : dir.name);
+                                }
+                                if (paths.isEmpty()) {
+                                    android.widget.Toast.makeText(activity, "没有可用的下载位置，请检查存储空间",
+                                            android.widget.Toast.LENGTH_LONG).show();
+                                    onCancel();
+                                    return;
+                                }
+                                String filename = new java.io.File(suggestedPath).getName();
+                                mWithdrawTarget = host.requestDownloadTarget(kind, filename, totalBytes,
+                                        labels, selected, incognito, (index, name) -> {
+                                            mWithdrawTarget = null;
+                                            if (mNativeDownloadDialogBridge == 0) return;
+                                            if (index < 0 || index >= paths.size() || name.isEmpty()
+                                                    || name.equals(".") || name.equals("..")
+                                                    || !new java.io.File(name).getName().equals(name)) {
+                                                onCancel();
+                                                return;
+                                            }
+                                            String directory = paths.get(index);
+                                            if (!managed && !incognito) {
+                                                setDownloadAndSaveFileDefaultDirectory(profile, directory);
+                                            }
+                                            onDownloadLocationDialogComplete(
+                                                    new java.io.File(directory, name).getAbsolutePath(), true);
+                                        });
+                                return;
+                            }""")
+
+
+def patch_duplicate_target(text):
+    key = "public class DuplicateDownloadDialogBridge {"
+    text = once(text, key, key + """
+    private final java.util.Map<Long, Runnable> mWithdrawals = new java.util.HashMap<>();
+""")
+    key = "        new DuplicateDownloadDialog()"
+    text = once(text, key, """        if (activity instanceof DownloadDialogBridge.TargetHost host) {
+            Runnable withdraw = host.requestDownloadTarget(duplicateExists ? "running" : "duplicate",
+                    new java.io.File(filePath).getName(), totalBytes, java.util.Collections.emptyList(),
+                    0, otrProfileId != null, (index, name) -> {
+                        mWithdrawals.remove(callbackId);
+                        onConfirmed(callbackId, index >= 0);
+                    });
+            mWithdrawals.put(callbackId, withdraw);
+            return;
+        }
+""" + key)
+    key = "        mNativeDuplicateDownloadDialogBridge.release();"
+    return once(text, key, """        for (Runnable withdraw : mWithdrawals.values()) withdraw.run();
+        mWithdrawals.clear();
+""" + key)
+
+
+def patch_open_target(text):
+    key = "    private long mNativeOpenDownloadDialogBridge;"
+    text = once(text, key, key + """
+    private final java.util.Map<String, Runnable> mWithdrawals = new java.util.HashMap<>();
+""")
+    key = "        new OpenDownloadDialog()"
+    text = once(text, key, """        if (mNativeOpenDownloadDialogBridge == 0) return;
+        if (activity instanceof DownloadDialogBridge.TargetHost host) {
+            Runnable withdraw = host.requestDownloadTarget("open", appName == null ? "" : appName,
+                    0, java.util.Collections.emptyList(), 0, profile.isOffTheRecord(), (index, name) -> {
+                        mWithdrawals.remove(guid);
+                        if (mNativeOpenDownloadDialogBridge == 0) return;
+                        if (index < 0) onCancel(guid);
+                        else onConfirmed(guid);
+                    });
+            mWithdrawals.put(guid, withdraw);
+            return;
+        }
+""" + key)
+    key = "        mNativeOpenDownloadDialogBridge = 0;"
+    return once(text, key, key + """
+        for (Runnable withdraw : mWithdrawals.values()) withdraw.run();
+        mWithdrawals.clear();""")
+
+
+def patch_download_notice(text):
+    # A click goes directly to Rainium. Do not replace pause/resume/cancel, the
+    # transient notification owner or the incognito redaction above.
+    key = "        return builder.build();"
+    return once(text, key, """        if (!downloadUpdate.getIsTransient() && downloadUpdate.getNotificationId() != -1) {
+            Intent show = new Intent(context, silverpoetry.rainium.source.RainiumActivity.class)
+                    .setAction(context.getPackageName() + ".SHOW_DOWNLOADS")
+                    .putExtra("private", downloadUpdate.getIsOffTheRecord())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            org.chromium.base.IntentUtils.addTrustedIntentExtras(show);
+            builder.setContentIntent(PendingIntentProvider.getActivity(context,
+                    downloadUpdate.getNotificationId(), show, PendingIntent.FLAG_UPDATE_CURRENT));
+        }
+""" + key)
+
+
+def patch_download_collection(text):
+    key = "public class DownloadCollectionBridge {"
+    text = once(text, key, key + """
+    public static volatile java.util.function.Supplier<String> downloadFolder = () -> "Download/";
+""")
+    key = "        PendingParams pendingParams = new PendingParams(downloadsUri, fileName, newMimeType);"
+    return once(text, key, key + """
+        String relative = downloadFolder.get();
+        if (!"Download/".equals(relative)) pendingParams.setDownloadFolder(relative);""")
+
+
+def patch_media_params(text):
+    key = "    public static class PendingParams {"
+    return once(text, key, key + """
+        public void setDownloadFolder(String relative) {
+            mInsertValues.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, relative);
+        }
+""")
 
 
 def patch_startup(text):
@@ -2012,6 +2224,9 @@ HANDLE_MENU = "third_party/blink/renderer/core/page/context_menu_controller.cc"
 SELECTION_HEADER = "content/browser/android/selection/selection_popup_controller.h"
 SELECTION_NATIVE = "content/browser/android/selection/selection_popup_controller.cc"
 SELECTION_API = "content/public/android/java/src/org/chromium/content_public/browser/SelectionPopupController.java"
+SELECTION_VIEW = "content/browser/renderer_host/render_widget_host_view_android.cc"
+TOUCH_HANDLE = "ui/touch_selection/touch_handle.cc"
+HANDLE_CHOICE = "ui/touch_selection/touch_selection_controller.cc"
 SELECTION_IMPL = "content/public/android/java/src/org/chromium/content/browser/selection/SelectionPopupControllerImpl.java"
 EXTENSION_MENU = "chrome/browser/extensions/extension_menu_model_android.cc"
 
@@ -2122,6 +2337,106 @@ def patch_selection_api(text):
 
     /** Query or consume the link under the initial touch, scoped to this selection. */
     default boolean handleSelectionLink(boolean open) { return false; }""")
+
+
+def patch_selection_viewport(text):
+    """ThinWebView covers the whole window. The receiver dispatches document-local input."""
+    text = once(text, """  config.enable_adaptive_handle_orientation =
+      base::CommandLine::ForCurrentProcess()->HasSwitch(
+          switches::kEnableAdaptiveSelectionHandleOrientation);""",
+                "  config.enable_adaptive_handle_orientation = true;")
+    # ScreenSpaceTransform already includes the fixed top controls in Viz's
+    # selection metadata. Do not mix that position with document input or
+    # add the same offset a second time for the magnifier and action mode.
+    text = once(text, """  if (ime_adapter_android_) {
+    ime_adapter_android_->UpdateFrameInfo(metadata.selection.start, dip_scale,""",
+                """  const float selection_top_dip = top_content_offset / dip_scale;
+  auto selection = metadata.selection;
+  if (selection_top_dip != 0.f) {
+    const gfx::Vector2dF inset(0.f, selection_top_dip);
+    for (auto* bound : {&selection.start, &selection.end}) {
+      if (!bound->HasHandle()) {
+        continue;
+      }
+      bound->SetEdge(bound->edge_start() - inset, bound->edge_end() - inset);
+      bound->SetVisibleEdge(bound->visible_edge_start() - inset,
+                            bound->visible_edge_end() - inset);
+    }
+  }
+
+  if (ime_adapter_android_) {
+    ime_adapter_android_->UpdateFrameInfo(selection.start, dip_scale,""")
+    return once(text, """  UpdateTouchSelectionController(metadata.selection, metadata.page_scale_factor,
+                                 top_content_offset,""", """  UpdateTouchSelectionController(selection, metadata.page_scale_factor,
+                                 selection_top_dip,""")
+
+
+def patch_touch_handle(text):
+    # Only the drawable uses the compositor origin. The selection, event,
+    # magnifier and Blink drag coordinates must stay document-local.
+    text = once(text, "  drawable_->SetOrigin(ComputeHandleOrigin());",
+                """  drawable_->SetOrigin(ComputeHandleOrigin() +
+                       gfx::Vector2dF(0.f, viewport_rect_.y()));""")
+    text = once(text, "  return drawable_->GetVisibleBounds();",
+                """  auto bounds = drawable_->GetVisibleBounds();
+  bounds.Offset(0.f, -viewport_rect_.y());
+  return bounds;""")
+    first = text.index("      const gfx::RectF drawable_bounds = drawable_->GetVisibleBounds();")
+    last = text.index("        EndDrag();", first)
+    return once(text, text[first:last], """      const gfx::RectF drawable_bounds = GetVisibleBounds();
+      // Keep finger targets usable on devices reporting little or no touch
+      // major. Protect the rest of the text line; reverse that edge when
+      // the handle flips above the baseline near the bottom of the page.
+      const bool finger = event.GetToolType() == MotionEvent::ToolType::FINGER;
+      const float near_text = finger ? 6.f : 0.f;
+      const float radius = finger ? std::max(touch_radius, 11.f) : touch_radius;
+      const bool on_text = mirror_vertical_
+          ? touch_point.y() > drawable_bounds.bottom() + near_text
+          : touch_point.y() < drawable_bounds.y() - near_text;
+      if (on_text ||
+          !RectIntersectsCircle(drawable_bounds, touch_point, radius)) {
+""")
+
+
+def patch_handle_choice(text):
+    # At screen edges or in RTL text the nearest character is not necessarily
+    # the handle under the finger. Preserve capture after a successful down.
+    return once(text, """    if ((event_pos - GetStartPosition()).LengthSquared() <=
+        (event_pos - GetEndPosition()).LengthSquared()) {
+      return start_selection_handle_->WillHandleTouchEvent(event);
+    }
+    return end_selection_handle_->WillHandleTouchEvent(event);""", """    const auto start = start_selection_handle_->GetVisibleBounds();
+    const auto end = end_selection_handle_->GetVisibleBounds();
+    if (end.IsEmpty() || (!start.IsEmpty() &&
+        (event_pos - start.CenterPoint()).LengthSquared() <=
+        (event_pos - end.CenterPoint()).LengthSquared())) {
+      return start_selection_handle_->WillHandleTouchEvent(event) ||
+             end_selection_handle_->WillHandleTouchEvent(event);
+    }
+    return end_selection_handle_->WillHandleTouchEvent(event) ||
+           start_selection_handle_->WillHandleTouchEvent(event);""")
+
+
+def patch_handle_menu_bounds(text):
+    # ActionMode may be created from the initial word before the compositor
+    # publishes the handles. Reposition when either kind first becomes visible.
+    for event in ("SELECTION_HANDLES_SHOWN", "INSERTION_HANDLE_SHOWN"):
+        shown = (f"            case SelectionEventType.{event}:\n"
+                 "                mSelectionRect.set(left, top, right, bottom);")
+        text = once(text, shown, shown + "\n                invalidateContentRect();")
+    # Rebuilding an existing action mode can also replace its bounds with
+    # just the word. Include the live, potentially mirrored handles as well.
+    return once(text, "        outRect.set(getSelectionRectRelativeToContainingView());", """        outRect.set(getSelectionRectRelativeToContainingView());
+        Object[] handles = getTouchHandleRects();
+        if (handles == null) return;
+        float scale = getDeviceScaleFactor();
+        int offset = (int) mWebContents.getRenderCoordinates().getContentOffsetYPix();
+        for (Object handle : handles) {
+            if (!(handle instanceof Rect rect) || rect.isEmpty()) continue;
+            Rect bounds = getScaledRect(rect, scale);
+            bounds.offset(0, offset);
+            outRect.union(bounds);
+        }""")
 
 
 def patch_selection_impl(text):
@@ -2669,6 +2984,15 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[FIRST_RUN] = "9f5d0251930549988c2a7a10e20312dac16cfe26afbf598f1f6b62248b278fb6"
     lab.PINS[NATIVE_PAGE] = "e5c7330facacdf0cfdc71d9e6eaa39f7a2a22d81847518f2af63d3ceffeb9d70"
     lab.PINS[NOTIFICATIONS] = "59e5d7311873f33104017f9291b483336a4aea76b4878735cdaaadb8dcf1ef5b"
+    lab.PINS[WEB_THEME] = "6c90a59d8d3237c24ce2c3eabba64ed3320da6b957b4192e7f8304a1a6d41eee"
+    lab.PINS[STYLE_ENGINE] = "4ce41063f05092aad9fccb6a0614d7df23c75ea0ce80b65f0a705f0d9f3b104f"
+    lab.PINS[DOM_ELEMENT] = "6b2114181ae9b487e06b66163fd5ce05701d7f9e789e681c6f3ffeead487ae6e"
+    lab.PINS[SAVE_TARGET] = "2e7ccf09fc2350161c295dbb1cf57e0c1cfc342cbdaa059a087feb8dc92deba6"
+    lab.PINS[DUPLICATE_TARGET] = "799ee55efea2908ea31eec90832c963470b9dc280800480fd4c0fe56d6527c6a"
+    lab.PINS[OPEN_TARGET] = "8ddcc7e616959e8c26d23364aa20a532368092eba4fa8f9e304fb2d58b347808"
+    lab.PINS[DOWNLOAD_NOTICE] = "2e20e4139d18a9f8f332eac822ed4798037dbede9db20a70f43cb838dfc87c51"
+    lab.PINS[DOWNLOAD_COLLECTION] = "d507bf06e0b19f70661207e12353ff09f0d2046ba60e49ca181f1f0e65bdbe97"
+    lab.PINS[MEDIA_PARAMS] = "bb2a92f6180beded1172c8c2374f7eb83c7ec87560a6892f6b5a205432d8aadb"
     lab.PINS[DOWNLOAD_TARGET] = "e6b4201fb980d4bb5e35321fd8f4657c01e5434a022635cc39d93ddf7bf6d993"
     lab.PINS[REVIEW_NATIVE] = "a4449fff718a341d055e563896f287d16a8dd54d03141a28394812ba7d3dcbc3"
     lab.PINS[REVIEW_JAVA] = "f456154eb4764ebeaaca49cb468729286ad9791f790d6cb4bd44d3bb7051636e"
@@ -2693,6 +3017,9 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[SELECTION_HEADER] = "708e88cdc4b6d4a24d13427fe705ec783ac1c5552793769565c08f7edfc9b88f"
     lab.PINS[SELECTION_NATIVE] = "9d9d2963febb9b7cb3fd6004353ae741175122008a557e0821ac414f05fe91a6"
     lab.PINS[SELECTION_API] = "9d4662aeac03f87adf0d5bb6d920b9f0e25808dd580920fe7301966822beee48"
+    lab.PINS[SELECTION_VIEW] = "66c65307e50cd8424e0b7e3c58429ea5d9b57c0013b37956f68a63e514fbcf4a"
+    lab.PINS[TOUCH_HANDLE] = "cbea37bd59320754d69daf10ebbefbb89f3c737cc590cb4ace4fa1b6b698dccf"
+    lab.PINS[HANDLE_CHOICE] = "a21df54766d4ae0d531365a6b43d31a95b0b04e5679b0af397becc8a310560b9"
     lab.PINS[SELECTION_IMPL] = "4a7e2c2fb895783efa3c0f93f5a094a01b6bd299a57c6abe7de4c9ddba1eb4d2"
     lab.PINS[EXTENSION_MENU] = "da3c3a409793edf15bf3af59b65ade6e86949a3382896ddb44a4aa208114b8f0"
     lab.PINS[CONTEXT_MENU] = "bc6c33c9676d2c521dc7f942144c0f61940f1aa512ee91e0fdae3edfefabab48"
@@ -2854,7 +3181,8 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(SELECTION_HEADER): patch_selection_header(base[SELECTION_HEADER]).encode(),
         Path(SELECTION_NATIVE): patch_selection_native(base[SELECTION_NATIVE]).encode(),
         Path(SELECTION_API): patch_selection_api(base[SELECTION_API]).encode(),
-        Path(SELECTION_IMPL): patch_selection_impl(base[SELECTION_IMPL]).encode(),
+        Path(SELECTION_IMPL): patch_selection_impl(
+            patch_handle_menu_bounds(base[SELECTION_IMPL]) if embedded else base[SELECTION_IMPL]).encode(),
         Path(EXTENSION_MENU): patch_extension_menu(base[EXTENSION_MENU]).encode(),
         Path(CONTEXT_MENU): patch_context_menu(base[CONTEXT_MENU], embedded).encode(),
         Path(STATUS): patch_status(base[STATUS]).encode(),
@@ -2937,6 +3265,21 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         for path, source in zip(entries, window_contracts(*(base[p] for p in entries)), strict=True):
             changes[Path(path)] = source.encode()
     for path, patch in (
+        (SAVE_TARGET, patch_save_target),
+        (DUPLICATE_TARGET, patch_duplicate_target),
+        (OPEN_TARGET, patch_open_target),
+        (DOWNLOAD_NOTICE, patch_download_notice),
+        (DOWNLOAD_COLLECTION, patch_download_collection),
+        (MEDIA_PARAMS, patch_media_params),
+    ):
+        changes[Path(path)] = (patch(base[path]) if embedded else base[path]).encode()
+    for path, patch in (
+        (WEB_THEME, patch_web_theme),
+        (STYLE_ENGINE, patch_dark_style),
+        (DOM_ELEMENT, patch_dark_marker),
+    ):
+        changes[Path(path)] = (patch(base[path]) if embedded else base[path]).encode()
+    for path, patch in (
         ("third_party/blink/renderer/platform/widget/input/main_thread_event_queue.cc",
          patch_touch_queue),
         ("components/performance_manager/worker_watcher.cc",
@@ -2955,6 +3298,9 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
          patch_download_bridge),
         ("chrome/android/java/src/org/chromium/chrome/browser/download/DownloadController.java",
          patch_download_controller_java),
+        (SELECTION_VIEW, patch_selection_viewport),
+        (TOUCH_HANDLE, patch_touch_handle),
+        (HANDLE_CHOICE, patch_handle_choice),
         ("components/thin_webview/internal/thin_webview.cc",
          patch_thin_view),
         ("third_party/blink/renderer/core/paint/paint_property_tree_builder.cc",
