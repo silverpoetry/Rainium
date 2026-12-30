@@ -4,14 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons as Symbols
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,6 +16,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -66,48 +61,6 @@ internal val BrowserCommand.label: String get() = when (this) {
     VIDEOS -> "本页视频"
     PIN_HOME -> "添加到主页"
     DIAGNOSTICS -> "关于与诊断"
-}
-
-@Composable
-internal fun ToolbarGlyph(command: BrowserCommand, count: Int? = null) {
-    if (command == TABS && count != null) {
-        Box(Modifier.size(24.dp).border(2.dp, LocalContentColor.current, RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center) {
-            Text(if (count > 99) "99+" else count.toString(), style = MaterialTheme.typography.labelSmall,
-                maxLines = 1)
-        }
-        return
-    }
-    val icon = when (command) {
-        BACK -> Symbols.AutoMirrored.Outlined.ArrowBack
-        FORWARD -> Symbols.AutoMirrored.Outlined.ArrowForward
-        NEXT_TAB -> Symbols.Outlined.SkipNext
-        PREVIOUS_TAB -> Symbols.Outlined.SkipPrevious
-        HOME -> Symbols.Outlined.Home
-        MENU -> Symbols.Outlined.Menu
-        SEARCH_SETTINGS -> Symbols.Outlined.ManageSearch
-        SITE -> Symbols.Outlined.Tune
-        HISTORY -> Symbols.Outlined.History
-        EXTENSIONS -> Symbols.Outlined.Extension
-        BOOKMARKS -> Symbols.Outlined.Bookmarks
-        SAVE_BOOKMARK -> Symbols.Outlined.BookmarkAdd
-        SHARE -> Symbols.Outlined.Share
-        PRINT -> Symbols.Outlined.Print
-        OPEN_FILE -> Symbols.Outlined.FolderOpen
-        REFRESH -> Symbols.Outlined.Refresh
-        STOP, CLOSE_TAB -> Symbols.Outlined.Close
-        NEW_TAB -> Symbols.Outlined.AddBox
-        NEW_PRIVATE -> Symbols.Outlined.VisibilityOff
-        TABS -> Symbols.Outlined.Tab
-        DESKTOP -> Symbols.Outlined.DesktopWindows
-        DOWNLOADS -> Symbols.Outlined.FileDownload
-        FIND -> Symbols.Outlined.FindInPage
-        TEXT_SIZE -> Symbols.Outlined.ZoomIn
-        VIDEOS -> Symbols.Outlined.SmartDisplay
-        PIN_HOME -> Symbols.Outlined.AddToHomeScreen
-        else -> Symbols.Outlined.Search
-    }
-    Icon(icon, null)
 }
 
 internal val PrivateBarSurface = androidx.compose.ui.graphics.Color(0xFF1C2535)
@@ -279,6 +232,7 @@ internal fun NavigationBar(
                             } else {
                                 val semantics = if (editing != null) Modifier else Modifier.semantics {
                                     contentDescription = tap?.label ?: "添加按钮"
+                                    if (tap == TABS) stateDescription = "$count 个标签页"
                                 }
                                 val trigger = if (tap == MENU && editing == null) menuButton else Modifier
                                 Box(trigger.then(control).size(48.dp).then(semantics), contentAlignment = Alignment.Center) {
@@ -288,7 +242,7 @@ internal fun NavigationBar(
                                         else -> ink.copy(alpha = .38f)
                                     }
                                     CompositionLocalProvider(LocalContentColor provides color) {
-                                        if (tap == null) Icon(Symbols.Outlined.Add, null)
+                                        if (tap == null) Icon(painterResource(Icons.drawable.ic_add), null)
                                         else if (transfer && tap == DOWNLOADS) TransferGlyph(actions, mode)
                                         else if (needShortcut && !shortcut && tap == MENU) TransferGlyph(actions, mode, MENU)
                                         else ToolbarGlyph(tap, count)
@@ -358,8 +312,7 @@ internal fun TransferGlyph(actions: BrowserActions, mode: BrowsingMode, command:
             strokeWidth = 2.dp, trackColor = track)
         else CircularProgressIndicator({ ratio }, Modifier.fillMaxSize(), color = ink,
             strokeWidth = 2.dp, trackColor = track)
-        Icon(if (command == MENU) Symbols.Outlined.Menu else Symbols.Outlined.FileDownload, null,
-            Modifier.size(19.dp))
+        ToolbarGlyph(command, modifier = Modifier.size(19.dp))
     }
 }
 
@@ -390,7 +343,7 @@ private fun AddressPill(
                     color = if (privateMode) PrivateBarInk else colors.error,
                     style = MaterialTheme.typography.labelSmall)
             } else if (dock && state.home && !privateMode) {
-                Icon(Symbols.Outlined.Search, null, Modifier.padding(end = 4.dp).size(17.dp), tint = colors.onSurfaceVariant)
+                Icon(painterResource(Icons.drawable.ic_search), null, Modifier.padding(end = 4.dp).size(17.dp), tint = colors.onSurfaceVariant)
             } else if (!state.home && online && !privateMode && !compactHost) {
                 OriginIcon(state.selected?.let { state.origins[it.id] }, Modifier.padding(end = 8.dp).size(18.dp)) {}
             }

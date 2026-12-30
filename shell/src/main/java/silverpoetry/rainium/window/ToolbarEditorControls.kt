@@ -4,13 +4,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import silverpoetry.rainium.design.R as Glyphs
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -25,7 +24,7 @@ internal fun EditorHeader(
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = TabletStripHeight),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
+        IconButton(back) { Icon(painterResource(Glyphs.drawable.ic_back), "返回") }
         Text(title, Modifier.padding(start = 4.dp).weight(1f).semantics { heading() },
             style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconButton(undo, enabled = canUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, "撤销") }
@@ -136,10 +135,10 @@ internal fun HiddenCommands(rail: ToolbarFit, picked: Int, busy: Boolean, pick: 
                 contentColor = if (active) colors.primary else colors.onSurface) {
                 Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (cell.command == null) Icon(Icons.Outlined.Add, null)
+                    if (cell.command == null) Icon(painterResource(Glyphs.drawable.ic_add), null)
                     else ToolbarGlyph(requireNotNull(cell.command))
                     Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    if (active) Icon(Icons.Outlined.Check, null, tint = colors.primary)
+                    if (active) Icon(painterResource(R.drawable.ic_check), null, tint = colors.primary)
                 }
             }
         }

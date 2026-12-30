@@ -42,6 +42,11 @@ internal fun WindowLayout.toolbarBackdrop(home: Boolean, webWindow: Boolean, ext
     else -> ToolbarBackdrop.CONTENT
 }
 
+/** A reserved footer is part of the layout even if glass is disabled. Never
+ * let the first swipe race the initial Blink reply or affect the tablet rail. */
+internal fun ToolbarBackdrop.holdsDockOpen(dock: Boolean, edge: PageEdge?) =
+    dock && (this == ToolbarBackdrop.FOOTER || edge?.pendingLayout == true)
+
 /** A graphics layer owned by exactly one tab and document. Never copy a
  * composite window, which would feed the controls back into their own blur. */
 internal class DockBackdrop(

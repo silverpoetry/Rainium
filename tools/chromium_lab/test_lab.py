@@ -33,14 +33,26 @@ class LabTests(unittest.TestCase):
             self.assertNotIn("-r", args)
 
     def test_dock_must_not_resize_blink_on_release(self):
-        from verify_dock import assert_gesture
+        from verify_dock import DOCK_WEB_HEIGHT, assert_gesture
         scroll = [0, 445, 48, 497]
-        assert_gesture([820] * 4, scroll, 820)
+        assert_gesture([DOCK_WEB_HEIGHT] * 4, scroll, DOCK_WEB_HEIGHT)
         assert_gesture([880] * 4, scroll, 880)
         with self.assertRaises(AssertionError):
-            assert_gesture([820, 832, 820, 832], scroll, 820)
+            assert_gesture([DOCK_WEB_HEIGHT, 832, DOCK_WEB_HEIGHT, 832], scroll, DOCK_WEB_HEIGHT)
         with self.assertRaises(AssertionError):
-            assert_gesture([820] * 4, [0] * 4, 820)
+            assert_gesture([DOCK_WEB_HEIGHT] * 4, [0] * 4, DOCK_WEB_HEIGHT)
+
+    def test_menu_strokes_require_three_lines_on_light_or_dark_glass(self):
+        from PIL import Image
+        from verify_dock import menu_visible
+        for glass, ink in ((159, 0), (42, 242)):
+            frame = Image.new("L", (408, 880), glass)
+            self.assertFalse(menu_visible(frame))
+            for y in (832, 838):
+                frame.paste(ink, (365, y - 1, 383, y + 1))
+            self.assertFalse(menu_visible(frame))
+            frame.paste(ink, (365, 843, 383, 845))
+            self.assertTrue(menu_visible(frame))
 
     def test_shadow_must_reach_past_both_the_control_and_its_parent(self):
         from verify_toolbar_shadow import check_profile

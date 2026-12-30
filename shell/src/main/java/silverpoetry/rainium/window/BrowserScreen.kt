@@ -573,28 +573,6 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             // Keep the initial layout and later paints on the same safe viewport.
             val gestureWeb = (dock || wide) && showBars && gestureNavigation
             val safeBottom = if (gestureWeb) gestureInset else 0
-            val movableBar = showBars && bar.autoHide && !state.home && certificate == null &&
-                state.selected != null && when {
-                    dock -> dockWeb && !state.extensionManager
-                    wide -> !state.awaitingFirstFrame && !state.extensionManager
-                    else -> !state.loading
-                } && state.failure == null
-            // Temporarily covering the page stops new drags. Opening the keyboard or
-            // a menu must not replace the moving bar with a differently measured one.
-            val collapsible = movableBar && (actions.panel == null || actions.panel == TABS) &&
-                !actions.menuOpen && !configure && !webIme
-            val collapsed = remember(browser, kind, movableBar, state.selected, state.documentEpoch, dock) {
-                mutableStateOf(false)
-            }
-            val gestureDriven = dock || wide
-            val dockMotion = remember(collapsed, gestureDriven) {
-                if (movableBar && gestureDriven) DockMotion(scope) else null
-            }
-            DisposableEffect(dockMotion) { onDispose { dockMotion?.dispose() } }
-            LaunchedEffect(finding, dockMotion) {
-                if (finding && wide) dockMotion?.expand()
-            }
-            val compact = dockMotion?.compact ?: collapsed.value
             // Layout and hit testing end above the controls. The underlying
             // scrolling layer paints through the reserved band, even on first load.
             val nativeInset = when {
@@ -605,6 +583,35 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             }
             val underlay = if (dock && !wide && !state.extensionManager) nativeInset else 0
             val extendBottom = nativeInset > 0 && (underlay == 0 || edge?.fixedBottom == true)
+            val network = state.networkFailure
+            val webWindow = webUnderlay && showBars && !state.extensionManager && certificate == null &&
+                state.failure == null && network?.replacePage != true
+            val backdrop = window.toolbarBackdrop(homeVisible, webWindow, extendBottom)
+            // Share the footer decision with the painted strip. Keep the same motion
+            // object so a late website bar can unwind a drag or a settling animation.
+            val keepOpen = backdrop.holdsDockOpen(dock, edge)
+            val movableBar = showBars && bar.autoHide && !state.home && certificate == null &&
+                state.selected != null && when {
+                    dock -> dockWeb && !state.extensionManager
+                    wide -> !state.awaitingFirstFrame && !state.extensionManager
+                    else -> !state.loading
+                } && state.failure == null
+            // Temporarily covering the page stops new drags. Opening the keyboard or
+            // a menu must not replace the moving bar with a differently measured one.
+            val collapsible = movableBar && !keepOpen && (actions.panel == null || actions.panel == TABS) &&
+                !actions.menuOpen && !configure && !webIme
+            val collapsed = remember(browser, kind, movableBar, state.selected, state.documentEpoch, dock) {
+                mutableStateOf(false)
+            }
+            val gestureDriven = dock || wide
+            val dockMotion = remember(collapsed, gestureDriven) {
+                if (movableBar && gestureDriven) DockMotion(scope) else null
+            }
+            DisposableEffect(dockMotion) { onDispose { dockMotion?.dispose() } }
+            LaunchedEffect(keepOpen, finding, dockMotion) {
+                if (keepOpen || finding && wide) dockMotion?.expand()
+            }
+            val compact = dockMotion?.compact ?: collapsed.value
             val drawControls: @Composable () -> Unit = {
                 if (!toolbarLoaded || finding) {
                     // The find editor takes over this row without moving the page or tab strip.
@@ -627,7 +634,6 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val modalSample = pageBackdrop && silverpoetry.rainium.design.needsOverlaySample()
             // All floating notices compete for one position. Keep the pending work
             // outside the slot so dismissing a dialog cannot replay a page action.
-            val network = state.networkFailure
             var networkClosed by remember(state.selected, state.address, network) { mutableStateOf(false) }
             val canOverlay = !configure && !state.fullscreen && actions.panel == null &&
                 !actions.menuOpen && !actions.showingPrompt() && state.webChoice == null &&
@@ -667,8 +673,6 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             } else 0
             // Lay out interactive HTML below the safe edge. Keep its rendering surface
             // anchored to y=0, including while the tablet rail is collapsing.
-            val webWindow = webUnderlay && showBars && !state.extensionManager && certificate == null &&
-                state.failure == null && network?.replacePage != true
             val railInset = if (topMotion != null && !topMotion.atFullHeight) topMotion.small else railHeight
             val webTop = if (webWindow) statusHeight + railInset else 0
             val overlap = when {
@@ -694,7 +698,6 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     state.extensionPanel != null || state.copyProposal != null,
             )
             if (pageBackdrop) silverpoetry.rainium.design.BindPageBackdrop(glass?.popupSource)
-            val backdrop = window.toolbarBackdrop(homeVisible, webWindow, extendBottom)
             val recordBand = when (backdrop) {
                 ToolbarBackdrop.TOP_RAIL -> true
                 ToolbarBackdrop.FOOTER -> !webIme && samplePage

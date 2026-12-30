@@ -17,6 +17,8 @@ import androidx.compose.material3.*
 import silverpoetry.rainium.design.CommandDivider
 import silverpoetry.rainium.design.CommandItem
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
@@ -121,10 +123,10 @@ private fun LinkCommands(selection: WebSelection, canShare: Boolean, search: (St
         if (action == Action.OPEN_LINK && Action.SAVE_IMAGE in selection.actions)
             CommandDivider()
         val icon = when (action) {
-            Action.OPEN_LINK -> Icons.Outlined.AddBox
+            Action.OPEN_LINK -> ImageVector.vectorResource(R.drawable.ic_new_tab)
             Action.COPY_LINK -> Icons.Outlined.Link
-            Action.SHARE_LINK -> Icons.Outlined.Share
-            Action.SAVE_LINK -> Icons.Outlined.FileDownload
+            Action.SHARE_LINK -> ImageVector.vectorResource(R.drawable.ic_share)
+            Action.SAVE_LINK -> ImageVector.vectorResource(R.drawable.ic_download)
             Action.COPY_IMAGE_LINK -> Icons.Outlined.ContentCopy
             Action.SAVE_IMAGE -> Icons.Outlined.Image
             else -> continue

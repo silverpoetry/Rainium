@@ -1,11 +1,9 @@
 package silverpoetry.rainium.design
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,7 +54,7 @@ fun LibraryHeader(
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") }
+        IconButton(back) { Icon(painterResource(R.drawable.ic_back), "返回") }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (selectionTitle != null) {
                 Text(selectionTitle, style = MaterialTheme.typography.titleLarge)

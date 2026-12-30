@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import silverpoetry.rainium.design.R as Glyphs
 import silverpoetry.rainium.browser.*
 import silverpoetry.rainium.platform.HomeImages
 import silverpoetry.rainium.feature.search.R as SearchIcons
@@ -93,7 +94,7 @@ internal fun WallpaperGallery(session: HomeEditSession, store: HomeImages, clear
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     val ink = if (selected) colors.primary else colors.onSurface
-                    Icon(if (privateMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Home, null,
+                    Icon(painterResource(if (privateMode) R.drawable.ic_private_view else Glyphs.drawable.ic_home), null,
                         Modifier.size(17.dp), tint = ink)
                     Text(name, color = ink, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -173,7 +174,7 @@ private fun SolidPalette(rgb: Int, enabled: Boolean, choose: (Int) -> Unit) {
                     Box(Modifier.size(34.dp).background(requireNotNull(style.solidColor), CircleShape)
                         .border(1.dp, colors.outlineVariant.copy(alpha = .45f), CircleShape),
                         contentAlignment = Alignment.Center) {
-                        if (shade == rgb) Icon(Icons.Outlined.Check, null, Modifier.size(19.dp),
+                        if (shade == rgb) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(19.dp),
                             tint = requireNotNull(style.solidInk))
                     }
                 }
@@ -193,7 +194,7 @@ private fun RowScope.WallpaperSource(label: String, selected: Boolean, enabled: 
             Box(Modifier.matchParentSize().padding(3.dp).clip(RoundedCornerShape(15.dp))) { preview() }
             if (selected) Box(Modifier.align(Alignment.BottomEnd).size(21.dp).background(colors.primary, CircleShape)
                 .border(2.dp, colors.surfaceContainerLowest, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Check, null, Modifier.size(13.dp), tint = colors.onPrimary)
+                Icon(painterResource(R.drawable.ic_check), null, Modifier.size(13.dp), tint = colors.onPrimary)
             }
         }
         Text(label, color = if (selected) colors.primary else colors.onSurface,

@@ -1,5 +1,6 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.R as Glyphs
 import silverpoetry.rainium.design.NamedIconButton
 import silverpoetry.rainium.design.scrollSemantics
 import silverpoetry.rainium.design.BrowserCheckbox
@@ -18,10 +19,10 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -365,8 +366,8 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                     if (!floating) TopAppBar(
                         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         navigationIcon = { IconButton(::back) {
-                            if (selecting) Icon(Icons.Outlined.Close, "退出选择")
-                            else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回")
+                            if (selecting) Icon(painterResource(R.drawable.ic_close), "退出选择")
+                            else Icon(painterResource(Glyphs.drawable.ic_back), "返回")
                         } },
                         windowInsets = WindowInsets(0), colors = TopAppBarDefaults.topAppBarColors(containerColor = paper),
                         actions = { tools() }
@@ -442,7 +443,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                             }
                             if (!selecting && !floating) ExtendedFloatingActionButton(
                                 text = { Text(addLabel, Modifier.clearAndSetSemantics {}) },
-                                icon = { Icon(Icons.Outlined.Add, null) },
+                                icon = { Icon(painterResource(Glyphs.drawable.ic_add), null) },
                                 onClick = { leave(null, create = true) },
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
                                     .semantics { contentDescription = addLabel })
@@ -477,7 +478,8 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
         }
         val bounds = anchor
         if (zoom && bounds != null) {
-            MovingTabCard(bitmap, mode == BrowsingMode.PRIVATE, home, liveHome, bounds, movingTitle, progress) {
+            MovingTabCard(bitmap, mode == BrowsingMode.PRIVATE, home, liveHome, bounds, movingTitle,
+                if (mode == BrowsingMode.REGULAR) active?.let { state.origins[it] } else null, progress) {
                 if (returning) previews.viewport else viewport
             }
         }
@@ -505,12 +507,12 @@ private fun OverviewCard(
                 if (tab.id in state.pinned) Icon(Icons.Outlined.PushPin, "已固定",
                     Modifier.padding(end = 4.dp).size(18.dp), tint = colors.primary)
                 else if (list && mode == BrowsingMode.REGULAR) OriginIcon(state.origins[tab.id],
-                    Modifier.padding(end = 8.dp).size(22.dp)) {}
+                    Modifier.padding(end = 8.dp).size(18.dp)) {}
                 Text(name, Modifier.weight(1f), style = if (list) MaterialTheme.typography.titleMedium
                     else MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (selecting) BrowserCheckbox(current, null, modifier = Modifier.size(48.dp))
                 else NamedIconButton("关闭 $name", close, enabled = !busy) {
-                    Icon(Icons.Outlined.Close, null,
+                    Icon(painterResource(R.drawable.ic_close), null,
                         if (floating) Modifier.size(18.dp) else Modifier,
                         tint = if (floating) colors.onSurfaceVariant else LocalContentColor.current)
                 }
@@ -520,10 +522,8 @@ private fun OverviewCard(
                     .fillMaxWidth().aspectRatio(ratio).clip(RoundedCornerShape(14.dp))
                     .background(colors.surface).onPlaced { geometry.preview = it }, contentAlignment = Alignment.Center) {
                     if (!moving && frame == null) {
-                        if (mode == BrowsingMode.PRIVATE) Icon(Icons.Outlined.VisibilityOff, "无痕标签")
-                        else OriginIcon(state.origins[tab.id], Modifier.size(42.dp)) {
-                            Icon(Icons.Outlined.Public, null, Modifier.size(32.dp))
-                        }
+                        TabPlaceholder(mode == BrowsingMode.PRIVATE,
+                            if (mode == BrowsingMode.REGULAR) state.origins[tab.id] else null)
                     } else if (!moving && frame != null) {
                         Image(frame, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter,
                             contentScale = ContentScale.Crop)
@@ -544,8 +544,19 @@ internal fun cardOpacity(progress: Float, captured: Boolean, home: Boolean): Flo
 
 /** The grid card and the live page are two endpoints of this single moving card. */
 @Composable
+private fun TabPlaceholder(privateMode: Boolean, origin: IconOrigin?, modifier: Modifier = Modifier) {
+    Box(modifier.size(26.dp), contentAlignment = Alignment.Center) {
+        if (privateMode) {
+            Icon(painterResource(R.drawable.ic_private_view), "无痕标签", Modifier.size(22.dp))
+        } else OriginIcon(origin, Modifier.fillMaxSize()) {
+            Icon(painterResource(R.drawable.ic_globe), null, Modifier.size(24.dp))
+        }
+    }
+}
+
+@Composable
 private fun MovingTabCard(bitmap: ImageBitmap?, privateMode: Boolean, home: Boolean, liveHome: Boolean,
-    bounds: TabCardBounds, title: String, progress: State<Float>, live: () -> Rect) {
+    bounds: TabCardBounds, title: String, iconOrigin: IconOrigin?, progress: State<Float>, live: () -> Rect) {
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val width = with(density) { bounds.card.width.toDp() }
@@ -601,13 +612,12 @@ private fun MovingTabCard(bitmap: ImageBitmap?, privateMode: Boolean, home: Bool
         }
     }) {
         // Private tabs animate the same bounds without ever capturing page pixels.
-        if (!liveHome && bitmap == null) Icon(if (privateMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Public,
-            null, Modifier.size(if (privateMode) 24.dp else 32.dp).graphicsLayer {
+        if (!liveHome && bitmap == null) TabPlaceholder(privateMode, iconOrigin, Modifier.graphicsLayer {
             val preview = interpolateBounds(live(), bounds.preview, progress.value)
             translationX = preview.center.x - size.width / 2f
             translationY = preview.center.y - size.height / 2f
             alpha = chromeAlpha(progress.value)
-        }, tint = colors.onSurface)
+        })
         Row(Modifier.width(width).height(header).graphicsLayer {
             val p = progress.value.coerceIn(0f, 1f)
             val origin = live()
@@ -628,7 +638,7 @@ private fun MovingTabCard(bitmap: ImageBitmap?, privateMode: Boolean, home: Bool
                 color = if (miuix) colors.onSurface else colors.onSecondaryContainer,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Close, null, if (miuix) Modifier.size(18.dp) else Modifier,
+                Icon(painterResource(R.drawable.ic_close), null, if (miuix) Modifier.size(18.dp) else Modifier,
                     tint = if (miuix) colors.onSurfaceVariant else colors.onSecondaryContainer)
             }
         }

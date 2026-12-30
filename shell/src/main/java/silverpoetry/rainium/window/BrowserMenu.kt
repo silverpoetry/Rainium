@@ -4,12 +4,14 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import silverpoetry.rainium.design.R as Glyphs
 import silverpoetry.rainium.design.menuSpring
 import androidx.compose.animation.togetherWith
 
 import silverpoetry.rainium.design.browserVerticalScroll
 import silverpoetry.rainium.design.BrowserListItem
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
@@ -23,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -123,7 +124,7 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
             Column(Modifier.fillMaxWidth().blockMovingTouches(showList != entry.extensions).padding(horizontal = 14.dp)
                 .padding(bottom = 16.dp).semantics { paneTitle = if (showList) "扩展" else "浏览器菜单" }) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (showList && entry.shortcutId == null) IconButton(actions::backMenu) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回菜单") }
+                    if (showList && entry.shortcutId == null) IconButton(actions::backMenu) { Icon(painterResource(Glyphs.drawable.ic_back), "返回菜单") }
                     Text(if (showList) "扩展" else "菜单", Modifier.weight(1f).padding(start = 8.dp),
                         style = if (LocalMiuix.current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
                     if (showList) {
@@ -134,9 +135,9 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                             }) { Text("无痕扩展设置") }
                         } else TextButton({ actions.run(EXTENSIONS) }) { Text("扩展管理") }
                     } else {
-                        if (edit != null) IconButton({ edit(ToolbarSection.MENU) }) { Icon(Icons.Outlined.Edit, "编辑菜单") }
-                        if (openSettings != null) IconButton(openSettings) { Icon(Icons.Outlined.Settings, "设置") }
-                        else IconButton({ actions.run(DIAGNOSTICS) }) { Icon(Icons.Outlined.Info, "关于与诊断") }
+                        if (edit != null) IconButton({ edit(ToolbarSection.MENU) }) { Icon(painterResource(R.drawable.ic_edit), "编辑菜单") }
+                        if (openSettings != null) IconButton(openSettings) { Icon(painterResource(R.drawable.ic_settings), "设置") }
+                        else IconButton({ actions.run(DIAGNOSTICS) }) { Icon(painterResource(R.drawable.ic_info), "关于与诊断") }
                     }
                 }
                 if (showList) {
@@ -165,7 +166,7 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                                     leadingContent = { ExtensionIcon(actions, item) },
                                     trailingContent = if (edit == null) null else ({
                                         IconButton({ edit(ToolbarSection.EXTENSIONS) }) {
-                                            Icon(Icons.Outlined.Tune, "调整 " + item.title + " 的位置")
+                                            Icon(painterResource(R.drawable.ic_tune), "调整 " + item.title + " 的位置")
                                         }
                                     }),
                                     modifier = Modifier.clickable(enabled = run || edit != null) {
@@ -188,7 +189,7 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                                         supportingContent = { Text(store.domain, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         leadingContent = { Icon(if (store == ExtensionCatalog.CHROME) Icons.Outlined.Storefront
                                             else Icons.Outlined.ShoppingBag, null, tint = colors.primary) },
-                                        trailingContent = { Icon(Icons.Outlined.OpenInNew, null, tint = colors.onSurfaceVariant) },
+                                        trailingContent = { Icon(painterResource(R.drawable.ic_open_in_new), null, tint = colors.onSurfaceVariant) },
                                         containerColor = Color.Transparent,
                                         modifier = Modifier.clickable(role = Role.Button) {
                                             if (!actions.openCatalog(store)) android.widget.Toast.makeText(

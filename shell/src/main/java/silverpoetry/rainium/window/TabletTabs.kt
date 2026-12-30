@@ -53,7 +53,7 @@ internal fun AddTabletTab(mode: BrowsingMode, actions: BrowserActions, enabled: 
     IconButton(onClick = { actions.run(BrowserCommand.newTab(mode)) }, enabled = enabled,
         modifier = Modifier.size(48.dp)) {
         Icon(painterResource(Glyphs.drawable.ic_add), if (mode == BrowsingMode.PRIVATE) "新建无痕标签页" else "新建标签页",
-            Modifier.offset(y = if (inStrip) 3.dp else 0.dp).size(21.dp))
+            Modifier.offset(y = if (inStrip) 3.dp else 0.dp).size(24.dp))
     }
 }
 

@@ -17,10 +17,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import silverpoetry.rainium.design.R as Glyphs
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -140,9 +141,9 @@ internal fun DocumentViewer(file: DocumentSource, privateMode: Boolean, close: (
                 title = { Text(file.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                     style = MaterialTheme.typography.titleMedium) },
                 windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
-                navigationIcon = { IconButton(onClick = close) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
+                navigationIcon = { IconButton(onClick = close) { Icon(painterResource(Glyphs.drawable.ic_back), "返回") } },
                 actions = {
-                    IconButton(onClick = { openElsewhere() }) { Icon(Icons.Outlined.OpenInNew, "用其他应用打开") }
+                    IconButton(onClick = { openElsewhere() }) { Icon(painterResource(R.drawable.ic_open_in_new), "用其他应用打开") }
                 },
             )
             if (Build.VERSION.SDK_INT >= 29) key(file, retry) {

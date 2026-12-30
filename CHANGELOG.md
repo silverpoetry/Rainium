@@ -1,5 +1,10 @@
 # 更新日志
 
+## [v0.1.0-preview.7+1](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.7)
+
+- 重绘主页、前进后退、菜单和标签页图标，缩小标签计数框和卡片占位图。切换卡片时图标大小保持一致。详见[图标设计规范](docs/icon-design.md)。
+- 网页底部有需要留出位置的固定操作栏时，浏览器底栏保持展开。网页操作栏消失后，下一次滚动恢复收起。普通长页和只有局部悬浮按钮的页面仍按原设置滚动。
+
 ## [v0.1.0-preview.7](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.7)
 
 汇总 preview.6 的六次小修。已安装 preview.6 或其小修版的用户可在「设置 → 检查更新」获取本版。

@@ -3,14 +3,9 @@ package silverpoetry.rainium.window
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -20,6 +15,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import silverpoetry.rainium.design.R as Glyphs
 import silverpoetry.rainium.design.BrowserSegments
 import silverpoetry.rainium.design.FloatingIcon
 import silverpoetry.rainium.design.FloatingSurface
@@ -41,15 +37,15 @@ internal fun BoxScope.OverviewChrome(
                 role = Role.Button, onClick = add, onLongClick = restore,
                 onLongClickLabel = if (restore == null) null else "最近关闭"),
                 contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Add, addLabel, Modifier.size(26.dp), tint = ink)
+                Icon(painterResource(Glyphs.drawable.ic_add), addLabel, Modifier.size(24.dp), tint = ink)
             }
         }
     }
     val finish: @Composable () -> Unit = {
-        FloatingIcon(done) { Icon(Icons.Outlined.Check, "完成", Modifier.size(24.dp)) }
+        FloatingIcon(done) { Icon(painterResource(R.drawable.ic_check), "完成", Modifier.size(24.dp)) }
     }
     val find: @Composable () -> Unit = {
-        IconButton(onClick = search) { Icon(Icons.Outlined.Search, "搜索标签页") }
+        IconButton(onClick = search) { Icon(painterResource(Glyphs.drawable.ic_search), "搜索标签页") }
     }
     val top = Modifier.align(Alignment.TopCenter).widthIn(max = 1320.dp).fillMaxWidth().then(track)
     val density = LocalDensity.current
@@ -58,8 +54,8 @@ internal fun BoxScope.OverviewChrome(
         Row(top, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OverviewGroup {
                 IconButton(onClick = back) {
-                    if (selecting) Icon(Icons.Outlined.Close, "退出选择")
-                    else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回")
+                    if (selecting) Icon(painterResource(R.drawable.ic_close), "退出选择")
+                    else Icon(painterResource(Glyphs.drawable.ic_back), "返回")
                 }
             }
             Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -75,7 +71,7 @@ internal fun BoxScope.OverviewChrome(
             Box(Modifier.weight(1f)) {
                 LibrarySearch(query, "搜索标签页", Modifier.focusRequester(focus), requestEditing = true, change = change)
             }
-            OverviewGroup { IconButton(onClick = back) { Icon(Icons.Outlined.Close, "取消搜索") } }
+            OverviewGroup { IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_close), "取消搜索") } }
             LaunchedEffect(focus) { focus.requestFocus() }
         }
     } else if (tablet) {

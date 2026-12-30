@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -107,7 +109,7 @@ private fun VisitRow(line: VisitLine, open: () -> Unit, modifier: Modifier = Mod
             CommandMenuButton(expanded, { expanded = it }, "记录操作", icon = {
                 Icon(painterResource(silverpoetry.rainium.design.R.drawable.ic_more), null)
             }) {
-                if (homePins != null) CommandItem("添加到主页", MenuIcons.Outlined.Home) {
+                if (homePins != null) CommandItem("添加到主页", ImageVector.vectorResource(R.drawable.ic_add_home)) {
                     expanded = false
                     homePins.add(visit.title, visit.url)
                 }
@@ -194,7 +196,7 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
                     else Icon(painterResource(silverpoetry.rainium.design.R.drawable.ic_more), null)
                 }) {
                     if (LocalMiuix.current) {
-                        CommandChoiceGroup("分组方式", MenuIcons.Outlined.FolderOpen,
+                        CommandChoiceGroup("分组方式", ImageVector.vectorResource(R.drawable.ic_folder),
                             listOf("按日期分组", "按网站分组"), if (bySite) 1 else 0) { index ->
                             if ((index == 1) != bySite) pane.regroup()
                             more = false

@@ -20,6 +20,10 @@ import silverpoetry.rainium.design.BrowserDialog
 import silverpoetry.rainium.design.DialogGroup
 import silverpoetry.rainium.design.MiuixLink
 import androidx.compose.foundation.clickable
+import silverpoetry.rainium.design.R as Glyphs
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import silverpoetry.rainium.design.CommandMenuButton
 import silverpoetry.rainium.design.CommandItem
@@ -35,7 +39,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -384,8 +387,8 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
     val title = if (selecting) "已选 " + chosen.size else "下载"
     val navigation: @Composable () -> Unit = {
         IconButton(::back) {
-            if (selecting) Icon(Icons.Outlined.Close, "退出选择")
-            else Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回")
+            if (selecting) Icon(painterResource(R.drawable.ic_close), "退出选择")
+            else Icon(painterResource(Glyphs.drawable.ic_back), "返回")
         }
     }
     val commands: @Composable RowScope.() -> Unit = {
@@ -398,9 +401,9 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                 Icon(Icons.Outlined.DeleteOutline, "移除所选下载")
             }
         } else {
-            IconButton({ chooseFile = true }) { Icon(Icons.Outlined.FolderOpen, "打开本地文件") }
-            if (!miuix) IconButton({ filter = if (filter == null) "" else null }) { Icon(Icons.Outlined.Search, "搜索下载") }
-            if (canAdd) IconButton({ url = "" }) { Icon(Icons.Outlined.Add, "新建下载") }
+            IconButton({ chooseFile = true }) { Icon(ImageVector.vectorResource(R.drawable.ic_folder), "打开本地文件") }
+            if (!miuix) IconButton({ filter = if (filter == null) "" else null }) { Icon(painterResource(Glyphs.drawable.ic_search), "搜索下载") }
+            if (canAdd) IconButton({ url = "" }) { Icon(painterResource(Glyphs.drawable.ic_add), "新建下载") }
             if (!privateMode) Box {
                 CommandMenuButton(toolsVisible, { toolsVisible = it }, "下载选项", icon = {
                     Icon(Icons.Outlined.MoreVert, null)
@@ -409,7 +412,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                         toolsVisible = false
                         defaultsVisible = true
                     }
-                    CommandItem("下载位置", Icons.Outlined.FolderOpen) {
+                    CommandItem("下载位置", ImageVector.vectorResource(R.drawable.ic_folder)) {
                         toolsVisible = false
                         locationsVisible = true
                     }
@@ -640,7 +643,7 @@ internal fun DownloadEditor(
             if (LocalMiuix.current) MiuixLink("保存位置", folder, enabled, action = chooseFolder)
             else ListItem(
                 supportingContent = { Text(folder, maxLines = 2, overflow = TextOverflow.MiddleEllipsis) },
-                leadingContent = { Icon(Icons.Outlined.FolderOpen, null) },
+                leadingContent = { Icon(ImageVector.vectorResource(R.drawable.ic_folder), null) },
                 modifier = Modifier.clickable(enabled = enabled, onClick = chooseFolder),
                 colors = ListItemDefaults.colors(containerColor = colors.surfaceContainerLow),
             ) { Text("保存位置") }

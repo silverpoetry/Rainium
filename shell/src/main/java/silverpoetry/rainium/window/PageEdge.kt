@@ -13,7 +13,8 @@ import silverpoetry.rainium.browser.WindowState
 import silverpoetry.rainium.platform.BrowserViewport
 import kotlin.coroutines.resume
 
-internal data class PageEdge(val top: Color?, val bottom: Color?, val fixedBottom: Boolean = false) {
+internal data class PageEdge(val top: Color?, val bottom: Color?, val fixedBottom: Boolean = false,
+    val pendingLayout: Boolean = false) {
     val darkIcons get() = top?.let { it.luminance() >= .179f }
 }
 
@@ -76,5 +77,7 @@ internal fun pageEdge(browser: BrowserViewport, state: WindowState, allowed: Boo
     val top = colors.top ?: if (state.showProgress || state.awaitingFirstFrame) previous
         else state.firstFrameTopArgb?.let { Color(it) } ?: previous
     if (top == null && (exhausted || state.address.isEmpty() && !state.loading && !state.awaitingFirstFrame)) return null
-    return colors.copy(top = top)
+    // A provisional top color says nothing about a new document's footer.
+    // After bounded retries allow unsupported documents to scroll normally.
+    return colors.copy(top = top, pendingLayout = colors.bottom == null && !exhausted)
 }

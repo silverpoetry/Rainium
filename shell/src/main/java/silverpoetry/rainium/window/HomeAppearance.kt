@@ -7,11 +7,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import silverpoetry.rainium.design.R as Glyphs
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,7 +45,7 @@ internal fun EditorHeader(title: String, enabled: Boolean, back: (() -> Unit)?, 
         }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (back == null) Spacer(Modifier.size(48.dp)) else control(Icons.AutoMirrored.Outlined.ArrowBack, "返回壁纸", back)
+        if (back == null) Spacer(Modifier.size(48.dp)) else control(ImageVector.vectorResource(Glyphs.drawable.ic_back), "返回壁纸", back)
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Text(title, Modifier.semantics { heading() }, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -73,8 +74,8 @@ internal fun EditHomeBlocks(session: HomeEditSession, kind: ToolbarKind) {
             val add = block == HomeBlock.SITES && draft.sites.isEmpty()
             val (icon, tint) = when (block) {
                 HomeBlock.CLOCK -> Icons.Outlined.Schedule to if (dark) Color(0xFFABA8FF) else Color(0xFF6258CF)
-                HomeBlock.SEARCH -> Icons.Outlined.Search to colors.primary
-                HomeBlock.SITES -> Icons.Outlined.GridView to if (dark) Color(0xFF60DAC5) else Color(0xFF168777)
+                HomeBlock.SEARCH -> ImageVector.vectorResource(Glyphs.drawable.ic_search) to colors.primary
+                HomeBlock.SITES -> ImageVector.vectorResource(R.drawable.ic_grid) to if (dark) Color(0xFF60DAC5) else Color(0xFF168777)
             }
             val action = if (add) Modifier.clickable(enabled, onClickLabel = "添加网站") { session.editing = -1 }
                 else Modifier.toggleable(visible, enabled, role = Role.Switch) {

@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DockScrollGestureTest {
+    @Test fun reservedFooterHoldsOnlyTheBottomDockAndReleasesItWithThePage() {
+        val pending = PageEdge(null, null, pendingLayout = true)
+        val fixed = PageEdge(null, null, fixedBottom = true)
+        val empty = PageEdge(null, null)
+        assertTrue(ToolbarBackdrop.CONTENT.holdsDockOpen(true, pending))
+        assertTrue(ToolbarBackdrop.FOOTER.holdsDockOpen(true, fixed))
+        assertTrue(ToolbarBackdrop.FOOTER.holdsDockOpen(true, null))
+        assertFalse(ToolbarBackdrop.CONTENT.holdsDockOpen(true, empty))
+        assertFalse(ToolbarBackdrop.CONTENT.holdsDockOpen(true, null))
+        for (background in ToolbarBackdrop.entries) {
+            assertFalse(background.holdsDockOpen(false, pending))
+            assertFalse(background.holdsDockOpen(false, fixed))
+        }
+    }
+
     @Test fun followsFingerThroughHoldReversalAndBothStops() {
         val drag = DockScrollGesture()
         drag.begin(50f, 200f)

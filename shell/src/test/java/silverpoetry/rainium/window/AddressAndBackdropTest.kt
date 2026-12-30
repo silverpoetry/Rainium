@@ -6,6 +6,34 @@ import silverpoetry.rainium.browser.BrowserOption
 import silverpoetry.rainium.browser.WindowLayout
 
 class AddressAndBackdropTest {
+    @Test fun tabCounterKeepsSmallValuesAndBoundsLongLabels() {
+        for (count in listOf(0, 1, 8, 9, 10, 11, 42, 99)) {
+            assertEquals(count.toString(), tabCountLabel(count))
+        }
+        for (count in listOf(100, 999, Int.MAX_VALUE)) assertEquals("99+", tabCountLabel(count))
+    }
+
+    @Test fun footerFollowsToolbarPlacementNotScreenWidthOrGlass() {
+        for (width in listOf(390f, 1040f)) {
+            for (bottom in listOf(true, false)) {
+                val window = WindowLayout.resolve(width, 720f) {
+                    when (it) {
+                        BrowserOption.MIUIX -> true
+                        BrowserOption.WIDE_BOTTOM -> bottom
+                        BrowserOption.COMPACT_TOP -> !bottom
+                        else -> false
+                    }
+                }
+                val page = PageEdge(null, null)
+                for (fixed in listOf(false, true)) {
+                    val edge = page.copy(fixedBottom = fixed)
+                    val layer = window.toolbarBackdrop(false, false, edge.fixedBottom)
+                    assertEquals(bottom && fixed, layer.holdsDockOpen(window.floating, edge))
+                }
+            }
+        }
+    }
+
     @Test fun reservedTabletRailNeverUsesAWebOrBottomCapture() {
         for (width in listOf(390f, 1040f)) {
             val top = WindowLayout.resolve(width, 720f) {

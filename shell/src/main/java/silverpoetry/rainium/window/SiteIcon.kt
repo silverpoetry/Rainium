@@ -1,6 +1,8 @@
 package silverpoetry.rainium.window
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -29,5 +31,6 @@ internal fun OriginIcon(origin: IconOrigin?, modifier: Modifier, fallback: @Comp
         onDispose { registration.close() }
     }
     val current = image
-    if (current == null) fallback() else Image(remember(current) { current.asImageBitmap() }, null, modifier)
+    if (current == null) fallback() else Image(remember(current) { current.asImageBitmap() }, null,
+        modifier.clip(RoundedCornerShape(percent = 20)))
 }

@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Deselect
+import silverpoetry.rainium.design.R as Glyphs
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -30,11 +32,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.WatchLater
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -202,7 +201,7 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                         } else ui.editing = true
                     }
                     val glyph: @Composable () -> Unit = {
-                        Icon(if (searching) Icons.Outlined.Close else Icons.Outlined.Search,
+                        Icon(painterResource(if (searching) R.drawable.ic_close else Glyphs.drawable.ic_search),
                             if (searching) "关闭搜索" else "搜索", Modifier.size(29.dp), tint = colors.onSurface)
                     }
                     if (both && LocalMiuix.current && android.os.Build.VERSION.SDK_INT >= 33) {
@@ -275,7 +274,7 @@ internal fun CollectionPage(
             LibraryScaffold(title, selection, editing = ui.editing && active, startCollapsed = restored,
                 navigation = { compact ->
                     NamedIconButton(if (selecting) "取消选择" else "返回", ::back, Modifier.libraryControl(compact)) {
-                        Icon(if (selecting) Icons.Outlined.Close else Icons.AutoMirrored.Outlined.ArrowBack, null)
+                        Icon(painterResource(if (selecting) R.drawable.ic_close else Glyphs.drawable.ic_back), null)
                     }
                 }, actions = header, search = {
                     if (miuix || searching) {
