@@ -1,5 +1,10 @@
 # 更新日志
 
+## [v0.1.0-preview.8+2](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.8)
+
+- 网站请求访问本机上的应用和服务时，默认拒绝。点底部提示中的「设置」可以单独调整，明确拒绝后不再提示。访问局域网设备仍由单独的权限控制。
+- 找不到能打开链接的应用时，改用底部短提示，输入不受打断。若有可用的网页，点「浏览网页」才会跳转。
+
 ## [v0.1.0-preview.8+1](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.8)
 
 - 网站权限可按类别设置默认行为，也可以为单个网站设置例外。位置和网站通知默认拒绝，底部提示可直接打开设置。明确拒绝后不再提示。

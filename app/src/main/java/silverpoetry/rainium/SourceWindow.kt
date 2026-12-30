@@ -70,7 +70,6 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     }.value
     private val preferences = host.browserOptions
     private val appDecisions = LocalAppDecisions(host.applicationContext)
-    val appLinks = AppLinkRouter(host, session, appDecisions)
     private val commands = BrowserActions(
         session, { state }, settings = null,
         chromiumVersion = chromiumVersion,
@@ -80,6 +79,8 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         bookmarks = profile.books, preferences = preferences,
         transfer = profile.transfer, appDecisions = appDecisions,
     )
+
+    val appLinks = AppLinkRouter(host, session, appDecisions, commands::showAppFailure)
 
     init {
         check(host.packageName in setOf(

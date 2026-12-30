@@ -22,6 +22,7 @@ class AppLinkRouter(
     private val host: ComponentActivity,
     private val viewport: SourceViewport,
     private val decisions: AppDecisions,
+    private val showFailure: (String?, (Boolean) -> Unit) -> (() -> Unit),
 ) {
     private var pending: Request? = null
 
@@ -52,13 +53,20 @@ class AppLinkRouter(
             }
             if (!request.live()) return@launch request.finish()
             fun unavailable() {
-                val prompt = BrowserPrompt(
-                    if (fallback != null) "在浏览器中继续？" else "无法打开应用",
-                    listOf(fallback?.let { "没有可用的应用，可继续访问 ${it.authority}。" }
-                        ?: "没有找到可以打开此链接的应用。"),
-                    if (fallback != null) "浏览网页" else "知道了", if (fallback != null) "取消" else "", null, false,
-                ) { yes, _ -> request.finish(url = fallback?.value?.takeIf { yes == true && request.live() }) }
-                request.show(prompt)
+                if (!request.live()) return request.finish()
+                if (fallback == null) {
+                    // There is no navigation to hold open while a notice is visible.
+                    showFailure(null) {}
+                    return request.finish()
+                }
+                request.hideFailure = showFailure(fallback.authority) { open ->
+                    request.finish(url = fallback.value.takeIf { open && request.live() })
+                }
+                // Even if the UI is interrupted, Chromium must get a terminal reply.
+                request.expiry = host.lifecycleScope.launch {
+                    kotlinx.coroutines.delay(12_000)
+                    request.finish()
+                }
             }
             fun launchApp(item: AppRecipient, remember: Boolean) {
                 if (!request.live()) return request.finish()
@@ -106,6 +114,8 @@ class AppLinkRouter(
         val owner: Int, val valid: BooleanSupplier, val done: BiConsumer<Boolean, String?>,
     ) {
         var job: Job? = null
+        var expiry: Job? = null
+        var hideFailure: (() -> Unit)? = null
         var shown: BrowserPrompt? = null
 
         fun live() = pending === this && host.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
@@ -125,6 +135,8 @@ class AppLinkRouter(
             if (pending !== this) return
             pending = null
             job?.cancel()
+            expiry?.cancel()
+            hideFailure?.invoke()
             shown?.invalidate()
             withdraw()
             done.accept(opened, url)

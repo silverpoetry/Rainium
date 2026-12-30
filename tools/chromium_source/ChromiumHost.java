@@ -167,11 +167,35 @@ public final class ChromiumHost implements SourceTabs {
 
     silverpoetry.rainium.AppLinkRouter appLinks() { return mWindow.getAppLinks(); }
 
+    // Site controls have no key until the active document finishes loading.
+    // Keep at most one notice for that document, never a permission request.
+    private int mDeniedTab = Tab.INVALID_TAB_ID;
+    private int mDeniedType;
+
     void siteDenied(WebContents page, int type) {
         Tab tab = current();
         if (tab == null || !ownsAppLink(tab, page)) return;
-        var feature = SourceSettings.permission(type);
+        if (mDeniedTab == tab.getId()) return;
+        mDeniedTab = tab.getId();
+        mDeniedType = type;
+        if (!tab.isLoading()) schedule();
+    }
+
+    private void deliverDenial(Tab tab, @Nullable WebContents page) {
+        if (mDeniedTab == Tab.INVALID_TAB_ID) return;
+        if (mDeniedTab != tab.getId() || page == null || !ownsAppLink(tab, page)) {
+            mDeniedTab = Tab.INVALID_TAB_ID;
+            return;
+        }
+        if (tab.isLoading()) return;
+        mDeniedTab = Tab.INVALID_TAB_ID;
+        var feature = SourceSettings.permission(mDeniedType);
         if (feature != null) mWindow.siteDenied(page.getLastCommittedUrl().getSpec(), feature);
+    }
+
+    private void cancelDocumentRequests(Tab tab) {
+        if (mDeniedTab == tab.getId()) mDeniedTab = Tab.INVALID_TAB_ID;
+        appLinks().cancelFor(tab.getId());
     }
 
     boolean ownsAppLink(Tab tab, WebContents page) {
@@ -209,6 +233,7 @@ public final class ChromiumHost implements SourceTabs {
     private final TabModelObserver mModels = new TabModelObserver() {
         @Override public void didSelectTab(Tab tab, int type, int lastId) {
             if (lastId != tab.getId()) {
+                mDeniedTab = Tab.INVALID_TAB_ID;
                 appLinks().cancel();
                 // Creation can start the request before the selector changes.
                 // Give the incoming renderer its dimensions in this callback,
@@ -228,7 +253,7 @@ public final class ChromiumHost implements SourceTabs {
         mObserver = new TabModelSelectorTabObserver(mSelector) {
             @Override protected void onTabRegistered(Tab tab) { sessionChanged(); }
             @Override protected void onTabUnregistered(Tab tab) {
-                appLinks().cancelFor(tab.getId());
+                cancelDocumentRequests(tab);
                 sessionChanged();
             }
             @Override public void onShown(Tab tab, int type) {
@@ -237,7 +262,7 @@ public final class ChromiumHost implements SourceTabs {
             }
             @Override public void onContentChanged(Tab tab) {
                 if (tab == current()) mPort.prepareViewport(tab.getWebContents());
-                appLinks().cancelFor(tab.getId());
+                cancelDocumentRequests(tab);
                 schedule();
             }
             @Override public void onUrlUpdated(Tab tab) { schedule(); }
@@ -305,7 +330,7 @@ public final class ChromiumHost implements SourceTabs {
             @Override
             public void onDidFinishNavigationInPrimaryMainFrame(Tab tab, NavigationHandle handle) {
                 if (!handle.hasCommitted()) return;
-                appLinks().cancelFor(tab.getId());
+                cancelDocumentRequests(tab);
                 if (!handle.isSameDocument()) {
                     viewport.committed(tab.getId(), tab.isOffTheRecord() || handle.isErrorPage(),
                             handle.getUrl().getSpec(), mSelector.getCurrentTab() == tab,
@@ -345,6 +370,7 @@ public final class ChromiumHost implements SourceTabs {
             schedule();
         } else {
             bindGestures(null);
+            mDeniedTab = Tab.INVALID_TAB_ID;
             appLinks().cancel();
             mMedia.observe(null);
             cancelSurfaceCommit();
@@ -486,6 +512,7 @@ public final class ChromiumHost implements SourceTabs {
         if (!mActive || mViewport == null || mActivity.isFinishing() || mActivity.isDestroyed()) return;
         Tab tab = current();
         if (tab == null) {
+            mDeniedTab = Tab.INVALID_TAB_ID;
             cancelSurfaceCommit();
             bindSelection(null, null);
             bindGestures(null);
@@ -533,6 +560,7 @@ public final class ChromiumHost implements SourceTabs {
                 web ? page.getNavigationController().getUseDesktopUserAgent() : null,
                 web ? SecurityStateModel.getSecurityLevelForWebContents(page) : 0,
                 web && (page.isFullscreenForCurrentTab() || mPort.fullscreen()));
+        if (mDeniedTab != Tab.INVALID_TAB_ID) deliverDenial(tab, web ? page : null);
         if (waitForWindow && page != null) handoffSurface(tab, page);
         if (tab.getId() != mExternal) {
             mExternal = Tab.INVALID_TAB_ID;

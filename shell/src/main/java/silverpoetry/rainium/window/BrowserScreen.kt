@@ -74,7 +74,7 @@ import silverpoetry.rainium.feature.search.SearchModel
 import silverpoetry.rainium.feature.search.SearchSettings
 import silverpoetry.rainium.search.*
 
-private enum class BottomNotice { COPY, PERMISSION, NETWORK, UNDO, DOWNLOAD, EXTENSION, SESSION, UPDATE, STORE_UPDATES }
+private enum class BottomNotice { COPY, PERMISSION, APP_LINK, NETWORK, UNDO, DOWNLOAD, EXTENSION, SESSION, UPDATE, STORE_UPDATES }
 
 // Keep the exiting page bound to its own model. A second tap can open another editor
 // before the first exit finishes, even when both edit the same physical toolbar.
@@ -674,11 +674,19 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 }
                 actions.finishDenial(denied, edit = false)
             }
+            val failedApp = actions.appFailure
+            if (failedApp != null) LaunchedEffect(failedApp, canOverlay, editing, state.webSelection) {
+                if (canOverlay && !editing && state.webSelection == null) {
+                    kotlinx.coroutines.delay(if (failedApp.website == null) 3800L else 10_000L)
+                }
+                actions.finishAppFailure(failedApp, open = false)
+            }
             val notice = when {
                 !canOverlay || state.webSelection != null -> null
                 state.copyProposal != null && !state.home -> BottomNotice.COPY
                 network != null && !network.replacePage && !networkClosed && !state.loading && !network.problem.certificate &&
                     state.connection != Connection.DANGEROUS -> BottomNotice.NETWORK
+                failedApp != null && !editing -> BottomNotice.APP_LINK
                 imeVisible -> null
                 denied != null && denied.site == commands.siteKey && denied.document == state.documentEpoch ->
                     BottomNotice.PERMISSION
@@ -952,9 +960,21 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                     }
                                 }
                             }
+                            BottomNotice.APP_LINK -> failedApp?.let { event -> key(event) {
+                                val position = if (webIme) placement.imePadding() else placement
+                                silverpoetry.rainium.design.MiuixActionMessage(
+                                    "没有找到可打开此链接的应用", event.website,
+                                    event.website?.let { "浏览网页" }, if (event.website == null) 2400L else 6500L,
+                                    position,
+                                    onAction = { actions.finishAppFailure(event, open = true) },
+                                    onDismiss = { actions.finishAppFailure(event, open = false) },
+                                )
+                            } }
                             BottomNotice.PERMISSION -> denied?.let { event -> key(event) {
                                 silverpoetry.rainium.design.MiuixActionMessage(
-                                    "已拒绝" + event.feature.label + "请求", null, "设置", 4200, placement,
+                                    if (event.feature == SiteFeature.LOOPBACK_NETWORK) "已阻止网站访问本机服务"
+                                    else "已拒绝" + event.feature.label + "请求",
+                                    null, "设置", 4200, placement,
                                     onAction = { actions.finishDenial(event, edit = true) },
                                     onDismiss = { actions.finishDenial(event, edit = false) },
                                     leading = { Icon(event.feature.symbol, null, Modifier.size(19.dp)) })

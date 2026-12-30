@@ -34,6 +34,8 @@ DOWNLOAD_NOTICE = "chrome/android/java/src/org/chromium/chrome/browser/download/
 DOWNLOAD_COLLECTION = "components/download/internal/common/android/java/src/org/chromium/components/download/DownloadCollectionBridge.java"
 MEDIA_PARAMS = "third_party/android_provider/java/src/org/chromium/third_party/android/provider/MediaStoreUtils.java"
 PERMISSION_RESULT = "components/permissions/permission_context_base.cc"
+NETWORK_PARTITION = "content/browser/storage_partition_impl.cc"
+NETWORK_OBSERVER = "content/public/browser/local_network_denial.h"
 PERMISSION_EVENT_HEADER = "components/permissions/android/android_permission_util.h"
 PERMISSION_EVENT = "components/permissions/android/android_permission_util.cc"
 PERMISSION_HOST = "components/permissions/android/java/src/org/chromium/components/permissions/PermissionUtil.java"
@@ -468,8 +470,102 @@ def patch_prompt_manager(text):
     ) {""")
 
 
+# Content can reject a connection without requesting permission. Observe that
+# decision on the owning profile, without introducing a content -> permissions
+# dependency, storing an origin or changing any network callback.
+NETWORK_OBSERVER_API = """#ifndef CONTENT_PUBLIC_BROWSER_LOCAL_NETWORK_DENIAL_H_
+#define CONTENT_PUBLIC_BROWSER_LOCAL_NETWORK_DENIAL_H_
+
+#include "base/supports_user_data.h"
+
+namespace content {
+class RenderFrameHost;
+class LocalNetworkDenial : public base::SupportsUserData::Data {
+ public:
+  inline static constexpr char kKey[] = "rainium.local_network_denial";
+  using Notify = void (*)(RenderFrameHost*, bool);
+  explicit LocalNetworkDenial(Notify callback) : notify(callback) {}
+  const Notify notify;
+};
+}  // namespace content
+#endif
+"""
+
+
+def patch_network_denial(text):
+    # GetPermissionStatusForCurrentDocument is the .status accessor for
+    # this same result. Preserve the source with no extra permission query.
+    key = '#include "content/public/browser/permission_controller.h"'
+    text = once(text, key, key + '\n#include "content/public/browser/local_network_denial.h"')
+    start = text.index("void StoragePartitionImpl::OnLocalNetworkAccessPermissionRequired(")
+    part = text[start:]
+    part = once(part, """    auto status = permission_controller.GetPermissionStatusForCurrentDocument(
+        content::PermissionDescriptorUtil::
+            CreatePermissionDescriptorForPermissionType(permission_type),
+        rfh);""", """    auto result = permission_controller.GetPermissionResultForCurrentDocument(
+        content::PermissionDescriptorUtil::
+            CreatePermissionDescriptorForPermissionType(permission_type),
+        rfh);
+    const auto status = result.status;""")
+    key = """    } else if (status == blink::mojom::PermissionStatus::DENIED) {
+      std::move(callback).Run(
+          network::mojom::LocalNetworkAccessResult::kDenied);"""
+    return text[:start] + once(part, key, """    } else if (status == blink::mojom::PermissionStatus::DENIED) {
+#if BUILDFLAG(IS_ANDROID)
+      if (result.source == PermissionStatusSource::UNSPECIFIED &&
+          rfh->IsInPrimaryMainFrame()) {
+        auto* observer = static_cast<LocalNetworkDenial*>(
+            browser_context_->GetUserData(LocalNetworkDenial::kKey));
+        if (observer) {
+          observer->notify(rfh, permission_type == blink::PermissionType::LOOPBACK_NETWORK);
+        }
+      }
+#endif
+      std::move(callback).Run(
+          network::mojom::LocalNetworkAccessResult::kDenied);""")
+
+
 def patch_permission_result(text):
-    # Only an actual request rejected by the profile default needs a notice.
+    key = '#include "components/permissions/android/android_permission_util.h"'
+    text = once(text, key, key + """
+#include "content/public/browser/browser_context.h"
+#include "content/public/browser/local_network_denial.h" """.rstrip())
+    key = "void LogPermissionBlockedMessage(content::RenderFrameHost* rfh,"
+    text = once(text, key, """#if BUILDFLAG(IS_ANDROID)
+void ReportDefaultBlock(content::RenderFrameHost* rfh, ContentSettingsType type) {
+  auto* registry = content_settings::PermissionSettingsRegistry::GetInstance();
+  auto* entry = registry->Get(type);
+  if (!entry || rfh->GetLastCommittedOrigin().opaque()) {
+    return;
+  }
+  const GURL origin = rfh->GetLastCommittedOrigin().GetURL();
+  content_settings::SettingInfo scope;
+  auto setting = PermissionsClient::Get()->GetSettingsMap(rfh->GetBrowserContext())
+                     ->GetPermissionSetting(origin, origin, type, &scope);
+  if (scope.primary_pattern == ContentSettingsPattern::Wildcard() &&
+      scope.secondary_pattern == ContentSettingsPattern::Wildcard() &&
+      entry->delegate().IsBlocked(setting)) {
+    ReportSiteDenial(content::WebContents::FromRenderFrameHost(rfh), type);
+  }
+}
+#endif
+
+""" + key)
+    key = "  CHECK(permissions::PermissionUtil::IsPermission(content_settings_type_))"
+    text = once(text, key, """#if BUILDFLAG(IS_ANDROID)
+  if ((content_settings_type == ContentSettingsType::LOOPBACK_NETWORK ||
+       content_settings_type == ContentSettingsType::LOCAL_NETWORK) &&
+      !browser_context->GetUserData(content::LocalNetworkDenial::kKey)) {
+    browser_context->SetUserData(
+        content::LocalNetworkDenial::kKey,
+        std::make_unique<content::LocalNetworkDenial>(
+            [](content::RenderFrameHost* frame, bool loopback) {
+              ReportDefaultBlock(frame, loopback ? ContentSettingsType::LOOPBACK_NETWORK
+                                                 : ContentSettingsType::LOCAL_NETWORK);
+            }));
+  }
+#endif
+""" + key)
     # A user response, an explicit origin rule and embargoes stay silent.
     key = "  if (decision.is_final) {\n    UpdateTabContext("
     return once(text, key, """  if (decision.is_final) {
@@ -477,21 +573,9 @@ def patch_permission_result(text):
     if (!persist && permission_result && rfh && rfh->IsInPrimaryMainFrame() &&
         permission_result->status == PermissionStatus::DENIED &&
         permission_result->source == content::PermissionStatusSource::UNSPECIFIED &&
-        rfh->GetLastCommittedOrigin().GetURL() == request_data.requesting_origin) {
-      auto* registry = content_settings::PermissionSettingsRegistry::GetInstance();
-      if (auto* entry = registry->Get(content_settings_type_)) {
-        content_settings::SettingInfo scope;
-        auto setting = PermissionsClient::Get()->GetSettingsMap(browser_context())
-                           ->GetPermissionSetting(request_data.requesting_origin,
-                                                  request_data.embedding_origin,
-                                                  content_settings_type_, &scope);
-        if (scope.primary_pattern == ContentSettingsPattern::Wildcard() &&
-            scope.secondary_pattern == ContentSettingsPattern::Wildcard() &&
-            entry->delegate().IsBlocked(setting)) {
-          ReportSiteDenial(content::WebContents::FromRenderFrameHost(rfh),
-                           content_settings_type_);
-        }
-      }
+        rfh->GetLastCommittedOrigin().GetURL() == request_data.requesting_origin &&
+        request_data.requesting_origin == request_data.embedding_origin) {
+      ReportDefaultBlock(rfh, content_settings_type_);
     }
 #endif
     UpdateTabContext(""")
@@ -3500,6 +3584,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[DOWNLOAD_NOTICE] = "2e20e4139d18a9f8f332eac822ed4798037dbede9db20a70f43cb838dfc87c51"
     lab.PINS[DOWNLOAD_COLLECTION] = "d507bf06e0b19f70661207e12353ff09f0d2046ba60e49ca181f1f0e65bdbe97"
     lab.PINS[MEDIA_PARAMS] = "bb2a92f6180beded1172c8c2374f7eb83c7ec87560a6892f6b5a205432d8aadb"
+    lab.PINS[NETWORK_PARTITION] = "80cfebf815e1b8e5498242a5a1c2d8f79afa9520367482c23f4e2270266c8e74"
     lab.PINS[PERMISSION_RESULT] = "caa9f873ca3b929f99ce0d19302ea5418a1c3467b62dafcec5bafc6f34136aa6"
     lab.PINS[PERMISSION_EVENT_HEADER] = "8258b4910ba0b1ae376c9f2208fdb22f04f923693c84eec3b8116746a036536c"
     lab.PINS[PERMISSION_EVENT] = "9a4dca6fc5b84e4c9fbdc63ddcfd3085c5d07f2487b0e997c4b136a2bab9ee6e"
@@ -3790,6 +3875,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         for path, source in zip(entries, window_contracts(*(base[p] for p in entries)), strict=True):
             changes[Path(path)] = source.encode()
     for path, patch in (
+        (NETWORK_PARTITION, patch_network_denial),
         (PERMISSION_RESULT, patch_permission_result),
         (PERMISSION_EVENT_HEADER, patch_permission_event_header),
         (PERMISSION_EVENT, patch_permission_event),
@@ -3865,6 +3951,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     java = once(java, "return ApkInfo.getPackageVersionName();", f'return "{engine}";')
     changes[Path(ENGINE_NATIVE)] = (native if embedded else base[ENGINE_NATIVE]).encode()
     changes[Path(ENGINE_JAVA)] = (java if embedded else base[ENGINE_JAVA]).encode()
+    changes[Path(NETWORK_OBSERVER)] = NETWORK_OBSERVER_API.encode()
     changes[Path(BLINK_EDGE_HEADER)] = BLINK_EDGE_API.encode()
     for path, patch in (
         (BLINK_EDGE_IMPL, patch_blink_edges),

@@ -188,11 +188,28 @@ class BrowserActions(
         if (browser.reopen(key)) dismiss()
     }
 
+    internal class AppFailure(val website: String?, val resolve: (Boolean) -> Unit)
+    internal var appFailure by mutableStateOf<AppFailure?>(null)
+        private set
+
+    fun showAppFailure(website: String?, resolve: (Boolean) -> Unit): () -> Unit {
+        val event = AppFailure(website, resolve)
+        appFailure = event
+        return { if (appFailure === event) appFailure = null }
+    }
+
+    internal fun finishAppFailure(event: AppFailure, open: Boolean) {
+        if (appFailure !== event) return
+        appFailure = null
+        event.resolve(open)
+    }
+
     internal class Denial(val site: SiteKey, val document: Long, val feature: SiteFeature)
     internal var denial by mutableStateOf<Denial?>(null)
         private set
     private val lastDenied = mutableMapOf<SiteFeature, Long>()
     fun resetSiteNotices() {
+        appFailure = null
         lastDenied.clear()
         denial = null
     }

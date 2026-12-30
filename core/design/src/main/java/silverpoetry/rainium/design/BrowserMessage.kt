@@ -203,12 +203,14 @@ fun FileMessage(
  * content slot keeps a structured filename instead of measuring glyphs by hand. */
 @Composable
 fun MiuixActionMessage(
-    message: String, detail: String?, action: String, durationMillis: Long, modifier: Modifier,
+    message: String, detail: String?, action: String?, durationMillis: Long, modifier: Modifier,
     onAction: () -> Unit, onDismiss: () -> Unit, leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) = key(message, detail, action, durationMillis) {
     TimedMessage(message, action, durationMillis, modifier, onAction, onDismiss) { frame, perform ->
-        FileMessage(detail ?: message, if (detail != null) message else null, action, perform,
+        if (action == null) {
+            BrowserMessage(frame.padding(horizontal = 12.dp, vertical = 6.dp)) { Text(message) }
+        } else FileMessage(detail ?: message, if (detail != null) message else null, action, perform,
             modifier = frame.padding(horizontal = 12.dp, vertical = 6.dp), leading = leading, trailing = trailing)
     }
 }

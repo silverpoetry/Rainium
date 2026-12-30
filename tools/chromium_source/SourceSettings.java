@@ -115,19 +115,27 @@ final class SourceSettings implements SourceProfile {
         };
     }
 
-    /** Seed the two quiet defaults once. The marker is not a copy of the
-     * choices: subsequent edits, including ASK, live solely in Chromium. */
+    /** Only initialize new categories on upgrade. Choices and site exceptions stay in Chromium. */
     static void initializePermissions(Context context, Profile profile) {
         if (profile.isOffTheRecord()) return;
         var migration = context.getSharedPreferences("website_permissions", Context.MODE_PRIVATE);
-        if (migration.getBoolean("quiet_defaults_v1", false)) return;
-        for (var feature : new SiteFeature[]{SiteFeature.LOCATION, SiteFeature.NOTIFICATIONS}) {
-            int category = type(feature);
-            if (!locked(profile, category) && defaultRule(profile, category) == SiteRule.ASK) {
-                WebsitePreferenceBridge.setContentSettingEnabled(profile, category, false);
-            }
+        if (!migration.getBoolean("quiet_defaults_v1", false)) {
+            blockIfAsking(profile, SiteFeature.LOCATION);
+            blockIfAsking(profile, SiteFeature.NOTIFICATIONS);
+            migration.edit().putBoolean("quiet_defaults_v1", true).apply();
         }
-        migration.edit().putBoolean("quiet_defaults_v1", true).apply();
+        // Access to services on this device is separate from devices on the LAN.
+        if (!migration.getBoolean("quiet_loopback_v1", false)) {
+            blockIfAsking(profile, SiteFeature.LOOPBACK_NETWORK);
+            migration.edit().putBoolean("quiet_loopback_v1", true).apply();
+        }
+    }
+
+    private static void blockIfAsking(Profile profile, SiteFeature feature) {
+        int category = type(feature);
+        if (!locked(profile, category) && defaultRule(profile, category) == SiteRule.ASK) {
+            WebsitePreferenceBridge.setContentSettingEnabled(profile, category, false);
+        }
     }
 
     static @Nullable SiteFeature permission(int category) {

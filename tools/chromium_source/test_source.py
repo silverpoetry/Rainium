@@ -350,16 +350,80 @@ bool SelectionPopupController::ShowSelectionMenu(
             self.assertLess(patched.index(token), patched.index("prefs_->CommitPendingWrite()"))
         self.assertEqual(patched.count("prefs_->CommitPendingWrite()"), 1)
 
+    def test_loopback_migration_is_independent_of_location_and_lan(self):
+        src = Path(__file__).with_name("SourceSettings.java").read_text(encoding="utf-8")
+        init = src[src.index("static void initializePermissions"):src.index("static @Nullable SiteFeature permission")]
+        self.assertIn("if (profile.isOffTheRecord()) return;", init)
+        self.assertIn('if (!migration.getBoolean("quiet_defaults_v1", false))', init)
+        added = init[init.index('if (!migration.getBoolean("quiet_loopback_v1", false))'):]
+        self.assertLess(added.index("blockIfAsking(profile, SiteFeature.LOOPBACK_NETWORK)"),
+                        added.index('putBoolean("quiet_loopback_v1", true)'))
+        self.assertNotIn("SiteFeature.LOCAL_NETWORK", init)
+        self.assertNotIn("SiteFeature.LOCATION", added)
+        self.assertNotIn("SiteFeature.NOTIFICATIONS", added)
+        self.assertIn("!locked(profile, category) && defaultRule(profile, category) == SiteRule.ASK", added)
+        self.assertIn("setContentSettingEnabled(profile, category, false)", added)
+
+    def test_missing_app_without_a_web_alternative_finishes_without_a_dialog(self):
+        from package_ui import ROOT
+        router = (ROOT / "app/src/main/java/silverpoetry/rainium/AppLinkRouter.kt").read_text(encoding="utf-8")
+        branch = router[router.index("fun unavailable()"):router.index("fun launchApp(")]
+        self.assertIn("targets.isEmpty() -> unavailable()", router)
+        self.assertNotIn("BrowserPrompt(", branch)
+        self.assertIn("showFailure(null) {}", branch)
+        self.assertLess(branch.index("return request.finish()", branch.index("if (fallback == null)")),
+                        branch.index("showFailure(fallback.authority)"))
+        self.assertIn("hideFailure?.invoke()", router)
+        self.assertIn("AppLink.webAlternative(page, alternative)", router)
+        self.assertIn("open && request.live()", branch)
+        self.assertNotIn("无法打开应用", router)
+
     def test_denial_notice_requires_a_default_block_for_the_current_origin(self):
-        changed = apply_source.patch_permission_result("  if (decision.is_final) {\n    UpdateTabContext(")
+        changed = apply_source.patch_permission_result(
+            '#include "components/permissions/android/android_permission_util.h"\n'
+            'void LogPermissionBlockedMessage(content::RenderFrameHost* rfh,\n'
+            '  CHECK(permissions::PermissionUtil::IsPermission(content_settings_type_))\n'
+            '  if (decision.is_final) {\n    UpdateTabContext(')
         for token in ("!persist && permission_result", "IsInPrimaryMainFrame()",
                       "PermissionStatusSource::UNSPECIFIED", "PermissionStatus::DENIED",
-                      "GetLastCommittedOrigin().GetURL() == request_data.requesting_origin",
-                      "scope.primary_pattern == ContentSettingsPattern::Wildcard()",
+                      "GetLastCommittedOrigin().GetURL() == request_data.requesting_origin"):
+            self.assertLess(changed.index(token), changed.index("ReportDefaultBlock(rfh,"))
+        for token in ("scope.primary_pattern == ContentSettingsPattern::Wildcard()",
                       "scope.secondary_pattern == ContentSettingsPattern::Wildcard()",
                       "entry->delegate().IsBlocked(setting)"):
             self.assertLess(changed.index(token), changed.index("ReportSiteDenial("))
+        self.assertIn("ReportDefaultBlock(frame, loopback ?", changed)
         self.assertEqual(changed.count("UpdateTabContext("), 1)
+
+    def test_default_block_waits_for_current_document_site_controls(self):
+        host = Path(__file__).with_name("ChromiumHost.java").read_text(encoding="utf-8")
+        delivery = host[host.index("    private void deliverDenial"):host.index("    private void cancelDocumentRequests")]
+        for guard in ("mDeniedTab != tab.getId()", "!ownsAppLink(tab, page)", "if (tab.isLoading()) return;"):
+            self.assertLess(delivery.index(guard), delivery.index("mWindow.siteDenied("))
+        self.assertLess(host.index("mViewport.update(rows,"), host.index("deliverDenial(tab, web ?"))
+        for callback in ("onTabUnregistered", "onContentChanged", "onDidFinishNavigationInPrimaryMainFrame"):
+            self.assertIn("cancelDocumentRequests(tab);", host[host.index(callback):].split("sessionChanged();", 1)[0][:320])
+        self.assertIn("mDeniedTab = Tab.INVALID_TAB_ID;", host[host.index("void didSelectTab"):][:235])
+        self.assertIn("mDeniedTab = Tab.INVALID_TAB_ID;", host[host.index("void setActive(boolean active)"):][:365])
+
+    def test_local_network_denial_is_only_observed_on_a_real_block(self):
+        changed = apply_source.patch_network_denial(
+            '#include "content/public/browser/permission_controller.h"\n'
+            'void StoragePartitionImpl::OnLocalNetworkAccessPermissionRequired(\n'
+            '    auto status = permission_controller.GetPermissionStatusForCurrentDocument(\n'
+            '        content::PermissionDescriptorUtil::\n'
+            '            CreatePermissionDescriptorForPermissionType(permission_type),\n'
+            '        rfh);\n'
+            '    return kRetryDueToCache;\n'
+            '    } else if (status == blink::mojom::PermissionStatus::DENIED) {\n'
+            '      std::move(callback).Run(\n'
+            '          network::mojom::LocalNetworkAccessResult::kDenied);')
+        for guard in ("kRetryDueToCache", "PermissionStatus::DENIED", "IsInPrimaryMainFrame()",
+                      "PermissionStatusSource::UNSPECIFIED"):
+            self.assertLess(changed.index(guard), changed.index("observer->notify("))
+        self.assertEqual(changed.count("GetPermissionResultForCurrentDocument("), 1)
+        self.assertEqual(changed.count("std::move(callback).Run("), 1)
+        self.assertNotIn("RequestPermissionFromCurrentDocument", changed)
 
     def test_external_download_no_longer_opens_a_second_activity(self):
         patched = apply_source.patch_download_controller(
