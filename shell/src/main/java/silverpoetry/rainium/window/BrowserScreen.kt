@@ -624,7 +624,9 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             }
             val gestureDriven = dock || wide
             val dockMotion = remember(collapsed, gestureDriven) {
-                if (movableBar && gestureDriven) DockMotion(scope, followRoot = dock) else null
+                if (movableBar && gestureDriven) {
+                    DockMotion(scope, if (dock) browser::confirmDocumentScroll else null)
+                } else null
             }
             DisposableEffect(dockMotion) { onDispose { dockMotion?.dispose() } }
             LaunchedEffect(keepOpen, finding, dockMotion) {

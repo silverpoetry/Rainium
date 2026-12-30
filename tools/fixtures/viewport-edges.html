@@ -94,9 +94,10 @@
     document.body.classList.add(mode);
     const footer = prefs.get('bottom');
     const nested = footer === 'nested';
-    const inner = footer === 'inner' || footer === 'promoted';
+    const delayed = footer === 'delayed';
+    const inner = footer === 'inner' || footer === 'promoted' || delayed;
     const floating = footer === 'floating' || nested || inner;
-    if (inner) document.documentElement.classList.add(footer);
+    if (inner) document.documentElement.classList.add(delayed ? 'promoted' : footer);
     if (floating || footer === 'fixed' || footer === 'large') document.body.classList.add('with-footer');
     if (floating) document.documentElement.classList.add('floating');
     if (nested || footer === 'large') document.documentElement.classList.add(footer);
@@ -238,6 +239,15 @@
     for (const target of [window,window.visualViewport]) {
       if (!target) continue;
       for (const type of ['scroll','resize']) target.addEventListener(type, settled, {passive:true});
+    }
+    if (delayed) {
+      // Introduce scrollable content after the initial edge sample, without a tap.
+      const list = document.querySelector('main');
+      list.style.overflowY = 'clip';
+      window.addEventListener('load', () => setTimeout(() => {
+        list.style.removeProperty('overflow-y');
+        measure('列表就绪');
+      }, 1350), {once:true});
     }
     window.addEventListener('pageshow', () => measure('显示'));
   </script>

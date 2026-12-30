@@ -1,5 +1,9 @@
 # 更新日志
 
+## [v0.1.0-preview.7+6](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.7)
+
+- 修复部分网页的列表加载后，第一次上滑时底栏短暂缩成网址、松手后又展开的问题。普通长页仍可从第一次上滑开始收起底栏。
+
 ## [v0.1.0-preview.7+5](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.7)
 
 - 在「设置 → 扩展管理」查看已安装的扩展、来源、网站访问范围和各项权限。无痕浏览默认关闭所有扩展，开启总开关后可逐个授权。

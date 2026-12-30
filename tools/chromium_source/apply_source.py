@@ -1266,6 +1266,10 @@ def patch_edge_java(text):
         return TabContentManagerJni.get().presentVideo(output, window, id, width, height, attach);
     }
 
+    public static void confirmDocumentScroll(Tab tab, Callback<Boolean> callback) {
+        TabContentManagerJni.get().confirmDocumentScroll(tab, callback);
+    }
+
     // One foreground request per appearance change. No pixel capture.
     public static void readViewportEdges(Tab tab, Callback<int @Nullable []> callback) {
         TabContentManagerJni.get().readViewportEdges(tab, callback);
@@ -1284,6 +1288,9 @@ def patch_edge_java(text):
 
         boolean presentVideo(Object output, Object window,
                 @JniType("std::vector<int64_t>") long[] id, int width, int height, boolean attach);
+
+        void confirmDocumentScroll(@JniType("TabAndroid*") Tab tab,
+                @JniType("base::OnceCallback<void(bool)>") Callback<Boolean> callback);
 
         void readViewportEdges(
                 @JniType("TabAndroid*") Tab tab,
@@ -1588,6 +1595,7 @@ class WebLocalFrame;
 // effective root scroller outside LayoutView 16).
 // An unavailable document returns zero in every field.
 BLINK_EXPORT std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* frame);
+BLINK_EXPORT bool RainiumDocumentScroll(WebLocalFrame* frame);
 BLINK_EXPORT std::array<uint64_t, 6> RainiumVideoSurface(
     WebLocalFrame* frame, int world, int video_id, bool presenting);
 
@@ -1700,6 +1708,22 @@ def patch_blink_edges(text):
           local.embed_token().GetLowForSerialization()};
 }
 
+// SetLayoutViewport can promote an inner scroller after the last edge
+// sample. Only the document's own LayoutView has the extended paint clip.
+static bool RainiumOwnsScrollClip(LocalFrameView& view) {
+  auto* viewport = view.GetRootFrameViewport();
+  return viewport && &viewport->LayoutViewport() == view.LayoutViewport();
+}
+
+bool RainiumDocumentScroll(WebLocalFrame* web_frame) {
+  ScriptForbiddenScope no_script;
+  auto* frame = web_frame ? To<WebLocalFrameImpl>(web_frame)->GetFrame() : nullptr;
+  return frame && frame->IsAttached() && frame->IsOutermostMainFrame() &&
+         frame->GetPage() && frame->GetPage()->IsPageVisible() &&
+         frame->GetDocument() && frame->GetDocument()->IsActive() &&
+         frame->View() && RainiumOwnsScrollClip(*frame->View());
+}
+
 std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* web_frame) {
   ScriptForbiddenScope no_script;
   auto* frame = web_frame ? To<WebLocalFrameImpl>(web_frame)->GetFrame() : nullptr;
@@ -1763,7 +1787,7 @@ std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* web_frame) {
   // then moves while LayoutView stays still and its own clip stays intact.
   auto* layout = view->LayoutViewport();
   auto* root_viewport = view->GetRootFrameViewport();
-  if (root_viewport && &root_viewport->LayoutViewport() != layout) {
+  if (!RainiumOwnsScrollClip(*view)) {
     result[3] |= 16;
   }
   const auto* scrolling = root_viewport ? &root_viewport->LayoutViewport() : layout;
@@ -1950,6 +1974,8 @@ std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* web_frame) {
 def patch_frame_messages(text):
     anchor = "interface ChromeRenderFrame {"
     return once(text, anchor, anchor + """
+  // Check the active layout viewport without a hit test or lifecycle update.
+  RainiumDocumentScroll() => (bool owns_clip);
   // One asynchronous read of already-laid-out main frame edges.
   RainiumViewportEdges() => (uint32 page, uint32 top, uint32 bottom, uint32 flags);
   // Only for the selected video in the browser's isolated world. No frame pixels.
@@ -1961,6 +1987,7 @@ def patch_frame_messages(text):
 def patch_frame_header(text):
     anchor = "  // chrome::mojom::ChromeRenderFrame:"
     return once(text, anchor, anchor + """
+  void RainiumDocumentScroll(RainiumDocumentScrollCallback callback) override;
   void RainiumViewportEdges(RainiumViewportEdgesCallback callback) override;
   void RainiumVideoSurface(int32_t video_id, bool presenting, RainiumVideoSurfaceCallback callback) override;""")
 
@@ -1978,6 +2005,11 @@ void ChromeRenderFrameObserver::RainiumVideoSurface(
       render_frame()->GetWebFrame(), ISOLATED_WORLD_ID_CHROME_INTERNAL, video_id, presenting);
   std::move(callback).Run(surface[0], surface[1], surface[2], surface[3],
                           surface[4], surface[5]);
+}
+
+void ChromeRenderFrameObserver::RainiumDocumentScroll(
+    RainiumDocumentScrollCallback callback) {
+  std::move(callback).Run(blink::RainiumDocumentScroll(render_frame()->GetWebFrame()));
 }
 
 void ChromeRenderFrameObserver::RainiumViewportEdges(
@@ -2071,6 +2103,29 @@ static bool JNI_TabContentManager_PresentVideo(
   layer->SetSurfaceId(surface, cc::DeadlinePolicy::UseDefaultDeadline());
   view->SetRootLayer(layer);
   return true;
+}
+
+static void JNI_TabContentManager_ConfirmDocumentScroll(
+    JNIEnv* env,
+    TabAndroid* tab,
+    base::OnceCallback<void(bool)> callback) {
+  auto* page = tab ? tab->GetContents() : nullptr;
+  auto* frame = page && !page->IsBeingDestroyed()
+                    ? page->GetPrimaryMainFrame() : nullptr;
+  if (!frame || !frame->IsRenderFrameLive()) {
+    std::move(callback).Run(false);
+    return;
+  }
+  mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame> remote;
+  frame->GetRemoteAssociatedInterfaces()->GetInterface(&remote);
+  auto* service = remote.get();
+  auto reply = base::BindOnce(
+      [](mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame> keep_alive,
+         base::OnceCallback<void(bool)> done, bool owns_clip) {
+        std::move(done).Run(owns_clip);
+      }, std::move(remote), std::move(callback));
+  service->RainiumDocumentScroll(mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      std::move(reply), false));
 }
 
 static void JNI_TabContentManager_ReadViewportEdges(

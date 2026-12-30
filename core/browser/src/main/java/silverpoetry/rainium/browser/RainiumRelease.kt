@@ -4,8 +4,8 @@ package silverpoetry.rainium.browser
  * the last published tag so the next public release is still offered. */
 object RainiumRelease {
     const val BASE = "v0.1.0-preview.7"
-    const val SUFFIX = "+5"
-    const val ANDROID_CODE = 815411294
+    const val SUFFIX = "+6"
+    const val ANDROID_CODE = 815411295
     const val DISPLAY = BASE + SUFFIX
     const val PAGE = "https://github.com/silverpoetry/Rainium/releases"
     const val API = "https://api.github.com/repos/silverpoetry/Rainium/releases?per_page=20"

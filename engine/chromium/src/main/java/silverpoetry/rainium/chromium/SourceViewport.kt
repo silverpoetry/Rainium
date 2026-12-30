@@ -63,6 +63,7 @@ interface SourceTabs {
     fun insetViewport(top: Int, bottom: Int, dock: Int)
     fun pixels(width: Int, height: Int, depth: Int, done: Consumer<Bitmap?>)
     fun visual(done: Consumer<Boolean>)
+    fun confirmDocumentScroll(done: Consumer<Boolean>)
     fun edges(done: Consumer<IntArray?>)
     fun find(text: String, forward: Boolean): Boolean
     fun finishFind()
@@ -457,6 +458,16 @@ class SourceViewport(
         if (closed) return
         scroll = listener
         syncScroll()
+    }
+
+    override fun confirmDocumentScroll(done: (Boolean) -> Unit) {
+        if (!active || closed || state.home || scroll == null) return done(false)
+        val owner = state.selected
+        val document = state.documentEpoch
+        tabs.confirmDocumentScroll { confirmed ->
+            done(confirmed && active && !closed && !state.home && scroll != null &&
+                owner == state.selected && document == state.documentEpoch)
+        }
     }
 
     private fun syncScroll() {

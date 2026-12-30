@@ -51,44 +51,54 @@ internal class DockScrollGesture {
     }
 }
 
-/** A pointer can cross a dialog, carousel or inner scroller without moving the
- * page. Keep the unconsumed distance until Chromium confirms root travel.
- * A downward drag is always allowed to reveal the toolbar. */
-internal class RootScrollTravel {
+/** A root offset can come from an inner scroller promoted after page load.
+ * Confirm the live scroll owner once on the first advance of a drag. Keep
+ * finger travel while waiting and always allow a downward reveal. */
+internal class RootScrollTravel(
+    private val confirm: ((Boolean) -> Unit) -> Unit,
+    private val advance: (Float) -> Unit,
+) {
     private var last = Float.NaN
     private var pending = 0f
-    private var tracking = false
-    private var moved = false
+    private var gesture = 0L
+    private enum class Phase { IDLE, WAITING_FOR_SCROLL, CHECKING, ALLOWED, BLOCKED }
+    private var phase = Phase.IDLE
 
     fun begin() {
-        tracking = true
+        gesture++
         pending = 0f
-        moved = false
+        phase = Phase.WAITING_FOR_SCROLL
     }
 
     fun end() {
-        tracking = false
+        phase = Phase.IDLE
         pending = 0f
     }
 
-    fun offset(y: Float, user: Boolean): Float {
-        if (!y.isFinite()) return 0f
-        val advanced = tracking && user && y > last
+    fun offset(y: Float, user: Boolean) {
+        if (!y.isFinite()) return
+        val advanced = user && y > last
         last = y
-        if (!advanced) return 0f
-        moved = true
-        val distance = pending
-        pending = 0f
-        return distance
+        if (!advanced || phase != Phase.WAITING_FOR_SCROLL) return
+        phase = Phase.CHECKING
+        val request = gesture
+        confirm { allowed ->
+            if (request == gesture && phase == Phase.CHECKING) {
+                phase = if (allowed) Phase.ALLOWED else Phase.BLOCKED
+                val distance = pending
+                pending = 0f
+                if (allowed && distance > 0f) advance(distance)
+            }
+        }
     }
 
     fun consume(delta: Float): Float {
-        if (!tracking) return 0f
-        if (!moved && delta > 0f) {
-            pending += delta
-            return 0f
+        if (phase == Phase.IDLE) return 0f
+        if (delta <= 0f || phase == Phase.ALLOWED) {
+            pending = 0f
+            return delta
         }
-        pending = 0f
-        return delta
+        if (phase != Phase.BLOCKED) pending += delta
+        return 0f
     }
 }

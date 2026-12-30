@@ -20,11 +20,14 @@ import kotlinx.coroutines.launch
 /** One continuous position per document. Writes during a swipe are observed by
  * the toolbar layout, not the page composition. Only release needs a coroutine. */
 @Stable
-internal class DockMotion(private val scope: CoroutineScope, followRoot: Boolean = false) {
-    private val travel = if (followRoot) RootScrollTravel() else null
+internal class DockMotion(
+    private val scope: CoroutineScope,
+    confirmScroll: (((Boolean) -> Unit) -> Unit)?,
+) {
+    private val travel = confirmScroll?.let { RootScrollTravel(it, ::advance) }
 
     fun onRootOffset(y: Float, user: Boolean) {
-        travel?.let { advance(it.offset(y, user)) }
+        travel?.offset(y, user)
     }
 
     private fun advance(delta: Float) {

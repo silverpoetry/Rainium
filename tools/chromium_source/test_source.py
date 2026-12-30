@@ -528,6 +528,18 @@ bool SelectionPopupController::ShowSelectionMenu(
         self.assertIn("readViewportEdges(tab, callback)", java)
         self.assertIn("readViewportBand(", java)
 
+    def test_scroll_owner_check_uses_the_same_live_clip_as_appearance(self):
+        body = apply_source.patch_blink_edges(
+            '#include "third_party/blink/renderer/core/frame/web_local_frame_impl.h"\n'
+            '}  // namespace blink\n')
+        owner = body.split("static bool RainiumOwnsScrollClip", 1)[1]
+        probe, edges = owner.split("std::array<uint32_t, 4> RainiumViewportEdges", 1)
+        self.assertIn("&viewport->LayoutViewport() == view.LayoutViewport()", probe)
+        self.assertIn("RainiumOwnsScrollClip(*frame->View())", probe)
+        self.assertIn("!RainiumOwnsScrollClip(*view)", edges)
+        for expensive in ("HitTest", "UpdateLayout", "GetComputedStyle", "CopyFromSurface"):
+            self.assertNotIn(expensive, probe)
+
     def test_document_overlay_lifecycle_uses_tab_observer(self):
         host = Path(__file__).with_name("ChromiumHost.java").read_text(encoding="utf-8")
         observer = host.split("new TabModelSelectorTabObserver(mSelector)", 1)[1]

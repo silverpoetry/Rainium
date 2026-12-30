@@ -123,6 +123,8 @@ class SourceLaunchTabs : SourceTabs {
     override fun pixels(width: Int, height: Int, depth: Int, done: Consumer<Bitmap?>) =
         live?.pixels(width, height, depth, done) ?: done.accept(null)
     override fun visual(done: Consumer<Boolean>) = live?.visual(done) ?: done.accept(false)
+    override fun confirmDocumentScroll(done: Consumer<Boolean>) =
+        live?.confirmDocumentScroll(done) ?: done.accept(false)
     override fun edges(done: Consumer<IntArray?>) = live?.edges(done) ?: done.accept(null)
     override fun find(text: String, forward: Boolean) = live?.find(text, forward) ?: false
     override fun finishFind() { live?.finishFind() }

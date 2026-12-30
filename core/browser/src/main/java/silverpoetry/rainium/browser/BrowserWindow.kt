@@ -131,6 +131,8 @@ interface BrowserWindow : AutoCloseable {
     fun navigate(address: String): Boolean
     fun setVisible(visible: Boolean)
     fun observeScroll(listener: ((Float, Boolean) -> Unit)?)
+    /** A root offset may belong to a descendant with its own paint clip. */
+    fun confirmDocumentScroll(done: (Boolean) -> Unit)
     fun controlVideo(video: PageVideo, action: VideoAction): Boolean
     fun documentPlayer(video: PageVideo): DocumentPlayer?
     fun handoff(video: PageVideo): VideoHandoff?

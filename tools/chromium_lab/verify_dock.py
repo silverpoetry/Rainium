@@ -1,5 +1,6 @@
 """Verify the floating toolbar against real Blink geometry on a temporary display."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import time
@@ -49,12 +50,12 @@ def verify(device, run, floating=False, underlay=False):
         cases.extend([("floating", 880), ("nested", 880), ("large", 820)])
     if underlay:
         if floating:
-            cases.extend([("inner", 880), ("promoted", 880)])
+            cases.extend([("inner", 880), ("promoted", 880), ("delayed", 880)])
         # The compositor covers the whole display. DOM layout always stops at
         # the toolbar, irrespective of how much of the URL capsule is visible.
         cases = [(name, DOCK_WEB_HEIGHT) for name, _ in cases]
     for case, expected in cases:
-        login = case in ("floating", "nested", "inner", "promoted")
+        login = case in ("floating", "nested", "inner", "promoted", "delayed")
         footer = "none" if case == "flow" else case
         top = "flow" if case == "flow" else "fixed"
         prefix = f"dock-{run}-{case}"
@@ -83,7 +84,11 @@ def verify(device, run, floating=False, underlay=False):
         bottom = DOCK_WEB_HEIGHT if underlay else 820
         login_bounds = [bottom - 62, bottom - 14]
         samples = [capture("before")]
-        if login:
+        during = []
+        if case == "delayed":
+            if not any(row["event"] == "列表就绪" for row in rows()):
+                raise AssertionError("Late scroll promotion did not run")
+        elif login:
             for cycle in range(2 if case == "nested" else 1):
                 for tag, bounds in (("hidden", None), ("shown", login_bounds)):
                     device.input("tap", 325, 29)
@@ -92,7 +97,23 @@ def verify(device, run, floating=False, underlay=False):
                     if toggle["event"] != "脚栏稳定" or toggle["inner"] != expected or toggle["bottom"] != bounds:
                         raise AssertionError("Unexpected dynamic footer geometry: " + str(toggle))
         for n, (start, end) in enumerate(((648, 272), (291, 629), (673, 294))):
-            device.input("swipe", 210, start, 210, end, 690)
+            if n == 0 and case == "delayed":
+                # A settled screenshot misses the collapse and rebound at scroll end.
+                from PIL import Image
+                with ThreadPoolExecutor(1) as pool:
+                    drag = pool.submit(device.input, "swipe", 210, start, 210, end, 1800)
+                    time.sleep(.65)
+                    for i in range(2):
+                        with Image.open(device.shot(f"{prefix}-drag-{i}")) as frame:
+                            during.append(menu_visible(frame))
+                        if drag.done():
+                            raise AssertionError("First swipe ended before its samples")
+                        time.sleep(.12)
+                    drag.result()
+                if not all(during):
+                    raise AssertionError(f"Dock moved during first drag: {during}")
+            else:
+                device.input("swipe", 210, start, 210, end, 690)
             time.sleep(.58)
             samples.append(capture(str(n)))
         heights = [item["inner"] for item in samples]
@@ -101,7 +122,7 @@ def verify(device, run, floating=False, underlay=False):
         if underlay:
             # Identical login buttons must not decide whether a swipe collapses
             # the toolbar. Changing just the scroll owner changes that result.
-            full = case in ("fixed", "large", "inner", "promoted")
+            full = case in ("fixed", "large", "inner", "promoted", "delayed")
             expected_menu = [True] * 4 if full else [True, False, True, False]
             if menus != expected_menu:
                 raise AssertionError(f"{case}: menu visibility {menus}, expected {expected_menu}")
@@ -133,7 +154,7 @@ def verify(device, run, floating=False, underlay=False):
             if not any(row["event"] == label for row in rows()):
                 raise AssertionError("Missing hit: " + label)
         capture("hits")
-        result[case] = dict(heights=heights, scroll=scroll, hits=[t[2] for t in taps], menu=menus)
+        result[case] = dict(heights=heights, scroll=scroll, hits=[t[2] for t in taps], menu=menus, first_drag=during)
     if underlay:
         offset = len(log.read_text("utf-8").splitlines())
         device.start(f"{ORIGIN}/lab/edges?measure=1&raw=1")

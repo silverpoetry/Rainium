@@ -710,6 +710,19 @@ public final class ChromiumHost implements SourceTabs {
         mPort.insetViewport(top, bottom, dock);
     }
 
+    @Override public void confirmDocumentScroll(Consumer<Boolean> done) {
+        Tab tab = current();
+        WebContents page = currentPage();
+        if (tab == null || page == null || !mActive || !page.getMainFrame().isRenderFrameLive()) {
+            done.accept(false);
+            return;
+        }
+        var frame = page.getMainFrame();
+        org.chromium.chrome.browser.tab_ui.TabContentManager.confirmDocumentScroll(tab, ownsClip ->
+                done.accept(ownsClip && mActive && current() == tab && currentPage() == page
+                        && page.getMainFrame() == frame));
+    }
+
     @Override public void edges(Consumer<int @Nullable []> done) {
         Tab tab = current();
         WebContents page = currentPage();
