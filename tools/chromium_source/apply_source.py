@@ -5,6 +5,7 @@ mount the shell in the upstream tabbed activity.
 """
 import hashlib
 import importlib.util
+import re
 import os
 from io import BytesIO
 from pathlib import Path
@@ -12,6 +13,13 @@ import subprocess
 import sys
 from zipfile import ZipFile
 
+ACTIVITY2 = "chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity2.java"
+CHROME_LAUNCHER = "chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java"
+PRELOAD_APP = "chrome/android/java/src/org/chromium/chrome/browser/base/SplitChromeApplication.java"
+INTENT_HANDLER = "chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java"
+MEDIA_TAB = "chrome/android/java/src/org/chromium/chrome/browser/media/ui/MediaSessionTabHelper.java"
+MEDIA_CARD = ("components/browser_ui/media/android/java/src/org/chromium/components/browser_ui/"
+              "media/MediaNotificationController.java")
 LIFECYCLE = "chrome/android/java/src/org/chromium/chrome/browser/init/ActivityLifecycleDispatcherImpl.java"
 FIRST_RUN = "chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java"
 NATIVE_PAGE = "chrome/android/java/src/org/chromium/chrome/browser/native_page/NativePageFactory.java"
@@ -2250,6 +2258,8 @@ def patch_lifecycle(text):
 
 
 APK_TEMPLATE = "chrome/android/chrome_public_apk_tmpl.gni"
+LINT_CONFIG = "chrome/android/expectations/lint-suppressions.xml"
+WINDOW_IDS = "chrome/android/java/res/values/ids.xml"
 # Local distribution includes the Chinese variants and English fallbacks.
 # This affects only UI strings and locale packs, not pages, fonts, ICU, codecs or extensions.
 UI_LOCALES = '[ "zh-CN", "zh-HK", "zh-TW", "en-US", "en-GB" ]'
@@ -2282,6 +2292,223 @@ def patch_delivery(text, extract=True, release=""):
     start = '  chrome_public_apk_or_module_tmpl("chrome_public_apk") {\n    target_type = "android_apk"'
     packaging = '\n    library_always_compress = [ ".so" ]' if extract else ""
     return once(text, start, start + release + packaging + '\n    uncompress_dex = false')
+
+
+# The UI modules are shared with comparison targets. Drop the stock toolbar
+# trees at final resource linking, while retaining shared strings and dimensions.
+RETIRED_UI = {
+    "layout": ("control_container", "glic_action_chip", "incognito_indicator",
+               "optional_toolbar_button", "signin_button_view", "toolbar_phone", "toolbar_tablet"),
+    "drawable": ("glic_action_chip_background", "ic_audio_spark_24dp",
+                 "incognito_indicator_background", "modern_toolbar_tablet_text_box_background"),
+    "string": ("signin_promo_sign_in", "open_in_new_tab_toast",
+               "accessibility_toolbar_btn_ai_overlay_mic", "accessibility_toolbar_btn_forward"),
+    "dimen": ("glic_divider_height", "glic_divider_width", "glic_divider_margin",
+              "glic_action_chip_corner_radius", "glic_action_chip_vertical_inset",
+              "glic_action_chip_horizontal_inset", "incognito_indicator_lateral_end_padding",
+              "incognito_indicator_lateral_margin", "incognito_indicator_lateral_start_padding",
+              "incognito_indicator_text_lateral_start_margin", "background_tab_toast_y_margin"),
+}
+
+
+def retain_window_ids(text):
+    # Shared styles and Java resource contracts still refer to these IDs, originally
+    # declared with @+id in the retired toolbars. An ID has no layout or artwork.
+    names = """ai_overlay_microphone_button avatar_button back_button control_container
+        download_button_stub extensions_toolbar_container extensions_toolbar_container_stub
+        find_toolbar find_toolbar_stub find_toolbar_tablet_stub forward_button glic_action_chip
+        glic_action_chip_stub glic_divider glic_icon glic_text home_button incognito_indicator
+        incognito_indicator_stub location_bar location_bar_background_view location_bar_holder
+        optional_button_stub optional_toolbar_button optional_toolbar_button_container
+        refresh_button signin_button signin_button_stub signin_text_button tab_switcher_button
+        toolbar toolbar_buttons toolbar_container toolbar_hairline toolbar_stub
+        toolbar_tablet_fixed_height_bg toolbar_tablet_layout ttc_toolbar_button"""
+    items = ''.join(f'    <item type="id" name="{name}" />\n'
+                    for name in names.split() if f'name="{name}"' not in text)
+    return once(text, '</resources>', items + '</resources>')
+
+
+def retire_window_resources(template, lint):
+    anchor = "    resource_exclusion_regex = common_resource_exclusion_regex"
+    extra = ''.join('\n    resource_exclusion_regex += "|/' + kind + '(-[^/]*)?/(' +
+                    '|'.join(RETIRED_UI[kind]) + ')[.]xml\\$"'
+                    for kind in ("layout", "drawable"))
+    # Lint inspects module sources before target-specific resource exclusions.
+    # Limit its upstream exceptions to exact orphan names at this revision.
+    tag = '  <issue id="UnusedResources">'
+    rules = '\n    <!-- Rainium omits the stock tabbed window at APK link time. -->'
+    for kind, names in RETIRED_UI.items():
+        rules += ('\n    <ignore regexp="The resource ' + chr(96) + 'R[.]' + kind + '[.](' +
+                  '|'.join(names) + ')' + chr(96) + ' appears to be unused"/>')
+    return once(template, anchor, anchor + extra), once(lint, tag, tag + rules)
+
+
+def window_contracts(tabbed, secondary, launcher, preload):
+    """Compile the upstream type references without a second browser implementation."""
+    # Chrome's multi-window code still uses these type tokens and constants.
+    # No concrete tabbed activity, UI initialization, or launch dispatch is needed.
+    def header(text):
+        return text[:text.index(";", text.index("package org.chromium.")) + 1]
+
+    constants = tabbed[tabbed.index("    public static final String MAIN_LAUNCHER_ACTIVITY_NAME"):
+                       tabbed.index("    private static final String TAG =")]
+    tabbed = header(tabbed) + """
+
+import org.chromium.build.annotations.NullMarked;
+import org.chromium.build.annotations.Nullable;
+import org.chromium.chrome.browser.app.ChromeActivity;
+import org.chromium.chrome.browser.compositor.layouts.LayoutManagerChrome;
+import org.chromium.chrome.browser.incognito_window.PreAttachIntentObserver;
+import org.chromium.chrome.browser.share.send_tab_to_self.SendTabToSelfBackPressHandler;
+import org.chromium.chrome.browser.tabmodel.SupportedProfileType;
+
+import java.util.Set;
+
+@NullMarked
+public abstract class ChromeTabbedActivity extends ChromeActivity implements PreAttachIntentObserver {
+""" + constants + """    public abstract int getWindowId();
+    public abstract boolean isIncognitoWindow();
+    @Override public abstract @SupportedProfileType int getSupportedProfileType();
+    public abstract void saveState();
+    public abstract LayoutManagerChrome getLayoutManager();
+    public abstract @Nullable SendTabToSelfBackPressHandler getSendTabToSelfBackPressHandler();
+}
+"""
+    secondary = header(secondary) + """
+
+public abstract class ChromeTabbedActivity2 extends ChromeTabbedActivity {}
+"""
+    launcher = header(launcher) + """
+
+public abstract class ChromeLauncherActivity extends android.app.Activity {}
+"""
+    # Warm the real window's class without constructing a detached activity.
+    preload = once(preload, '"org.chromium.chrome.browser.ChromeTabbedActivity$Preload"',
+                   '"silverpoetry.rainium.source.RainiumActivity"')
+    start = preload.index("                                // Create a throwaway instance of ChromeTabbedActivity.")
+    end = preload.index("                            } catch (ReflectiveOperationException e)", start)
+    preload = once(preload, preload[start:end],
+                   "                                chromeContext.getClassLoader().loadClass(sChromePreloadName);\n")
+    return tabbed, secondary, launcher, preload
+
+
+def patch_resume_intents(text):
+    """Web playback, projection, capture and device services share these builders."""
+    for method in ("createTrustedBringTabToFrontIntent", "createTrustedBringTabGroupToFrontIntent"):
+        start = text.index("public static Intent " + method + "(")
+        end = text.index("\n    }", start)
+        body = text[start:end]
+        routed = once(body, "Intent intent = new Intent(context, ChromeLauncherActivity.class);",
+                      """Intent intent = new Intent(context.getPackageName() + ".RESUME_TAB")
+                .setClassName(context, "silverpoetry.rainium.source.RainiumActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);""")
+        if "IntentUtils.addTrustedIntentExtras(intent);" not in routed:
+            raise ValueError("Missing validation of notification origin")
+        text = once(text, body, routed)
+    if "ChromeLauncherActivity.class" not in text:
+        text = text.replace("import org.chromium.chrome.browser.document.ChromeLauncherActivity;\n", "")
+    return text
+
+
+def patch_session_activity(text):
+    # The lock screen may only consult the session. Rebind the same immutable
+    # activity token when playback switches tabs, including service-less sessions.
+    text = once(text, "    @VisibleForTesting public @Nullable MediaSessionCompat mMediaSession;",
+                """    @VisibleForTesting public @Nullable MediaSessionCompat mMediaSession;
+    private @Nullable PendingIntentProvider mResumeTab;""")
+    text = once(text, "        mMediaNotificationInfo = mediaNotificationInfo;",
+                """        mMediaNotificationInfo = mediaNotificationInfo;
+        mResumeTab = mediaNotificationInfo.contentIntent == null ? null
+                : PendingIntentProvider.getActivity(
+                        getContext(), mediaNotificationInfo.instanceId,
+                        mediaNotificationInfo.contentIntent, PendingIntent.FLAG_UPDATE_CURRENT
+                                | IntentUtils.getPendingIntentMutabilityFlag(false));""")
+    start = text.index("        if (mMediaNotificationInfo.contentIntent != null) {")
+    end = text.index("\n        }", start) + len("\n        }")
+    if "mNotificationBuilder.setContentIntent(" not in text[start:end]:
+        raise ValueError("Unexpected media notification builder")
+    text = once(text, text[start:end],
+                "        if (mResumeTab != null) mNotificationBuilder.setContentIntent(mResumeTab);")
+    text = once(text, "        if (mMediaSession == null) mMediaSession = createMediaSession();",
+                """        if (mMediaSession == null) mMediaSession = createMediaSession();
+        mMediaSession.setSessionActivity(
+                mResumeTab == null ? null : mResumeTab.getPendingIntent());""")
+    return once(text, "            mMediaSession.setCallback(null);",
+                """            mMediaSession.setSessionActivity(null);
+            mMediaSession.setCallback(null);""")
+
+
+def patch_player_ownership(text):
+    """Only the native player's source tab yields its playback card, never other tabs."""
+    text = once(text, "    @VisibleForTesting\n    MediaSessionTabHelper(Tab tab) {", """    private boolean mRainiumPlayerActive;
+    private @Nullable MediaNotificationInfo mDeferredPlayback;
+
+    public void setRainiumPlayerActive(boolean active) {
+        if (mRainiumPlayerActive == active) return;
+        mRainiumPlayerActive = active;
+        if (active) {
+            hideMediaNotification();
+            return;
+        }
+        MediaNotificationInfo current = mDeferredPlayback;
+        mDeferredPlayback = null;
+        if (mTab != null && current != null && !current.isPaused) {
+            showMediaNotification(current);
+        }
+    }
+
+    @VisibleForTesting
+    MediaSessionTabHelper(Tab tab) {""")
+    text = once(text, "        ChromeMediaNotificationManager.show(notificationInfo);", """        if (mRainiumPlayerActive) {
+            mDeferredPlayback = notificationInfo;
+            return;
+        }
+        ChromeMediaNotificationManager.show(notificationInfo);""")
+    text = once(text, "    public void hideMediaNotification() {", """    public void hideMediaNotification() {
+        mDeferredPlayback = null;""")
+    return once(text, "    public void activateAndroidMediaSession() {", """    public void activateAndroidMediaSession() {
+        if (mRainiumPlayerActive) return;""")
+
+
+def patch_window_entries(text):
+    """Retire the upstream launchers from shipping manifests, including warm task aliases."""
+    host = 'silverpoetry.rainium.source.RainiumActivity'
+    def activity(name):
+        start = text.index('<activity android:name="' + name + '"')
+        end = text.index("</activity>", start) + len("</activity>")
+        return text[start:end]
+
+    def alias(name):
+        return (f'<activity-alias android:name="{name}"\n'
+                f'            android:targetActivity="{host}" android:exported="false" />')
+
+    # An alias may only target an activity declared earlier in the file. Existing
+    # system PendingIntents retain their component name across an app upgrade.
+    launcher = 'org.chromium.chrome.browser.document.ChromeLauncherActivity'
+    text = once(text, '        ' + activity(launcher) + '\n', '')
+    start = text.index('<activity android:name="' + host + '"')
+    owner = text[start:text.index('/>', start) + 2]
+    text = once(text, owner, owner + '\n        ' + alias(launcher))
+    text = once(text, f'android:targetActivity="{launcher}"', f'android:targetActivity="{host}"')
+    tabs = "org.chromium.chrome.browser.ChromeTabbedActivity"
+    tabbed = activity(tabs)
+    # Jinja also references the shared attribute blocks from non-tab activities.
+    blocks = re.findall(r'{% block \w+ %}.*?{% endblock %}', tabbed, re.S)
+    if not any("block chrome_activity_common " in block for block in blocks):
+        raise ValueError("Missing shared activity attributes")
+    shared = "{% set _rainium_shared_blocks %}\n" + "\n".join(blocks) + "\n{% endset %}"
+    text = once(text, tabbed, shared + "\n        " + alias(tabs))
+    text = once(text, activity(tabs + "2"), alias(tabs + "2"))
+    search = "org.chromium.chrome.browser.searchwidget.SearchActivity"
+    text = once(text, activity(search), f'''<activity-alias android:name="{search}"
+            android:targetActivity="{host}" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.WEB_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>''')
+    return text
 
 
 def patch_embedded_manifest(text, extract=True):
@@ -2476,6 +2703,8 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[CONTENT_VIEW] = "de8f9b051e615543de8b330878e10c249ffeaf82dcc0685af8af4566a4e73f50"
     lab.PINS[EDGE_NATIVE] = "3a31c4542a5398bde29f46738ec2ff3f8ae63287f1704bf3f41cf311371b290c"
     lab.PINS[LIFECYCLE] = "720be7fbde8517c0bda4c805320f958930954bdfe197c70dcfda291727e83f44"
+    lab.PINS[WINDOW_IDS] = "857f612c00ba59d15d458b01770171737fef84474407577cb1fdfe83509903fb"
+    lab.PINS[LINT_CONFIG] = "3d3a87fa1250783c9003fe8f070315d20644b7a5d89854d69d3af9ef4c3e51ba"
     lab.PINS[APK_TEMPLATE] = "b46ba22bb583fd7cb88c14f9b0ff4053cdf3e20cac56889f46024decab487d6b"
     lab.PINS.update({
         "third_party/blink/renderer/platform/widget/input/main_thread_event_queue.cc":
@@ -2534,6 +2763,12 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[ENGINE_NATIVE] = "bd67a7af2ccfd8a96eea631d143c743fa8ef9fa61e0441617242b03c4749cdf5"
     lab.PINS[ENGINE_JAVA] = "1e8b1832a06501c2a2cf3e709ca1ab96c0bf3473483663ed2440aa3c55bc167f"
     lab.PINS["chrome/VERSION"] = "6997f8b8c040ba10376f534d95ce9f7cad47c2abf4da75e7131df9a5d537db18"
+    lab.PINS[ACTIVITY2] = "6152b6f505c3e817451a48c81f596641f498516984e20e8fd43f2e96ecaff295"
+    lab.PINS[CHROME_LAUNCHER] = "d2b6812f5d5703b293fcc0d5c9ec5cffc2b8af8c655294d46832354934d42aab"
+    lab.PINS[PRELOAD_APP] = "8e8e95624f119e3308d430fe825abee5393590a4e31bbf79bc7afcb5d44fc5a1"
+    lab.PINS[INTENT_HANDLER] = "20a957483455db9a7f65f11ebce64463380c0eb30ac9fde39a1bde2a57c382ec"
+    lab.PINS[MEDIA_TAB] = "0d96b8a5a3959c19eaff10bc2001b6d35a285a5746a28c9bbad54c95094ab595"
+    lab.PINS[MEDIA_CARD] = "3e7ac4033b00855bb738f88387921d03b50ab15c5f7d5d998405ffc70a793e8e"
     base = {name: lab.upstream(name) for name in lab.PINS}
     expected = {}
     if previous:
@@ -2569,6 +2804,12 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     if embedded:
         gn = patch_delivery(gn, extract, release)
     template = base[APK_TEMPLATE]
+    lint = base[LINT_CONFIG]
+    changes[Path(WINDOW_IDS)] = (
+        retain_window_ids(base[WINDOW_IDS]) if embedded else base[WINDOW_IDS]).encode()
+    if embedded:
+        template, lint = retire_window_resources(template, lint)
+    changes[Path(LINT_CONFIG)] = lint.encode()
     if localized:
         gn, template = patch_locale_targets(gn, template)
     android = Path("chrome/android")
@@ -2662,8 +2903,15 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         changes[manifest] = once(changes[manifest].decode(),
             "{% block application_label %}Rainium{% endblock %}",
             "{% block application_label %}Rainium 预览{% endblock %}").encode()
+    for path in (ACTIVITY2, CHROME_LAUNCHER, PRELOAD_APP, INTENT_HANDLER, MEDIA_TAB):
+        changes[Path(path)] = base[path].encode()
+    changes[Path(MEDIA_CARD)] = base[MEDIA_CARD].encode()
     if embedded:
-        changes[manifest] = patch_embedded_manifest(changes[manifest].decode(), extract).encode()
+        changes[Path(INTENT_HANDLER)] = patch_resume_intents(base[INTENT_HANDLER]).encode()
+        changes[Path(MEDIA_TAB)] = patch_player_ownership(base[MEDIA_TAB]).encode()
+        changes[Path(MEDIA_CARD)] = patch_session_activity(base[MEDIA_CARD]).encode()
+        window = patch_embedded_manifest(changes[manifest].decode(), extract)
+        changes[manifest] = patch_window_entries(window).encode()
         # Limit package visibility to the two intents the downloader picker sends.
         queries = '''        <intent>
           <action android:name="android.intent.action.VIEW" />
@@ -2682,9 +2930,12 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
                                  queries + "      </queries>").encode()
         # No product window attached inside the upstream tabbed activity. Revert
         # the toolbar, strip, NTP, overview and system bar overrides as a group.
-        for path in (lab.ACTIVITY, NATIVE_PAGE, TOOLBAR, PHONE_LAYOUT, HUB_LAYOUT, STATUS,
+        for path in (NATIVE_PAGE, TOOLBAR, PHONE_LAYOUT, HUB_LAYOUT, STATUS,
                      NAVIGATION, LAYOUT, BOTTOM, CONTROLS):
             changes[Path(path)] = base[path].encode()
+        entries = (lab.ACTIVITY, ACTIVITY2, CHROME_LAUNCHER, PRELOAD_APP)
+        for path, source in zip(entries, window_contracts(*(base[p] for p in entries)), strict=True):
+            changes[Path(path)] = source.encode()
     for path, patch in (
         ("third_party/blink/renderer/platform/widget/input/main_thread_event_queue.cc",
          patch_touch_queue),

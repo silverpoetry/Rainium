@@ -34,6 +34,7 @@ import org.chromium.chrome.browser.download.items.OfflineContentAggregatorNotifi
 import org.chromium.chrome.browser.app.tabmodel.AsyncTabParamsManagerSingleton;
 import org.chromium.chrome.browser.app.tabmodel.HeadlessBrowserControlsStateProvider;
 import org.chromium.chrome.browser.app.tabwindow.TabWindowManagerSingleton;
+import org.chromium.chrome.browser.IntentHandler;
 import org.chromium.chrome.browser.flags.ActivityType;
 import org.chromium.chrome.browser.init.ChromeBrowserInitializer;
 import org.chromium.chrome.browser.printing.TabPrinter;
@@ -251,10 +252,26 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
 
     private @Nullable Tab receive(Intent intent) {
         if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;
-        if (Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType())) {
+        // Old notifications may still name the internal launcher alias. Never accept
+        // a tab id from the public VIEW/SEND contract or replay a URL on a missing tab.
+        if ((getPackageName() + ".RESUME_TAB").equals(intent.getAction())
+                || intent.getAction() == null) {
+            if (intent.getComponent() != null
+                    && (RainiumActivity.class.getName().equals(intent.getComponent().getClassName())
+                            || "org.chromium.chrome.browser.document.ChromeLauncherActivity"
+                                    .equals(intent.getComponent().getClassName()))
+                    && IntentHandler.wasIntentSenderChrome(intent)) {
+                int id = IntentHandler.getBringTabToFrontId(intent);
+                if (id != Tab.INVALID_TAB_ID) mHost.resumeFromSystem(id);
+            }
+            return null;
+        }
+        boolean search = Intent.ACTION_WEB_SEARCH.equals(intent.getAction());
+        if (search || (Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType()))) {
             String text;
             try {
-                var value = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                var value = intent.getCharSequenceExtra(
+                        search ? android.app.SearchManager.QUERY : Intent.EXTRA_TEXT);
                 if (value == null || value.length() > 8192) return null;
                 text = silverpoetry.rainium.SourceWindow.Companion.sharedText(value.toString());
             } catch (android.os.BadParcelableException | ClassCastException e) {

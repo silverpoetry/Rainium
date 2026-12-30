@@ -18,6 +18,8 @@ interface VideoOutput : AutoCloseable {
 }
 
 interface SourceTabs {
+    /** While the player owns system controls, suppress the originating tab's second card. */
+    fun playerSession(active: Boolean) {}
     fun videoOutput(address: String, id: Int): VideoOutput?
     fun attach(window: SourceViewport)
     fun detach()

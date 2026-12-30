@@ -1,9 +1,12 @@
 package silverpoetry.rainium.window
 
+import android.app.PendingIntent
+import android.content.Intent
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import silverpoetry.rainium.player.PlayerControls
@@ -26,10 +29,11 @@ internal class WindowMedia(private val change: (MediaController?) -> Unit) {
 /** Only regular tabs publish a media session. Metadata and playback state have separate lifetimes. */
 @Composable
 internal fun SystemPlayback(player: PlayerControls, frames: State<PlayerFrame?>, card: MediaCard, bind: WindowMedia) {
+    val activity = LocalActivity.current ?: return
     val context = LocalContext.current.applicationContext
     val current by frames
     val info by rememberUpdatedState(card)
-    LaunchedEffect(player, context, bind) {
+    LaunchedEffect(player, activity, context, bind) {
         val session = try {
             MediaSession(context, "Video")
         } catch (_: RuntimeException) {
@@ -38,6 +42,14 @@ internal fun SystemPlayback(player: PlayerControls, frames: State<PlayerFrame?>,
         }
         val controller = session.controller
         try {
+            // The system can open the media card without ever opening the notification.
+            // Reuse the player window without putting its URL or metadata into an intent.
+            val resume = Intent(context, activity.javaClass)
+                .setAction(Intent.ACTION_MAIN)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            session.setSessionActivity(PendingIntent.getActivity(context, 0, resume,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             session.setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = player.setPlaying(true)
                 override fun onStop() = player.close()
@@ -81,6 +93,7 @@ internal fun SystemPlayback(player: PlayerControls, frames: State<PlayerFrame?>,
                 }
             }
         } finally {
+            session.setSessionActivity(null)
             session.setCallback(null)
             session.release()
             bind.detach(controller)

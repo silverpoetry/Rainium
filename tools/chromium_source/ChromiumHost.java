@@ -8,6 +8,7 @@ import android.view.ViewGroup;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.cc.mojom.RootScrollOffsetUpdateFrequency;
 import org.chromium.chrome.browser.common.ChromeIsolatedWorldIds;
+import org.chromium.chrome.browser.media.ui.MediaSessionTabHelper;
 import org.chromium.chrome.browser.tab.TabObserver;
 import org.chromium.components.find_in_page.FindInPageBridge;
 import org.chromium.components.find_in_page.FindNotificationDetails;
@@ -120,6 +121,7 @@ public final class ChromiumHost implements SourceTabs {
     private boolean mRestoreSurface = true;
     private final Runnable mSyncSurface = this::syncSurface;
     private boolean mScrolling;
+    private @Nullable MediaSessionTabHelper mPlayerTab;
     private @Nullable Tab mFinding;
     private @Nullable FindInPageBridge mFind;
     private @Nullable WebContents mFindPage;
@@ -179,6 +181,7 @@ public final class ChromiumHost implements SourceTabs {
     }
 
     public void destroy() {
+        playerSession(false);
         if (mSession != null) mSession.close();
         mWindow.close();
     }
@@ -554,6 +557,19 @@ public final class ChromiumHost implements SourceTabs {
         mPort.newTab(privateMode);
     }
 
+    /** Return to an existing tab without recreating a player or reloading the document. */
+    void resumeFromSystem(int key) {
+        Tab tab = mSelector.getTabById(key);
+        Tab visible = current();
+        if (tab == null || !live(tab)) return;
+        // A system card cannot reveal a background private window from regular mode.
+        if (tab.isOffTheRecord() && (visible == null || !visible.isOffTheRecord())) return;
+        if (tab != visible) {
+            mWindow.dismissOverlays();
+            select(key);
+        }
+    }
+
     @Override
     public void select(int key) {
         Tab tab = mSelector.getTabById(key);
@@ -715,6 +731,16 @@ public final class ChromiumHost implements SourceTabs {
         var frame = page.getMainFrame();
         frame.insertVisualStateCallback(ok -> done.accept(
                 ok && currentPage() == page && page.getMainFrame() == frame));
+    }
+
+    @Override public void playerSession(boolean active) {
+        Tab tab = active ? current() : null;
+        MediaSessionTabHelper next = tab == null ? null : MediaSessionTabHelper.from(tab);
+        if (mPlayerTab == next) return;
+        // A minimized player can outlive a tab switch. Release the original owner.
+        if (mPlayerTab != null) mPlayerTab.setRainiumPlayerActive(false);
+        mPlayerTab = next;
+        if (next != null) next.setRainiumPlayerActive(true);
     }
 
     @Override public @Nullable VideoOutput videoOutput(String address, int id) {

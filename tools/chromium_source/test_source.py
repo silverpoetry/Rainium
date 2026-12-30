@@ -560,6 +560,68 @@ bool SelectionPopupController::ShowSelectionMenu(
             with self.assertRaises(ValueError):
                 patch("unexpected upstream version")
 
+    def test_return_intents_require_trusted_origin_and_reuse_a_single_token(self):
+        def factory(name):
+            return f"""    public static Intent createTrustedBring{name}ToFrontIntent(int id) {{
+        Intent intent = new Intent(context, ChromeLauncherActivity.class);
+        IntentUtils.addTrustedIntentExtras(intent);
+        return intent;
+    }}
+"""
+        src = factory("Tab") + factory("TabGroup")
+        patched = apply_source.patch_resume_intents(src)
+        self.assertNotIn("ChromeLauncherActivity.class", patched)
+        for marker in (".RESUME_TAB", "RainiumActivity", "FLAG_ACTIVITY_SINGLE_TOP",
+                       "IntentUtils.addTrustedIntentExtras(intent)"):
+            self.assertEqual(patched.count(marker), 2)
+        with self.assertRaises(ValueError):
+            apply_source.patch_resume_intents(src.replace("IntentUtils.addTrustedIntentExtras(intent);", "", 1))
+        controller = apply_source.patch_session_activity("""
+    @VisibleForTesting public @Nullable MediaSessionCompat mMediaSession;
+        mMediaNotificationInfo = mediaNotificationInfo;
+        if (mMediaNotificationInfo.contentIntent != null) {
+            mNotificationBuilder.setContentIntent(oldToken);
+        }
+        if (mMediaSession == null) mMediaSession = createMediaSession();
+            mMediaSession.setCallback(null);
+""")
+        self.assertEqual(controller.count("PendingIntentProvider.getActivity("), 1)
+        for marker in ("mediaNotificationInfo.instanceId", "getPendingIntentMutabilityFlag(false)",
+                       "setContentIntent(mResumeTab)", "mResumeTab.getPendingIntent()",
+                       "mMediaSession.setSessionActivity(null)"):
+            self.assertIn(marker, controller)
+
+    def test_only_the_player_source_yields_its_media_card(self):
+        patched = apply_source.patch_player_ownership("""
+    @VisibleForTesting
+    MediaSessionTabHelper(Tab tab) {
+        ChromeMediaNotificationManager.show(notificationInfo);
+    public void hideMediaNotification() {
+    public void activateAndroidMediaSession() {
+""")
+        self.assertIn("mDeferredPlayback = notificationInfo;", patched)
+        self.assertIn("if (mRainiumPlayerActive) return;", patched)
+        self.assertIn("current != null && !current.isPaused", patched)
+        self.assertIn("hideMediaNotification();", patched)
+        self.assertNotIn("clearAll", patched)
+
+    def test_embedded_window_omits_upstream_ui_and_preloading(self):
+        header = "package org.chromium.chrome.browser;\n"
+        tabbed, secondary, launcher, preload = apply_source.window_contracts(
+            header + """    public static final String MAIN_LAUNCHER_ACTIVITY_NAME = "Main";
+    private static final String TAG = "Old";
+    void buildToolbar() {}""", header, header,
+            '"org.chromium.chrome.browser.ChromeTabbedActivity$Preload"\n'
+            '                                // Create a throwaway instance of ChromeTabbedActivity.\n'
+            '                                old.newInstance();\n'
+            '                            } catch (ReflectiveOperationException e)')
+        for window in (tabbed, secondary, launcher):
+            self.assertIn("public abstract class", window)
+            self.assertNotIn("buildToolbar", window)
+        self.assertIn("MAIN_LAUNCHER_ACTIVITY_NAME", tabbed)
+        self.assertIn("silverpoetry.rainium.source.RainiumActivity", preload)
+        self.assertNotIn("newInstance", preload)
+
     def test_activity_owns_one_window_across_resume(self):
         java = patch_activity("""
 import java.util.function.Supplier;

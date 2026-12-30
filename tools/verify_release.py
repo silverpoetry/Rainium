@@ -17,6 +17,48 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def verify_window(apk):
+    """Check linked components and compiled layouts, including renamed resource paths."""
+    host = "silverpoetry.rainium.source.RainiumActivity"
+    chrome = "org.chromium.chrome.browser."
+    tabs = chrome + "ChromeTabbedActivity"
+    legacy = {tabs, tabs + "2", chrome + "document.ChromeLauncherActivity"}
+    routes = {"com.google.android.apps.chrome.Main", "com.google.android.apps.chrome.IntentDispatcher",
+              chrome + "searchwidget.SearchActivity", chrome + "document.PdfLauncherActivityAlias"}
+    tree = subprocess.check_output(
+        ["aapt2", "dump", "xmltree", str(apk), "--file", "AndroidManifest.xml"], encoding="utf-8")
+    components = {}
+    for chunk in re.split(r"(?m)^\s*E: ", tree):
+        kind = chunk.split(" ", 1)[0]
+        if kind not in {"activity", "activity-alias"}:
+            continue
+        attrs = dict(re.findall(r'[:/](name|targetActivity|exported)\b[^=\n]*="?([^"\s]+)', chunk))
+        name = attrs["name"]
+        require(name not in components, "Duplicate activity " + name)
+        require(attrs.get("targetActivity") not in legacy, "Alias targets upstream window " + name)
+        components[name] = (kind, attrs)
+    require(components.get(host, (None,))[0] == "activity", "Missing Rainium window")
+    for name in legacy | routes:
+        kind, attrs = components.get(name, (None, {}))
+        require(kind == "activity-alias" and attrs.get("targetActivity") == host,
+                "Unexpected launch target for " + name)
+        if name in legacy:
+            require(attrs.get("exported") == "false", "Exposed internal launcher " + name)
+
+    # APK resource names can be obfuscated. The inflater still needs the actual view classes.
+    # Custom tabs share a container class, but never use the full browser's two toolbars.
+    views = [chrome + "toolbar.top." + name for name in ("ToolbarPhone", "ToolbarTablet")]
+    markers = tuple(v.encode(codec) for v in views for codec in ("utf-8", "utf-16-le"))
+    with ZipFile(apk) as archive:
+        for name in archive.namelist():
+            if name.startswith("res/") and name.endswith(".xml"):
+                layout = archive.read(name)
+                require(not any(marker in layout for marker in markers), "Stock toolbar in " + name)
+            elif re.fullmatch(r"classes\d*\.dex", name):
+                require(b"ChromeTabbedActivity$Preload;" not in archive.read(name),
+                        "Stock browser preloader still present")
+
+
 def verify(folder, tag, commit, *, current=False):
     require(re.fullmatch(r"v\d+\.\d+\.\d+([.-][a-zA-Z0-9]+)*", tag), "Unexpected tag")
     require(re.fullmatch(r"[a-f0-9]{40}", commit), "Expected a full Git commit")
@@ -64,6 +106,8 @@ def verify(folder, tag, commit, *, current=False):
         require(re.fullmatch(expected, name) and f"versionName='{name}'" in badging.splitlines()[0]
                 and code and int(code[1]) == info["versionCode"] > 815411274,
                 "APK version does not match the release")
+        if info["versionCode"] >= 815411291:
+            verify_window(apk)
         if current:
             release = Path(__file__).resolve().parents[1] / "core/browser/src/main/java/silverpoetry/rainium/browser/RainiumRelease.kt"
             config = {line.strip() for line in release.read_text(encoding="utf-8").splitlines()}

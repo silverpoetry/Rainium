@@ -1,5 +1,10 @@
 # 更新日志
 
+## [v0.1.0-preview.7+2](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.7)
+
+- 从超级岛、锁屏或通知打开正在播放的视频时，回到 Rainium 的原标签页或智能播放器。切换到智能播放器后，原网页不再同时保留一张暂停的媒体卡片。
+- 从正式构建中移除上游标签窗口的实现、预加载代码和手机、平板工具栏布局。由 Rainium 统一接收旧版通知、网页链接和系统搜索请求。
+
 ## [v0.1.0-preview.7+1](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.7)
 
 - 重绘主页、前进后退、菜单和标签页图标，缩小标签计数框和卡片占位图。切换卡片时图标大小保持一致。详见[图标设计规范](docs/icon-design.md)。
