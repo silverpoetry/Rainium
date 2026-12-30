@@ -37,6 +37,8 @@ internal class ProfileLibrary(
     private val scope = CoroutineScope(parent.coroutineContext + job + Dispatchers.Main.immediate)
     private val edits = Channel<Unit>(Channel.CONFLATED)
     private val generation = AtomicLong()
+    // Only a completed scan in this live profile can establish a baseline for deletions.
+    private var observed = hashSetOf<Long>()
     private val historyEpoch = AtomicLong()
     private val log = profile.log
     private val refresh = Runnable { scope.launch { actions.libraryChanged(false) } }
@@ -78,15 +80,23 @@ internal class ProfileLibrary(
             }
         }
         if (!job.isActive || generation.get() != scan) return
-        val result = profile.books.mergeTree(rows, unavailable) { job.isActive && generation.get() == scan } ?: return
+        val result = profile.books.mergeTree(rows, unavailable, observed) {
+            job.isActive && generation.get() == scan
+        } ?: return
         if (!job.isActive) return
+        observed = rows.mapTo(hashSetOf()) { it.node }
         if (result.toLocal.isNotEmpty()) actions.libraryChanged(true)
         for (page in result.toTree.chunked(32)) {
             if (generation.get() != scan || !job.isActive) return
             val accepted = page.mapNotNull { write ->
                 engine.apply(write).takeIf { it > 0 }?.let { write to it }
             }
-            if (accepted.isNotEmpty()) profile.books.acknowledge(accepted)
+            if (accepted.isNotEmpty()) {
+                profile.books.acknowledge(accepted)
+                for ((write, node) in accepted) {
+                    if (write.value == null) observed.remove(node) else observed.add(node)
+                }
+            }
             if (page.size == 32) delay(16)
         }
     }

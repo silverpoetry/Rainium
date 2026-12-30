@@ -10,10 +10,16 @@ data class BookmarkEdits(val toTree: List<TreeWrite>, val toLocal: List<LocalWri
 /** Both sides may have changed while the window was closed. A URL may appear in several
  * Chromium folders. The local list represents one such node. Never sweep its siblings. */
 object BookmarkExchange {
-    fun plan(rows: List<SavedBookmark>, tree: List<TreeBookmark>, pairs: List<BookmarkPair>,
-             unavailable: Set<Long> = emptySet()): BookmarkEdits {
+    fun plan(rows: List<SavedBookmark>, tree: List<TreeBookmark>, stored: List<BookmarkPair>,
+             unavailable: Set<Long> = emptySet(), observed: Set<Long> = emptySet()): BookmarkEdits {
         val local = rows.associateBy { it.id }
         val nodes = tree.associateBy { it.node }
+        // Chromium may not have flushed its last changes before the previous process exited.
+        // On startup a missing (or recycled) node id proves neither deletion nor a URL edit.
+        // Reconcile those rows by URL like first use, including after a partial rebuild.
+        val pairs = stored.filter { pair ->
+            pair.node in observed || pair.node in unavailable || nodes[pair.node]?.value?.url == pair.url
+        }
         val linked = pairs.associateBy { it.local }
         val claimed = pairs.mapTo(hashSetOf()) { it.node }
         val reserved = rows.mapTo(hashSetOf()) { it.value.url }

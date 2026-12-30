@@ -11,7 +11,7 @@ private fun SQLiteDatabase.link(id: Long, revision: Long, node: Long, url: Strin
 }
 
 suspend fun LocalBookmarks.mergeTree(tree: List<TreeBookmark>, unavailable: Set<Long>,
-                                    current: () -> Boolean): BookmarkEdits? =
+                                    observed: Set<Long>, current: () -> Boolean): BookmarkEdits? =
     access { db ->
         db.execSQL("CREATE TABLE IF NOT EXISTS chromium_nodes(local_id INTEGER PRIMARY KEY, " +
             "revision INTEGER NOT NULL, node_id INTEGER UNIQUE NOT NULL, url TEXT NOT NULL)")
@@ -24,7 +24,7 @@ suspend fun LocalBookmarks.mergeTree(tree: List<TreeBookmark>, unavailable: Set<
             while (cursor.moveToNext()) pairs.add(BookmarkPair(cursor.getLong(0), cursor.getLong(1),
                 cursor.getLong(2), cursor.getString(3)))
         }
-        val edits = BookmarkExchange.plan(local, tree, pairs, unavailable)
+        val edits = BookmarkExchange.plan(local, tree, pairs, unavailable, observed)
         if (!current()) return@access null
         db.beginTransaction()
         try {
