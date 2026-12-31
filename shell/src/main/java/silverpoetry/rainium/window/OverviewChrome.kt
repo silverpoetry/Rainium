@@ -1,5 +1,7 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.LocalLiquidGlass
+import silverpoetry.rainium.design.LocalGlassSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -94,8 +96,10 @@ internal fun BoxScope.OverviewChrome(
         }
     }
     if (!tablet && !searching) {
-        Row(Modifier.align(Alignment.BottomCenter).widthIn(max = span + 136.dp).fillMaxWidth().then(track),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val liquid = LocalLiquidGlass.current && LocalGlassSource.current != null
+        val gap = if (liquid) 16.dp else 8.dp
+        Row(Modifier.align(Alignment.BottomCenter).widthIn(max = span + 120.dp + gap * 2).fillMaxWidth().then(track),
+            horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
             create()
             BrowserSegments(groups, index, group, Modifier.weight(1f))
             finish()

@@ -29,7 +29,9 @@ private val LocalGlassHeader = staticCompositionLocalOf { false }
 
 @Composable
 fun PreferenceBarButton(onClick: () -> Unit, content: @Composable () -> Unit) {
-    if (LocalGlassHeader.current) GlassIconButton(onClick = onClick, content = content)
+    if (LocalGlassHeader.current && LocalLiquidGlass.current && LocalGlassSource.current != null) {
+        FloatingIcon(onClick, Modifier.size(44.dp), content = content)
+    } else if (LocalGlassHeader.current) GlassIconButton(onClick = onClick, content = content)
     else IconButton(onClick = onClick, content = content)
 }
 
@@ -74,10 +76,9 @@ fun PreferenceScaffold(
         val frame = Modifier.fillMaxSize().then(if (behavior == null) Modifier else
             Modifier.nestedScroll(behavior.nestedScrollConnection))
         if (scrollState != null && glassEnabled && supportsGlass()) {
-            // The settings canvas is surfaceContainerLow. Fade rows into that same
-            // color, including in dark mode. Only glass buttons sample the list.
+            val liquid = LocalLiquidGlass.current
             val paper = MaterialTheme.colorScheme.surfaceContainerLow
-            val buttons = if (navigation != null || actions != null) {
+            val buttons = if (liquid || navigation != null || actions != null) {
                 rememberLayerBackdrop(backgroundColor = paper)
             } else null
             val fade = remember(paper) {
@@ -94,13 +95,12 @@ fun PreferenceScaffold(
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 contentWindowInsets = WindowInsets(0),
                 topBar = {
-                    CompositionLocalProvider(LocalGlassHeader provides true) {
+                    CompositionLocalProvider(LocalGlassHeader provides true,
+                        LocalGlassSource provides if (liquid && buttons != null) remember(buttons) { GlassSource(buttons) } else null) {
                         GlassTopAppBar(
                             title = title, expandable = large, scrollBehavior = behavior,
                             defaultWindowInsetsPadding = true,
-                            // Progressive blur bypasses the band's brush and smears
-                            // the departing section label across the header.
-                            backdrop = buttons, progressiveBlur = false,
+                            backdrop = buttons, progressiveBlur = liquid,
                             bandBrush = fade, bandOverhang = 22.dp,
                             isContentScrolled = scrollState.canScrollBackward,
                             navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },

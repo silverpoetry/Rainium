@@ -1,5 +1,10 @@
 package silverpoetry.rainium.design
 
+import androidx.compose.material3.Scaffold
+import androidx.compose.ui.graphics.Color
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import silverpoetry.rainium.design.liquid.IosLiquidGlassNavigationBar
+import silverpoetry.rainium.design.liquid.LiquidTab
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -28,6 +33,9 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/** The list extends under the floating controls, while the first row keeps its original position. */
+val LocalLibraryOverlap = staticCompositionLocalOf { 0.dp }
+
 /** One nested scroll connection per page. The field and large title move together.
  * The pinned toolbar never takes ownership of the collapsible state's range. */
 @Composable
@@ -53,28 +61,10 @@ fun LibraryScaffold(
     val miuix = LocalMiuix.current
     val colors = MaterialTheme.colorScheme
     val label = selection ?: if (collapsed) title else ""
-    Column(Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection)) {
-        if (miuix) {
-            SmallTopAppBar(title = label, color = colors.background, titleColor = colors.onSurface,
-                defaultWindowInsetsPadding = true, navigationIconPadding = 12.dp, actionIconPadding = 12.dp,
-                navigationIcon = { navigation(compact) },
-                actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically) { actions(compact) } })
-        } else {
-            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                .padding(horizontal = 4.dp).heightIn(min = 52.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                navigation(false)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(label, style = MaterialTheme.typography.titleLarge)
-                }
-                actions(false)
-            }
-        }
-
+    val rows: @Composable (Modifier) -> Unit = { viewport ->
         // Both children have constant constraints throughout a drag. Only placement
         // changes, including while entering selection. Never resize the sibling page.
-        Layout(modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(), content = {
+        Layout(modifier = viewport, content = {
             Column(Modifier.fillMaxWidth().onSizeChanged {
                 val fraction = state.collapsedFraction
                 state.heightOffsetLimit = -it.height.toFloat()
@@ -99,6 +89,52 @@ fun LibraryScaffold(
             }
         }
     }
+    if (miuix && LocalLiquidGlass.current && !selecting && supportsGlass()) {
+        val source = rememberGlassSource { drawRect(colors.background) }
+        Scaffold(
+            modifier = Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection),
+            containerColor = Color.Transparent, contentColor = colors.onSurface, contentWindowInsets = WindowInsets(0),
+            topBar = {
+                CompositionLocalProvider(LocalGlassSource provides source) {
+                    GlassTopAppBar(
+                        title = label, isContentScrolled = collapsed, expandable = false,
+                        backdrop = source.layer, progressiveBlur = true,
+                        navigationIcon = { navigation(true) },
+                        actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically) { actions(true) } },
+                    )
+                }
+            },
+        ) { padding ->
+            val top = padding.calculateTopPadding()
+            CompositionLocalProvider(LocalLibraryOverlap provides top) {
+                val clip = if (hidden) Modifier else Modifier.clipToBounds()
+                rows(Modifier.fillMaxSize().glassSource(source).padding(top = top).then(clip))
+            }
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection)) {
+        if (miuix) {
+            SmallTopAppBar(title = label, color = colors.background, titleColor = colors.onSurface,
+                defaultWindowInsetsPadding = true, navigationIconPadding = 12.dp, actionIconPadding = 12.dp,
+                navigationIcon = { navigation(compact) },
+                actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically) { actions(compact) } })
+        } else {
+            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .padding(horizontal = 4.dp).heightIn(min = 52.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                navigation(false)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(label, style = MaterialTheme.typography.titleLarge)
+                }
+                actions(false)
+            }
+        }
+
+        rows(Modifier.fillMaxWidth().weight(1f).clipToBounds())
+    }
 }
 
 /** This bar owns the indicator springs and drag interaction. The caller owns
@@ -108,13 +144,24 @@ fun LibraryGlassBar(
     history: Boolean, onSwitch: (Boolean) -> Unit, onSearch: () -> Unit,
     modifier: Modifier = Modifier, searchIcon: @Composable () -> Unit,
 ) {
+    val backdrop = LocalGlassSource.current?.layer
+    if (LocalLiquidGlass.current && backdrop != null) {
+        val tabs = remember {
+            listOf(LiquidTab("书签", Icons.Filled.Bookmarks), LiquidTab("历史", Icons.Filled.WatchLater))
+        }
+        Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            IosLiquidGlassNavigationBar(tabs, if (history) 1 else 0, { onSwitch(it == 1) }, backdrop,
+                modifier = Modifier.weight(1f))
+            FloatingIcon(onSearch, modifier = Modifier.size(60.dp), content = searchIcon)
+        }
+        return
+    }
     val items = remember {
         listOf(
             GlassNavigationItem(Icons.Filled.Bookmarks, "书签"),
             GlassNavigationItem(Icons.Filled.WatchLater, "历史", contentDescription = "历史记录"),
         )
     }
-    val backdrop = LocalGlassSource.current?.layer
     GlassNavigationBar(
         items = items, selectedIndex = if (history) 1 else 0,
         onSelect = { onSwitch(it == 1) }, modifier = modifier,

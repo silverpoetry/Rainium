@@ -1,5 +1,10 @@
 # 更新日志
 
+## [v0.1.0-preview.11+2](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11)
+
+- 选择「液态玻璃」后，书签和历史的切换按钮在按下时会浮起、放大，松手后回到选中的位置。标签页分组也支持拖动切换。
+- 地址栏和主页搜索框改用 Miuix 早期 iOS 风格示例中的模糊和折射效果。列表滚动时，书签、历史记录和设置页的顶栏逐渐模糊。
+
 ## [v0.1.0-preview.11+1](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11)
 
 - 下载列表会显示本机图片、视频画面、音频封面和应用图标。读不到预览时显示文件类型。

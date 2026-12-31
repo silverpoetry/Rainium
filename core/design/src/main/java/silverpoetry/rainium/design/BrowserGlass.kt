@@ -1,5 +1,8 @@
 package silverpoetry.rainium.design
 
+import silverpoetry.rainium.design.liquid.IosLiquidGlassNavigationBar
+import silverpoetry.rainium.design.liquid.LiquidTab
+import silverpoetry.rainium.design.liquid.liquidSurface
 import android.os.Build
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
@@ -34,9 +37,6 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
-import top.yukonga.miuix.kmp.glass.GlassFloatingToolbarDefaults
-import top.yukonga.miuix.kmp.glass.glassPanel
-import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 /** Consumers live outside the recorded layer. A custom draw block supplies
@@ -79,12 +79,7 @@ fun FloatingSurface(modifier: Modifier, color: Color, content: @Composable () ->
     }
     val source = LocalGlassSource.current
     if (source != null && LocalLiquidGlass.current) {
-        // The stock floating toolbar deliberately disables refractive shading.
-        // Keep the content and the hit targets above a single MIUIX panel.
-        val shape = remember { GlassShape(32.dp) }
-        Box(modifier.glassPanel(source.layer, shape, style = toolbarStyle(),
-            material = toolbarMaterial(), stroke = GlassFloatingToolbarDefaults.stroke(),
-            shadow = controlShadow, shading = true)) { content() }
+        Box(modifier.liquidSurface(source.layer)) { content() }
         return
     }
     GlassFloatingToolbar(
@@ -107,11 +102,11 @@ fun NavigationSurface(
     modifier: Modifier, color: Color, liquid: Boolean,
     drag: () -> Float = { 0f }, content: @Composable () -> Unit,
 ) {
-    FloatingSurface(modifier, color) {
-        Box(Modifier.fillMaxSize()) {
-            if (liquid && LocalGlassSource.current != null) TravelingHighlight(drag)
-            content()
-        }
+    val source = LocalGlassSource.current
+    if (liquid && LocalLiquidGlass.current && source != null) {
+        Box(modifier.liquidSurface(source.layer, drag = drag)) { content() }
+    } else {
+        FloatingSurface(modifier, color) { Box(Modifier.fillMaxSize()) { content() } }
     }
 }
 
@@ -136,13 +131,9 @@ fun FloatingIcon(
 @Composable
 fun Modifier.browserGlass(shape: Shape, popup: Boolean = true): Modifier {
     val source = LocalGlassSource.current ?: return this
+    if (LocalLiquidGlass.current) return liquidSurface(source.layer, shape, popup)
     val visuals = if (popup) commandVisuals()
         else GlassPopupDefaults.visuals(style = toolbarStyle(), material = toolbarMaterial())
-    if (LocalLiquidGlass.current && shape is androidx.compose.foundation.shape.RoundedCornerShape) {
-        val glass = remember(shape) { GlassShape(shape.topStart, shape.topEnd, shape.bottomEnd, shape.bottomStart) }
-        return glassPanel(source.layer, glass, style = visuals.style, material = visuals.material,
-            stroke = visuals.stroke, shadow = visuals.shadow, shading = true)
-    }
     return then(glassSurface(source.layer, visuals)(shape))
 }
 
@@ -156,6 +147,13 @@ fun BrowserSegments(
     val source = LocalGlassSource.current
     val scheme = MaterialTheme.colorScheme
     if (source != null && Build.VERSION.SDK_INT >= 33) {
+        if (LocalLiquidGlass.current && labels.size > 1) {
+            IosLiquidGlassNavigationBar(
+                remember(labels) { labels.map { LiquidTab(it) } }, index, onSelect,
+                source.layer, height, modifier,
+            )
+            return
+        }
         GlassSegmentedTabRow(labels, index, onSelect, source.layer,
             modifier = modifier, height = height, selectedContentColor = scheme.onSurface,
             contentColor = scheme.onSurfaceVariant)

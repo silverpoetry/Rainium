@@ -169,17 +169,21 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                 }
             }
             if (!selecting) {
-                val fade = remember(paper) {
+                val liquid = LocalLiquidGlass.current && source != null
+                val fade = remember(paper, liquid) {
                     Brush.verticalGradient(listOf(paper.copy(alpha = 0f),
-                        paper.copy(alpha = .65f), paper.copy(alpha = .94f)))
+                        paper.copy(alpha = if (liquid) .14f else .65f),
+                        paper.copy(alpha = if (liquid) .52f else .94f)))
                 }
                 Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(fade)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).height(100.dp))
                 CompositionLocalProvider(LocalGlassSource provides source) {
+                    val safe = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    // The lens lifts past its track, even in a window without a gesture inset.
                     val bar = Modifier.align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                        .windowInsetsPadding(if (liquid) safe.union(WindowInsets(bottom = 12.dp)) else safe)
                         .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .widthIn(max = 240.dp).fillMaxWidth()
+                        .widthIn(max = if (liquid) 256.dp else 240.dp).fillMaxWidth()
                     // MIUIX settles against selectedIndex as soon as onSelect returns.
                     // Publish the tap now; search, focus and semantics stay with the landed pane.
                     val selected = indicator.selected(history)
@@ -287,7 +291,8 @@ internal fun CollectionPage(
                         }
                     }
                 }) {
-                content(LibraryBarSpace)
+                val lift = LocalLiquidGlass.current && LocalMiuix.current && !selecting && supportsGlass()
+                content(if (lift) 94.dp else LibraryBarSpace)
             }
         }
         if (selecting) {
@@ -307,6 +312,7 @@ internal fun CollectionPage(
 @Composable
 internal fun Modifier.libraryControl(compact: Boolean): Modifier {
     if (!compact || !LocalMiuix.current) return this
+    if (LocalLiquidGlass.current && LocalGlassSource.current != null) return browserGlass(CircleShape, popup = false)
     val paper = MaterialTheme.colorScheme.surface
     return drawBehind { drawCircle(paper, radius = 22.dp.toPx().coerceAtMost(size.minDimension / 2f)) }
 }
@@ -355,7 +361,7 @@ internal fun LibraryRows(
     content: LazyListScope.() -> Unit,
 ) {
     val miuix = LocalMiuix.current
-    val overlap = if (miuix && underCategories) 40.dp else 0.dp
+    val overlap = LocalLibraryOverlap.current + if (miuix && underCategories) 40.dp else 0.dp
     val surface = if (miuix) Modifier.librarySurface(state, overlap) else Modifier
     LazyColumn(Modifier.fillMaxWidth().scrollSemantics(state).then(surface), state = state,
         contentPadding = PaddingValues(top = topSpace + overlap, bottom = dockSpace + 8.dp),
@@ -366,7 +372,9 @@ internal fun LibraryRows(
 private fun Modifier.librarySurface(state: LazyListState, overlap: Dp): Modifier {
     val paper = collectionPaper()
     val card = MaterialTheme.colorScheme.surface
+    val bar = LocalLibraryOverlap.current
     val inset = with(LocalDensity.current) { overlap.roundToPx() }
+    val header = with(LocalDensity.current) { bar.roundToPx() }
     val ramp = with(LocalDensity.current) { 16.dp.roundToPx() }
     val distance by remember(state, inset, ramp) {
         derivedStateOf {
@@ -382,7 +390,7 @@ private fun Modifier.librarySurface(state: LazyListState, overlap: Dp): Modifier
         val height = (inset + ramp).toFloat().coerceAtMost(size.height)
         val fade = Brush.verticalGradient(
             0f to paper, .45f to paper.copy(alpha = .94f), .74f to paper.copy(alpha = .65f),
-            1f to paper.copy(alpha = 0f), endY = height,
+            1f to paper.copy(alpha = 0f), startY = header.toFloat(), endY = maxOf(header + 1f, height),
         )
         // Only the first few pixels of scroll change the drawing. No per-row
         // masking, offscreen blending or backdrop capture is needed.
@@ -391,7 +399,8 @@ private fun Modifier.librarySurface(state: LazyListState, overlap: Dp): Modifier
             val top = (inset - travel).coerceAtLeast(0).toFloat()
             drawRoundRect(card, Offset(0f, top), Size(size.width, size.height - top), radius)
             drawContent()
-            if (travel > 0) drawRect(fade, size = Size(size.width, height),
+            if (travel > 0 && (header == 0 || inset > header)) drawRect(fade,
+                topLeft = Offset(0f, header.toFloat()), size = Size(size.width, (height - header).coerceAtLeast(0f)),
                 alpha = (travel.toFloat() / ramp).coerceAtMost(1f))
         }
     }

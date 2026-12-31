@@ -101,6 +101,10 @@ class Notices:
             "以下列出由 Gradle 提供并接入 GN 构建的外部界面和媒体组件。"
             "相同的声明正文合并显示，原始来源分别列出。",
             "Chromium 及其自身依赖的声明见 chrome://credits/ 。", "",
+            "液态玻璃 · Miuix 示例，已针对 Rainium 修改",
+            "Copyright 2026, compose-miuix-ui contributors", "Apache-2.0",
+            "https://github.com/compose-miuix-ui/miuix/tree/2a19fa6d32c4fba58cf79a1e839beaa1ee7911a2/example/shared/src/commonMain/kotlin/component",
+            "Upstream · Kyant0/AndroidLiquidGlass · Apache-2.0", "https://github.com/Kyant0/AndroidLiquidGlass", "",
             "纸间阅读扩展 · Mozilla Readability 0.6.0", "Copyright (c) 2010 Arc90 Inc",
             "Apache-2.0", "https://github.com/mozilla/readability", "",
         ]
