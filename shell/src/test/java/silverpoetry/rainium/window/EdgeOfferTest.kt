@@ -19,5 +19,13 @@ class EdgeOfferTest {
         assertFalse(state.copy(selected = TabInfo(TabId(), BrowsingMode.PRIVATE)).extensionOfferPage())
         assertFalse(state.copy(address = state.address.replace(".com/", ".com.example/")).extensionOfferPage())
         assertFalse(state.copy(selected = null).extensionOfferPage())
+        val privatePage = state.copy(selected = TabInfo(TabId(), BrowsingMode.PRIVATE))
+        assertTrue(privatePage.storeNotice())
+        assertFalse(privatePage.extensionOfferPage())
+        assertFalse(privatePage.copy(address = "https://microsoftedge.microsoft.com/addons/").storeNotice())
+        val chrome = privatePage.copy(address = "https://chromewebstore.google.com/detail/test/$id")
+        assertTrue(chrome.storeNotice())
+        assertFalse(chrome.extensionOfferPage())
+        assertFalse(chrome.copy(connection = Connection.entries.first { it != Connection.ENCRYPTED }).storeNotice())
     }
 }

@@ -13,7 +13,7 @@ Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromi
 
 <a id="download"></a>
 
-**[下载最新版 · Android ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.10/Rainium-v0.1.0-preview.10-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.10)　[更新日志](CHANGELOG.md)
+**[下载最新版 · Android ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.11/Rainium-v0.1.0-preview.11-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11)　[更新日志](CHANGELOG.md)
 
 ## 在手机上
 
@@ -37,7 +37,7 @@ Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromi
 | :---: | :---: |
 | ![纸间阅读模式与排版选项](docs/assets/tablet-paper-large.png) | ![Rainium 播放器、时间轴与倍速控制](docs/assets/tablet-player.png) |
 
-**[扩展](docs/features.md#使用扩展)**　在「设置 → 扩展管理」查看权限和网站范围。点「扩展开发工具」可加载已解压的 Manifest V3 扩展。也可以从 [Microsoft Edge 加载项](docs/features.md#从-microsoft-edge-加载项安装)的详情页添加扩展。随浏览器启用的[纸间](examples/paper)可以把网页正文或选中文字排成一页，打开文章后点「菜单 → 纸间」即可阅读。无痕模式默认不运行扩展。可在扩展详情里单独允许，也可在「设置 → 隐私与数据 → 无痕模式」更改默认值。桌面扩展对移动设备、商店安装和特定 API 的要求不同，建议逐个验证。
+**[扩展](docs/features.md#使用扩展)**　在「设置 → 扩展管理」查看权限和网站范围。点「扩展开发工具」可加载已解压的 Manifest V3 扩展。也可以从 [Microsoft Edge 加载项](docs/features.md#从-microsoft-edge-加载项安装)的详情页添加扩展。随浏览器启用的[纸间](examples/paper)可以把网页正文或选中文字排成一页，打开文章后点「菜单 → 纸间」即可阅读。在「扩展管理 → 我的扩展」中，点扩展名称可设置允许访问的网站、开启用户脚本或撤销可选权限。无痕模式默认不运行扩展。可在扩展详情里单独允许，也可在「设置 → 隐私与数据 → 无痕模式」更改默认值。桌面扩展对移动设备、商店安装和特定 API 的要求不同，建议逐个验证。
 
 **[智能播放器](docs/features.md#智能播放器)**　先在网页中播放视频，再点浮动工具条上的「播放器」。同页有多个视频时可从「本页视频」选择。支持倍速、滑动调节、画中画及适用场景下的后台播放。网站鉴权、受保护媒体和部分直播流可能仍需网页原生播放器。
 

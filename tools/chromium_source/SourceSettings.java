@@ -66,14 +66,16 @@ final class SourceSettings implements SourceProfile {
     // Use Chromium's exact-origin setting for both the initial page and in-store navigations.
     // Never change global mode, explicit per-site choices or a managed profile.
     static void prepareStore(Profile profile, String address) {
-        if (profile.isOffTheRecord() || !address.startsWith("https://microsoftedge.microsoft.com/")
-                || ExtensionCatalog.identify(address) != ExtensionCatalog.EDGE) return;
+        if (profile.isOffTheRecord()) return;
+        ExtensionCatalog store = ExtensionCatalog.identify(address);
+        if (store == null) return;
+        String origin = "https://" + store.getDomain() + ":443";
         int type = ContentSettingsType.REQUEST_DESKTOP_SITE;
         GURL url = new GURL(address);
         if (!WebsitePreferenceBridge.isContentSettingManaged(profile, type)
                 && WebsitePreferenceBridge.isContentSettingGlobal(profile, type, url, url)) {
             WebsitePreferenceBridge.setContentSettingCustomScope(
-                    profile, type, "https://microsoftedge.microsoft.com:443", "*", ContentSetting.ALLOW);
+                    profile, type, origin, "*", ContentSetting.ALLOW);
         }
     }
 

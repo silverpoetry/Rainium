@@ -892,6 +892,15 @@ def patch_download_controller_java(text):
 
 
 def patch_download_route(text):
+    # Finishing an ordinary Android attachment must not consume the saved CRX in
+    # a desktop off-store installer. Keep webstore and transient tasks untouched.
+    anchor = "    scoped_refptr<CrxInstaller> installer("
+    text = once(text, anchor, """    if (!item->IsTransient() && item->GetURL().SchemeIsHTTPOrHTTPS() &&
+        item->GetFileNameToReportUser().MatchesExtension(FILE_PATH_LITERAL(".crx"))) {
+      return true;
+    }
+""" + anchor)
+
     anchor = "bool ChromeDownloadManagerDelegate::InterceptDownloadIfApplicable("
     return once(text, anchor, """bool ChromeDownloadManagerDelegate::OfferLinkDownload(
     content::WebContents* contents, const GURL& url) {
@@ -1443,6 +1452,8 @@ def patch_js_tab(text):
 # conversions and Chromium's install dialog. No web-exposed API is added.
 EXTENSION_UTIL = "chrome/browser/ui/android/extensions/java/src/org/chromium/chrome/browser/ui/extensions/ExtensionUtilBridge.java"
 EXTENSION_NATIVE = "chrome/browser/ui/android/extensions/extension_util_bridge.cc"
+OVERRIDE_DIALOG = "chrome/browser/ui/extensions/settings_overridden_dialog.cc"
+INSTALL_SUCCESS = "chrome/browser/extensions/extension_install_prompt.cc"
 INSTALL_ANDROID = "chrome/browser/ui/android/extensions/extension_install_dialog_view_android.cc"
 INSTALL_JAVA = EXTENSION_UTIL.replace("ExtensionUtilBridge", "ExtensionInstallDialogBridge")
 EXTENSION_PREFS = "extensions/browser/extension_prefs.cc"
@@ -1670,7 +1681,51 @@ def patch_extension_util(text):
 """)
 
 
+def patch_override(text):
+    # Keep Chromium's controller, including all three distinct outcomes.
+    key = "void ShowSettingsOverriddenDialog("
+    text = once(text, key, """bool HasRainiumOverrideWindow(gfx::NativeWindow parent);
+void ShowRainiumOverride(gfx::NativeWindow parent, const std::u16string& title,
+                         const std::u16string& message, const std::u16string& restore,
+                         const std::u16string& keep, base::OnceCallback<void(int)> done);
+
+""" + key)
+    key = "  auto dialog_delegate_unique ="
+    return once(text, key, """  if (HasRainiumOverrideWindow(parent)) {
+    ShowRainiumOverride(parent, show_params.dialog_title, show_params.message,
+        l10n_util::GetStringUTF16(IDS_EXTENSION_SETTINGS_OVERRIDDEN_DIALOG_CHANGE_IT_BACK),
+        l10n_util::GetStringUTF16(IDS_EXTENSION_SETTINGS_OVERRIDDEN_DIALOG_KEEP_IT),
+        base::BindOnce([](std::unique_ptr<SettingsOverriddenDialogController> owner, int result) {
+          owner->HandleDialogResult(result == 1 ? DialogResult::kChangeSettingsBack :
+                                    result == 2 ? DialogResult::kKeepNewSettings :
+                                                  DialogResult::kDialogDismissed);
+        }, std::move(controller)));
+    return;
+  }
+
+""" + key)
+
+
 def patch_install_scope(text):
+    key = '#include "ui/android/window_android.h"'
+    text = once(text, key, '#include "base/android/callback_android.h"\n#include "base/android/jni_string.h"\n' + key)
+    key = "DEFINE_JNI(ExtensionInstallDialogBridge)"
+    text = once(text, key, """namespace extensions {
+bool HasRainiumOverrideWindow(gfx::NativeWindow parent) {
+  return parent && Java_ExtensionInstallDialogBridge_canPresentOverride(
+      base::android::AttachCurrentThread(), parent);
+}
+
+void ShowRainiumOverride(gfx::NativeWindow parent, const std::u16string& title,
+                         const std::u16string& message, const std::u16string& restore,
+                         const std::u16string& keep, base::OnceCallback<void(int)> done) {
+  JNIEnv* env = base::android::AttachCurrentThread();
+  Java_ExtensionInstallDialogBridge_showOverride(env, parent, title, message, restore, keep,
+      base::android::ToJniCallback(env, std::move(done)));
+}
+}  // namespace extensions
+
+""" + key)
     key = '#include "extensions/common/extension.h"'
     text = once(text, key, key + """
 #include "extensions/common/manifest_handlers/permissions_parser.h"
@@ -1679,19 +1734,27 @@ def patch_install_scope(text):
     key = "  Java_ExtensionInstallDialogBridge_buildDialog("
     return once(text, key, """  const auto* extension = prompt_->extension();
   if (extension && extension->is_extension() && !prompt_->requires_parent_permission() &&
-      prompt_->type() == InstallPromptData::INSTALL_PROMPT &&
+      (prompt_->type() == InstallPromptData::INSTALL_PROMPT ||
+       prompt_->type() == InstallPromptData::PERMISSIONS_PROMPT ||
+       prompt_->type() == InstallPromptData::RE_ENABLE_PROMPT) &&
       !prompt_->GetAcceptButtonLabel().empty()) {
     const auto& required = PermissionsParser::GetRequiredPermissions(extension);
-    const auto apis = required.GetAPIsAsStrings();
+    const bool additional = prompt_->type() == InstallPromptData::PERMISSIONS_PROMPT;
+    auto apis = required.GetAPIsAsStrings();
     std::vector<std::string> sites;
-    for (const auto& pattern : required.effective_hosts())
-      sites.push_back(pattern.GetAsString());
+    if (additional) {
+      // Only show Chromium's actual incremental warnings in a runtime prompt.
+      apis.clear();
+    } else {
+      for (const auto& pattern : required.effective_hosts())
+        sites.push_back(pattern.GetAsString());
+    }
     Java_ExtensionInstallDialogBridge_installScope(
         env, java_object_, web_contents_ ? web_contents_->GetJavaWebContents()
                                         : base::android::ScopedJavaLocalRef<jobject>(),
         extension->id(), extension->VersionString(),
         std::vector<std::string>(apis.begin(), apis.end()), sites,
-        IncognitoInfo::IsIncognitoAllowed(extension));
+        !additional && IncognitoInfo::IsIncognitoAllowed(extension));
   }
 """ + key)
 
@@ -1700,15 +1763,31 @@ def patch_install_dialog(text):
     # Reuse the original JNI response and site-withholding control. The
     # enterprise, re-enable and optional runtime permission flows stay intact.
     key = "import org.chromium.ui.UiUtils;"
-    text = once(text, key, "import org.chromium.content_public.browser.WebContents;\n" + key)
+    text = once(text, key, "import org.chromium.base.Callback;\nimport org.chromium.content_public.browser.WebContents;\n" + key)
     key = "    private final Context mContext;"
     text = once(text, key, key + """
     public interface Presenter {
+        boolean presentOverride(String title, String message, String restore, String keep,
+                org.chromium.base.Callback<Integer> reply);
         boolean presentInstall(org.chromium.content_public.browser.@Nullable WebContents source,
                 String id, String version, Bitmap icon, String title, String positive, String negative,
                 String[] apis, String[] sites, java.util.List<String> warnings, boolean withhold,
                 boolean supportsPrivate, long guard, java.util.function.BiConsumer<Boolean, Boolean> respond);
     }
+    @CalledByNative
+    private static boolean canPresentOverride(@JniType("ui::WindowAndroid*") WindowAndroid window) {
+        return window.getActivity().get() instanceof Presenter;
+    }
+
+    @CalledByNative
+    private static void showOverride(@JniType("ui::WindowAndroid*") WindowAndroid window,
+            @JniType("std::u16string") String title, @JniType("std::u16string") String message,
+            @JniType("std::u16string") String restore, @JniType("std::u16string") String keep,
+            Callback<Integer> reply) {
+        if (!(window.getActivity().get() instanceof Presenter host)
+                || !host.presentOverride(title, message, restore, keep, reply)) reply.onResult(0);
+    }
+
     private org.chromium.content_public.browser.@Nullable WebContents mSource;
     private String mExtensionId = "";
     private String mExtensionVersion = "";
@@ -1803,6 +1882,7 @@ def patch_extension_native(text):
 #include "chrome/browser/extensions/extension_url_overrides.h"
 #include "base/android/path_utils.h"
 #include "extensions/browser/crx_installer.h"
+#include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/install/crx_install_error.h"
 #include "extensions/browser/install_prompt_data.h"
@@ -1875,8 +1955,13 @@ static void JNI_ExtensionUtilBridge_InstallPackage(
       CrxInstaller::OffStoreInstallAllowedFromSettingsPage);
   installer->set_install_immediately(true);
   installer->AddInstallerCallback(base::BindOnce(
-      [](base::OnceCallback<void(const base::android::JavaRef<jobject>&)> notify,
+      [](base::WeakPtr<Profile> owner, std::string key, bool from_file,
+         base::OnceCallback<void(const base::android::JavaRef<jobject>&)> notify,
          const std::optional<CrxInstallError>& error) {
+        if (!error && owner && extensions::ExtensionRegistry::Get(owner.get())->GetInstalledExtension(key)) {
+          extensions::ExtensionPrefs::Get(owner.get())->UpdateExtensionPref(
+              key, "rainium_install_source", base::Value(from_file ? "local" : "edge"));
+        }
         std::u16string result;
         if (error) {
           if (error->type() == CrxInstallErrorType::OTHER &&
@@ -1889,7 +1974,7 @@ static void JNI_ExtensionUtilBridge_InstallPackage(
         }
         std::move(notify).Run(base::android::ConvertUTF16ToJavaString(
             base::android::AttachCurrentThread(), result));
-      }, std::move(done)));
+      }, profile->GetWeakPtr(), id, local, std::move(done)));
   installer->InstallCrx(source);
 }
 
@@ -3848,6 +3933,8 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
             "193e6a0d88cd505eb683cba41d4509785e235310560d52b23c8bf394e0430972",
     })
     lab.PINS[HISTORY_TAB] = "f11b9146060c3aba25dcc893e61b10177f19e0fd2f9ed60a6c906596db094ad3"
+    lab.PINS[OVERRIDE_DIALOG] = "d1abcdb9e070c9366b0e2fb27867b793325d31e22ed09e8b77eca4cff477c704"
+    lab.PINS[INSTALL_SUCCESS] = "0fb04d8bc95c535ef3670214cbf55b16598378f665cf6d0b9bd0a496979a9fe6"
     lab.PINS[INSTALL_ANDROID] = "5b2ebe18fa3cde06bc225d4dccf3c3c6801ea5185e873d1c0010f8c72af4b4ec"
     lab.PINS[INSTALL_JAVA] = "a22171689a104bb321eb5b8e484edaa5e1eea9e60aa583b36f2383f28355e463"
     lab.PINS[EXTENSION_UTIL] = "d9da904d88ff7d780d3e7e0e9826ca4033c389129b61b859ac235c43e77f1d04"
@@ -3968,6 +4055,12 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
             base[BUNDLE_CHECK], changes.pop(folder / "builtin_identity.inc").decode()).encode(),
         Path(BUNDLE_LOCATION): patch_bundle_location(base[BUNDLE_LOCATION]).encode(),
         Path(HISTORY_TAB): (patch_history_tab(base[HISTORY_TAB]) if embedded else base[HISTORY_TAB]).encode(),
+        Path(INSTALL_SUCCESS): (once(base[INSTALL_SUCCESS],
+            "  install_ui_->OnInstallSuccess(extension, &icon_);",
+            "  if (extension && extension->is_extension()) SetSkipPostInstallUI(true);"
+            "\n  install_ui_->OnInstallSuccess(extension, &icon_);")
+            if embedded else base[INSTALL_SUCCESS]).encode(),
+        Path(OVERRIDE_DIALOG): (patch_override(base[OVERRIDE_DIALOG]) if embedded else base[OVERRIDE_DIALOG]).encode(),
         Path(INSTALL_ANDROID): (patch_install_scope(base[INSTALL_ANDROID]) if embedded else base[INSTALL_ANDROID]).encode(),
         Path(INSTALL_JAVA): (patch_install_dialog(base[INSTALL_JAVA]) if embedded else base[INSTALL_JAVA]).encode(),
         Path(EXTENSION_UTIL): patch_extension_util(base[EXTENSION_UTIL]).encode(),

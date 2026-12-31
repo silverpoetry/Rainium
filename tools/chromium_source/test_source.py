@@ -584,11 +584,24 @@ bool ChromeDownloadManagerDelegate::
         self.assertNotIn("getFileName", notice)
         self.assertNotIn("getOriginalUrl", notice)
 
+    def test_override_prompt_retains_native_decisions_and_fallback(self):
+        patched = apply_source.patch_override(
+            "void ShowSettingsOverriddenDialog(\n  auto dialog_delegate_unique =")
+        for token in ("kChangeSettingsBack", "kKeepNewSettings", "kDialogDismissed"):
+            self.assertEqual(patched.count("DialogResult::" + token), 1)
+        self.assertIn("std::move(controller)", patched)
+        self.assertLess(patched.index("if (HasRainiumOverrideWindow(parent))"),
+                        patched.index("auto dialog_delegate_unique"))
+
     def test_regular_install_uses_chromium_scope_and_result(self):
         scope = apply_source.patch_install_scope(
+            '#include "ui/android/window_android.h"\n'
+            'DEFINE_JNI(ExtensionInstallDialogBridge)\n'
             '#include "extensions/common/extension.h"\n'
             '  Java_ExtensionInstallDialogBridge_buildDialog(')
         for token in ("!prompt_->requires_parent_permission()", "InstallPromptData::INSTALL_PROMPT",
+                      "InstallPromptData::PERMISSIONS_PROMPT", "InstallPromptData::RE_ENABLE_PROMPT",
+                      "if (additional)", "apis.clear()", "!additional && IncognitoInfo",
                       "GetRequiredPermissions", "required.effective_hosts()", "IsIncognitoAllowed"):
             self.assertIn(token, scope)
         dialog = apply_source.patch_install_dialog(

@@ -7,7 +7,7 @@ class ExtensionInventoryTest {
     private val saved = PrivateExtension("a".repeat(32), "Paper", "1.2", PrivateExtension.Access.ALLOWED)
     private val record = listOf(saved.id, saved.version, "drp", "bundled", "storage", "tabs\nhistory",
         "storage\ntabs", "https://example.test/*", "*://example.org/*", "https://held.test/*",
-        "https://optional.test/*", "https://example.test/*", "allow", "Paper tools", "", "Writer")
+        "https://optional.test/*", "https://example.test/*", "allow", "Paper tools", "", "Writer", "", "", "all", "", "local", "", "")
 
     @Test fun breadthUsesHostPatternsAndActivePermissions() {
         assertEquals(AccessScope.LIMITED, AccessScope.of(listOf("storage"), emptyList()))
@@ -62,5 +62,43 @@ class ExtensionInventoryTest {
         val policy = record.toMutableList().apply { set(2, "") }
         val entry = requireNotNull(ExtensionInventory.decode(listOf("on") + policy, listOf(item))).items.single()
         assertFalse(entry.enabled || entry.canChange || entry.canRemove || entry.canAllowPrivate)
+    }
+    @Test fun independentGatesAndWarningReflectTheRegistry() {
+        val values = record.toMutableList().apply {
+            set(6, "userScripts\nstorage")
+            set(7, "file:///*\nhttps://active.test/*")
+            set(8, "file:///*")
+            set(16, "off")
+            set(17, "off")
+            set(18, "specific")
+            set(19, "https://active.test/*")
+            set(22, "warning")
+        }
+        fun read() = ExtensionInventory.decode(listOf("off") + values, listOf(saved))?.items?.single()
+        val entry = requireNotNull(read())
+        assertEquals(false, entry.userScripts)
+        assertEquals(setOf("storage"), entry.effectiveApis)
+        assertEquals(setOf("file:///*"), entry.restrictedFiles)
+        assertEquals(entry.grantedSites, entry.hosts)
+        assertTrue(entry.scripts.isEmpty())
+        assertEquals("warning", entry.warning)
+        assertEquals("local", entry.source)
+        values[17] = "on"
+        assertTrue("file:///*" in requireNotNull(read()).hosts)
+        assertFalse(requireNotNull(read()).userScripts!!)
+        values[16] = "invalid"
+        assertNull(read())
+        values[16] = "on"
+        values[19] = ""
+        assertNull(read())
+    }
+
+    @Test fun singleSiteGrantDoesNotExpandAUrlSilently() {
+        assertEquals("grant:https://example.org", ExtensionChange.grant(" example.org ")?.wire)
+        assertEquals("grant:http://localhost:3000/", ExtensionChange.grant("http://localhost:3000/")?.wire)
+        for (invalid in listOf("", "file:///test", "https://user@example.com", "*://example.com",
+            "https://example.com/?q=test", "https://localhost:65536", "https://bad.test/path",
+            "chrome://extensions", "*.example.com", "example.com#fragment", "example.com:"))
+            assertNull(ExtensionChange.grant(invalid))
     }
 }

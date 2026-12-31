@@ -206,7 +206,25 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
     @Override public boolean hasActivePopup() { return mPopup != null; }
     @Override public void showContextMenu(String id) {}
     @Override public void onActionsInitialized() { mRefresh.run(); }
-    @Override public void onActionAdded(String id) { mRefresh.run(); }
+    private @Nullable String mPendingStoreInstall;
+    private long mPendingUntil;
+
+    void pendingStoreInstall(String id) {
+        mPendingStoreInstall = id;
+        mPendingUntil = android.os.SystemClock.elapsedRealtime() + 120000;
+    }
+
+    @Override public void onActionAdded(String id) {
+        if (id.equals(mPendingStoreInstall)) {
+            mPendingStoreInstall = null;
+            if (android.os.SystemClock.elapsedRealtime() < mPendingUntil && allows(id)
+                    && !mActivity.isFinishing() && !mProfile.isOffTheRecord()) {
+                android.widget.Toast.makeText(mActivity, "已添加到 Rainium，可在扩展管理中查看",
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        }
+        mRefresh.run();
+    }
     @Override public void onActionRemoved(String id) {
         if (id.equals(mPopupId)) hideActivePopup();
         mRefresh.run();

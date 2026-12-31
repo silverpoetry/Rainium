@@ -40,6 +40,20 @@ suspend fun BrowserActions.openPublishedFile(context: Context, id: Long, choose:
     val (name, intent) = withContext(Dispatchers.IO) { AndroidDownloads(context).publishedFile(id) }
     if (!current()) return
     if (expectedName != null && name != expectedName) return showDownloads()
-    context.openDownloadedFile(name, intent, choose) { previewDownload(it) }
+    if (!choose && name.endsWith(".crx", true)) {
+        if (!regularPage) return showDownloads()
+        val uri = intent.data ?: return showDownloads()
+        val reference = withContext(Dispatchers.IO) {
+            val item = AndroidDownloads(context).list().firstOrNull {
+                it.key == silverpoetry.rainium.downloads.TransferKey.Published(id)
+            } ?: return@withContext null
+            silverpoetry.rainium.browser.TransferReference.Saved(id, item.length.coerceAtLeast(0))
+        } ?: return showDownloads()
+        if (!current() || !regularPage) return
+        val store = context.applicationContext as? silverpoetry.rainium.platform.ExtensionStore
+        installLocalExtension(context, uri, store?.packages?.expectedId(reference))?.let {
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+        }
+    } else context.openDownloadedFile(name, intent, choose) { previewDownload(it) }
     if (downloaded == id) dismissDownload()
 }

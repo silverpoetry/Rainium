@@ -109,10 +109,12 @@ internal fun ExtensionInstallDialog(request: BrowserPrompt, consent: InstallCons
                     horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Image(image, null, Modifier.size(56.dp).background(colors.surfaceContainerHigh,
                         RoundedCornerShape(15.dp)).padding(8.dp))
-                    AccessMeter(scope, Modifier.weight(1f))
+                    if (consent.apis.isEmpty() && consent.sites.isEmpty() && request.paragraphs.isNotEmpty())
+                        Text("请确认以下权限", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    else AccessMeter(scope, Modifier.weight(1f))
                 }
                 if (request.paragraphs.isNotEmpty()) {
-                    Text("添加后，此扩展可以", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                    Text("申请的权限", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                     for (warning in request.paragraphs) AccessLine(warning, "sites", scope)
                 } else if (consent.apis.isEmpty() && consent.sites.isEmpty()) {
                     Text("未申请额外权限", style = MaterialTheme.typography.bodyMedium)
@@ -126,6 +128,9 @@ internal fun ExtensionInstallDialog(request: BrowserPrompt, consent: InstallCons
                 }
                 Text(if (details) "收起详情" else "查看权限和扩展 ID", color = colors.primary,
                     modifier = Modifier.clickable(role = Role.Button) { details = !details }.padding(vertical = 12.dp))
+                if ("userScripts" in consent.apis) {
+                    Text("需要运行用户脚本时，请在扩展详情中单独开启。", style = MaterialTheme.typography.bodySmall)
+                }
                 if (consent.canWithhold) {
                     SettingsToggle("仅在点击时访问网站", if (restricted) null else "允许访问所有申请的网站",
                         restricted) { restricted = it }

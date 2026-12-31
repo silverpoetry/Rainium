@@ -63,13 +63,14 @@ private fun PublishedDownload(id: Long, actions: BrowserActions, modifier: Modif
             finally { opening = false }
         }
     }
-    val action = if (missing) "查看下载" else "打开"
+    val extension = name?.endsWith(".crx", true) == true && actions.regularPage
+    val action = if (missing) "查看下载" else if (extension) "安装" else "打开"
     if (LocalMiuix.current) {
         // Wait for the checked display name. Never flash an empty, disabled action.
         if (missing || name != null) {
             DownloadResult(name?.let(::fileLabel), missing, modifier, { open() }, {
                 if (id == actions.downloaded) actions.dismissDownload()
-            }, choose = { open(true) })
+            }, choose = if (extension) null else ({ open(true) }), install = extension)
         }
         return
     }
@@ -84,7 +85,7 @@ private fun PublishedDownload(id: Long, actions: BrowserActions, modifier: Modif
     if (missing || name != null) {
         val message = if (missing) "无法直接打开" else "下载完成"
         FileMessage(name ?: message, if (name != null) message else null, action,
-            { open() }, modifier.padding(12.dp), trailing = if (missing) null else { { ChooseReader { open(true) } } })
+            { open() }, modifier.padding(12.dp), trailing = if (missing || extension) null else { { ChooseReader { open(true) } } })
     }
 }
 
@@ -97,9 +98,9 @@ private fun ChooseReader(choose: () -> Unit) {
 
 @Composable
 fun DownloadResult(name: String?, missing: Boolean, modifier: Modifier, open: () -> Unit, dismiss: () -> Unit,
-    choose: (() -> Unit)? = null) {
+    choose: (() -> Unit)? = null, install: Boolean = false) {
     MiuixActionMessage(if (missing) "无法直接打开" else "下载完成", name,
-        if (missing) "查看下载" else "打开", NOTICE_MILLIS, modifier, onAction = open, onDismiss = dismiss,
+        if (missing) "查看下载" else if (install) "安装" else "打开", NOTICE_MILLIS, modifier, onAction = open, onDismiss = dismiss,
         leading = { NoticeIcon(if (missing) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle) },
         trailing = if (missing || choose == null) null else { { ChooseReader(choose) } })
 }

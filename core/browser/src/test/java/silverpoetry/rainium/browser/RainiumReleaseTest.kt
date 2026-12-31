@@ -5,6 +5,8 @@ import org.junit.Test
 
 class RainiumReleaseTest {
     @Test fun orderUsesRainiumTags() {
+        assertTrue(RainiumRelease.newer("v0.1.0-preview.11", "v0.1.0-preview.10"))
+        assertFalse(RainiumRelease.newer("v0.1.0-preview.10", "v0.1.0-preview.11"))
         assertTrue(RainiumRelease.newer("v0.1.0-preview.9", "v0.1.0-preview.8"))
         assertTrue(RainiumRelease.newer("v0.1.0-preview.10", "v0.1.0-preview.9"))
         assertTrue(RainiumRelease.newer("v0.1.0", "v0.1.0-preview.20"))

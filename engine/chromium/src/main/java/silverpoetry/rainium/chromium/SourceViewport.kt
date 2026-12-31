@@ -692,7 +692,7 @@ class SourceViewport(
 
     override fun changeExtension(item: PrivateExtension, action: silverpoetry.rainium.browser.ExtensionChange) =
         active && !closed && state.selected?.mode == BrowsingMode.REGULAR &&
-            tabs.changeExtension(item.id, item.version, action.name.lowercase())
+            tabs.changeExtension(item.id, item.version, action.wire)
 
     override fun privateExtensions() =
         if (closed || !active) emptyList() else PrivateExtension.decode(tabs.privateExtensions())

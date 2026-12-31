@@ -20,15 +20,27 @@ import java.io.File
 import java.io.IOException
 
 internal fun WindowState.extensionOfferPage(): Boolean =
-    selected?.mode == BrowsingMode.REGULAR && !home && !extensionManager &&
-        connection == Connection.ENCRYPTED && certificateWarning == null && networkFailure == null &&
+    selected?.mode == BrowsingMode.REGULAR && storeNotice() &&
         address.startsWith("https://microsoftedge.microsoft.com/", true)
+
+internal fun WindowState.storeNotice(): Boolean =
+    selected != null && !home && !extensionManager &&
+        connection == Connection.ENCRYPTED && certificateWarning == null && networkFailure == null &&
+        (address.startsWith("https://microsoftedge.microsoft.com/", true) ||
+            (selected?.mode == BrowsingMode.PRIVATE && address.startsWith("https://chromewebstore.google.com/", true))) && ExtensionCatalog.detailId(address) != null
 
 /** A browser-owned action, independent of the store's Edge-only install button.
  * Neither a navigation nor a script on the page can authorize a download. */
 @Composable
 internal fun EdgeDownload(browser: BrowserViewport, state: WindowState, catalog: StoreCatalog?, modifier: Modifier, manage: () -> Unit) {
-    if (Build.VERSION.SDK_INT < 29 || !state.extensionOfferPage() || catalog == null) return
+    if (Build.VERSION.SDK_INT < 29 || !state.storeNotice() || catalog == null) return
+    if (state.selected?.mode == BrowsingMode.PRIVATE) {
+        BrowserMessage(modifier.widthIn(max = 340.dp), leading = {
+            Icon(Icons.Outlined.Extension, null, Modifier.size(21.dp))
+        }, action = {}) { MessageLabel("安装扩展请使用普通标签页", "无痕模式") }
+        return
+    }
+    if (!state.extensionOfferPage()) return
     val product = remember(state.address) { EdgeProduct.fromPage(state.address) } ?: return
     key(state.selected, state.documentEpoch, product.id) {
         EdgeProductAction(browser, product, catalog, modifier, manage)
@@ -110,7 +122,7 @@ private fun EdgeProductAction(browser: BrowserViewport, product: EdgeProduct, ca
         installed == 1 -> "已添加到 Rainium"
         installed == 2 -> "已安装，尚未启用"
         error != null -> "未能安装扩展"
-        else -> "添加到 Rainium"
+        else -> "在 Rainium 中安装"
     }
     BrowserMessage(modifier.widthIn(max = 340.dp), leading = {
         if (busy) {

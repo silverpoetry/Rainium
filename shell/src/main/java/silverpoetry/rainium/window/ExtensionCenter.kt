@@ -63,6 +63,15 @@ internal fun rememberExtensionManager(actions: BrowserActions): ExtensionManager
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
+    // A native decision (e.g. undoing a new-tab override) can disable an
+    // extension without leaving this page. Observe the prompt boundary only.
+    LaunchedEffect(manager) {
+        var pending = false
+        snapshotFlow { actions.enginePromptPending }.collect { showing ->
+            if (pending && !showing) manager.revision++
+            pending = showing
+        }
+    }
     LaunchedEffect(manager, manager.revision) {
         // A permission change can reload the extension. Keep the last complete
         // snapshot while the two registry reads refer to different versions.
@@ -111,36 +120,62 @@ internal fun PrivateDefault(manager: ExtensionManager) {
 }
 
 private data class Recommendation(val name: String, val description: String, val slug: String,
-    val tint: Color, val glyph: Int) {
+    val tint: Color, val glyph: Int, val edge: String) {
     val id get() = slug.substringAfterLast('/')
     val url get() = "https://chromewebstore.google.com/detail/$slug?hl=zh-CN"
+    val edgeUrl get() = "https://microsoftedge.microsoft.com/addons/detail/$edge"
+    val edgeId get() = edge.substringAfterLast('/')
 }
 
 private val recommendations = listOf(
     Recommendation("uBlock Origin Lite", "按规则拦截广告和跟踪器",
-        "ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh", Color(0xFFBD4546), R.drawable.ic_private_view),
+        "ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh", Color(0xFFBD4546), R.drawable.ic_private_view,
+        "ublock-origin-lite/cimighlppcgcoapaliogpjjdehbnofhn"),
     Recommendation("沉浸式翻译", "双语对照，原文会发给翻译服务",
-        "immersive-translate-ai-we/bpoadfkcbjbfhfodiogcnhhhpibjhbnh", Color(0xFFCE488A), R.drawable.ic_page),
+        "immersive-translate-ai-we/bpoadfkcbjbfhfodiogcnhhhpibjhbnh", Color(0xFFCE488A), R.drawable.ic_page,
+        "immersive-translate-ai-w/amkbmndfnliijdhojkpoglbnaaahippg"),
     Recommendation("Dark Reader", "为不同网站调节亮度与对比度",
-        "dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh", Color(0xFF444778), R.drawable.ic_display),
+        "dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh", Color(0xFF444778), R.drawable.ic_display,
+        "dark-reader/ifoakfbpdcdoeenechcleahebpibofpc"),
     Recommendation("SponsorBlock", "跳过社区标记的视频赞助片段",
-        "sponsorblock-for-youtube/mnjggcdmjocbbbhaepdhchncahnbgone", Color(0xFF098775), R.drawable.ic_playback),
+        "sponsorblock-for-youtube/mnjggcdmjocbbbhaepdhchncahnbgone", Color(0xFF098775), R.drawable.ic_playback,
+        "sponsorblock-for-youtube-/mbmgnelfcpoecdepckhlhegpcehmpmji"),
 )
 
 @Composable
 internal fun ExtensionSuggestions(manager: ExtensionManager, open: (String) -> Unit) {
     val installed = manager.inventory?.items?.map { it.item.id }.orEmpty()
+    var choice by remember { mutableStateOf<Recommendation?>(null) }
+    choice?.let { extension ->
+        BrowserDialog(onDismissRequest = { choice = null }, title = { Text(extension.name) },
+            text = { Column {
+                SettingLink("Microsoft Edge 加载项", "在网页底部点安装", R.drawable.ic_globe) {
+                    choice = null
+                    open(extension.edgeUrl)
+                }
+                SettingLink("Chrome 网上应用店", "在商店页点添加至 Chrome", R.drawable.ic_globe) {
+                    choice = null
+                    open(extension.url)
+                }
+            } }, confirmButton = { TextButton({ choice = null }) { Text("取消") } })
+    }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         recommendations.forEachIndexed { index, item ->
-            val exists = item.id in installed
+            val exists = item.id in installed || item.edgeId in installed
             val radius = 23.dp
             val shape = RoundedCornerShape(
                 if (index == 0) radius else 6.dp, if (index == 0) radius else 6.dp,
                 if (index == recommendations.lastIndex) radius else 6.dp,
                 if (index == recommendations.lastIndex) radius else 6.dp)
             Row(Modifier.fillMaxWidth().clip(shape).background(colors.surfaceContainerLowest.copy(alpha = .92f))
-                .clickable(role = Role.Button, onClickLabel = "在商店中查看") { open(item.url) }
+                .clickable(role = Role.Button, onClickLabel = "在商店中查看") {
+                    when {
+                        item.id in installed -> open(item.url)
+                        item.edgeId in installed -> open(item.edgeUrl)
+                        else -> choice = item
+                    }
+                }
                 .padding(horizontal = 14.dp, vertical = 17.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(42.dp).background(Brush.linearGradient(listOf(
@@ -271,12 +306,7 @@ internal fun ExtensionIdentity(manager: ExtensionManager, entry: ManagedExtensio
     val item = entry.item
     val colors = MaterialTheme.colorScheme
     val shortcut = manager.actions.shortcutFor(item.id)
-    val source = when (entry.origin) {
-        "chrome" -> "Chrome 网上应用店"
-        "edge" -> "Microsoft Edge"
-        "bundled" -> "随浏览器提供"
-        else -> "本地安装"
-    }
+    val source = entry.sourceLabel
     Row(Modifier.fillMaxWidth().then(if (details != null) Modifier.clickable(role = Role.Button, onClick = details)
         else Modifier).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -288,7 +318,7 @@ internal fun ExtensionIdentity(manager: ExtensionManager, entry: ManagedExtensio
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             Text(if (details == null) "v${item.version}  ·  ${entry.author.ifBlank { source }}"
-                else if (entry.enabled) "$source  ·  " + entry.access.title else "$source  ·  已停用",
+                else if (entry.enabled) "$source  ·  " + entry.access.title else "$source  ·  ${entry.stoppedLabel}",
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         trailing?.invoke()
@@ -298,7 +328,7 @@ internal fun ExtensionIdentity(manager: ExtensionManager, entry: ManagedExtensio
     }
 }
 
-private val ManagedExtension.access get() = AccessScope.of(active, hosts + scripts)
+private val ManagedExtension.access get() = AccessScope.of(effectiveApis, hosts + scripts)
 
 @Composable
 private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension, updates: () -> Unit,
@@ -324,6 +354,8 @@ private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension,
         }
     }
     ManagerError(manager)
+    ExtensionRecovery(manager, entry, updates, close)
+    ExtensionGrants(manager, entry)
     SettingsGroup("可访问的内容") {
         Column(Modifier.padding(horizontal = 17.dp, vertical = 13.dp)) {
             AccessMeter(scope)
@@ -331,14 +363,14 @@ private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension,
                 !entry.enabled -> "扩展已停用，以下权限在启用后生效。"
                 scope == AccessScope.BROAD -> "请确认你信任此扩展的开发者。"
                 scope == AccessScope.SENSITIVE -> "可使用以下功能和数据。"
-                entry.active.isEmpty() -> "未授予额外权限。"
+                entry.effectiveApis.isEmpty() -> "未授予额外权限。"
                 else -> "可以使用以下浏览器功能。"
             }, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
         val sites = entry.hosts + entry.scripts
         if (sites.isNotEmpty()) {
             val text = when {
-                "<all_urls>" in sites -> "访问所有支持的网址"
+                "<all_urls>" in sites -> if (entry.fileAccess == false) "访问所有网站，不包括本地文件" else "访问所有支持的网址"
                 "*://*/*" in sites || ("http://*/*" in sites && "https://*/*" in sites) -> "访问所有 HTTP 和 HTTPS 网站"
                 sites.size == 1 -> siteLabel(sites.first())
                 else -> "可访问 ${sites.size} 组网站"
@@ -346,7 +378,7 @@ private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension,
             AccessLine(text, "sites", AccessScope.of(emptyList(), sites), Modifier.padding(horizontal = 17.dp))
         }
         var expanded by remember { mutableStateOf(false) }
-        val sorted = remember(entry.active) { entry.active.sortedByDescending { AccessScope.of(listOf(it), emptyList()) } }
+        val sorted = remember(entry.effectiveApis) { entry.effectiveApis.sortedByDescending { AccessScope.of(listOf(it), emptyList()) } }
         for (api in if (expanded) sorted else sorted.take(5)) {
             AccessLine(permissionSummary(api), api, AccessScope.of(listOf(api), emptyList()), Modifier.padding(horizontal = 17.dp))
         }
@@ -389,6 +421,7 @@ private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension,
             }
         }, confirmButton = { Action(onClick = { choose = false }) { Text("取消") } })
     SettingsGroup("关于") {
+        SettingLink("安装来源", entry.sourceLabel, R.drawable.ic_info, enabled = false, arrow = false) {}
         val listing = when (entry.origin) {
             "chrome" -> "https://chromewebstore.google.com/detail/" + item.id
             "edge" -> "https://microsoftedge.microsoft.com/addons/detail/" + item.id
@@ -396,7 +429,7 @@ private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension,
         }
         if (listing != null) {
             SettingLink("检查扩展更新", "当前版本 " + item.version, R.drawable.ic_refresh, action = updates)
-            SettingLink("在商店中查看", if (entry.origin == "chrome") "Chrome 网上应用店" else "Microsoft Edge 加载项",
+            SettingLink("更新来源", if (entry.origin == "chrome") "Chrome 网上应用店" else "Microsoft Edge 加载项",
                 R.drawable.ic_open_in_new) { open(listing) }
         }
         val homepage = remember(entry.homepage) { runCatching { java.net.URI(entry.homepage) }.getOrNull()
@@ -418,7 +451,7 @@ private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension,
             PermissionGroup("其他有效权限", entry.active - entry.required - entry.optional)
             PermissionGroup("已授权的网站", entry.hosts, sites = true)
             PermissionGroup("内容脚本匹配范围", entry.scripts, sites = true)
-            PermissionGroup("已限制的网站", entry.withheld, sites = true)
+            PermissionGroup("已限制的网站", entry.withheld + entry.restrictedFiles, sites = true)
             PermissionGroup("声明的必要网站", entry.requiredHosts - entry.hosts - entry.withheld, sites = true)
             PermissionGroup("声明的可选网站", entry.optionalHosts - entry.hosts - entry.withheld, sites = true)
         }

@@ -50,6 +50,7 @@ class BrowserActions(
     internal fun extensionTools(): Boolean = regularPage && browser.openExtensions()
     internal var showPrivateSettings by mutableStateOf(false)
     internal fun privateExtensions() = browser.privateExtensions()
+    internal val enginePromptPending get() = current().repost != null
     internal fun inventory() = browser.extensionInventory()
     internal fun changeExtension(item: PrivateExtension, action: ExtensionChange) = browser.changeExtension(item, action)
     internal fun allowPrivateExtensions(allow: Boolean) = browser.allowPrivateExtensions(allow)

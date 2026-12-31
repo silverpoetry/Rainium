@@ -560,6 +560,12 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         return dialogs == null ? null : dialogs.color(initial, colors, labels, reply);
     }
 
+    @Override public boolean presentOverride(String title, String message, String restore,
+            String keep, Callback<Integer> reply) {
+        return mHost != null && !isFinishing() && !isDestroyed()
+                && mHost.presentOverride(title, message, restore, keep, reply);
+    }
+
     @Override public boolean presentInstall(
             org.chromium.content_public.browser.@Nullable WebContents source, String id, String version,
             android.graphics.Bitmap icon, String title, String positive, String negative, String[] apis,

@@ -1021,6 +1021,22 @@ public final class ChromiumHost implements SourceTabs {
                 () -> current() == owner && currentPage() == page && !owner.isClosing());
     }
 
+    boolean presentOverride(String title, String message, String restore, String keep,
+            org.chromium.base.Callback<Integer> reply) {
+        SourceViewport viewport = mViewport;
+        Tab owner = current();
+        if (!mActive || viewport == null || owner == null || owner.isOffTheRecord()) return false;
+        final class OverrideChoice {
+            final BrowserPrompt mPrompt = new BrowserPrompt(title, List.of(message), restore, keep,
+                    null, false, this::answer);
+            void answer(@Nullable Boolean decision, boolean ignored) {
+                viewport.withdraw(mPrompt);
+                reply.onResult(decision == null || !mActive || owner != current() ? 0 : decision ? 1 : 2);
+            }
+        }
+        return viewport.prompt(owner.getId(), new OverrideChoice().mPrompt);
+    }
+
     boolean presentInstall(@Nullable WebContents source, String id, String version,
             android.graphics.Bitmap icon, String title, String positive, String negative, String[] apis,
             String[] sites, List<String> warnings, boolean withhold, boolean supportsPrivate, long guard,
@@ -1052,10 +1068,16 @@ public final class ChromiumHost implements SourceTabs {
                     null, withhold, this::answer).withInstall(consent);
             void answer(@Nullable Boolean accept, boolean restrict) {
                 viewport.withdraw(mPrompt);
-                respond.accept(Boolean.TRUE.equals(accept) && mActive && owner == current()
+                boolean confirmed = Boolean.TRUE.equals(accept) && mActive && owner == current()
                         && page == (local ? owner.getWebContents() : currentPage()) && !page.isDestroyed()
                         && (!local || (page == mLocalInstaller && id.equals(mLocalId)))
-                        && origin.equals(page.getLastCommittedUrl()), withhold && restrict);
+                        && origin.equals(page.getLastCommittedUrl());
+                if (confirmed && !local && mExtensions != null
+                        && ExtensionCatalog.identify(origin.getSpec()) == ExtensionCatalog.CHROME
+                        && ExtensionUtilBridge.installedState(owner.getProfile(), id) == 0) {
+                    mExtensions.pendingStoreInstall(id);
+                }
+                respond.accept(confirmed, withhold && restrict);
             }
         }
         return viewport.prompt(owner.getId(), new Install().mPrompt);

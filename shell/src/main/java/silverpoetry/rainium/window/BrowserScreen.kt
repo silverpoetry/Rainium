@@ -688,7 +688,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 mode == BrowsingMode.REGULAR && actions.pendingUndo != null -> BottomNotice.UNDO
                 mode == BrowsingMode.REGULAR && actions.hasDownloadResult -> BottomNotice.DOWNLOAD
                 online && mode == BrowsingMode.REGULAR && !state.home && !preparing && !webIme &&
-                    network == null && state.extensionOfferPage() -> BottomNotice.EXTENSION
+                    network == null && state.storeNotice() -> BottomNotice.EXTENSION
                 state.startupIssue != null || state.sessionIssue != null -> BottomNotice.SESSION
                 state.home && mode == BrowsingMode.REGULAR && !preparing && actions.updates.notice != null ->
                     BottomNotice.UPDATE

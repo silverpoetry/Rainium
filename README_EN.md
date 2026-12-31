@@ -8,7 +8,7 @@ Rainium is an Android browser for phones and tablets. It pairs Chromium extensio
 
 <a id="download"></a>
 
-**[Download the latest ARM64 build](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.10/Rainium-v0.1.0-preview.10-arm64-v8a.apk)** · [Release notes and checksums](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.10)
+**[Download the latest ARM64 build](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.11/Rainium-v0.1.0-preview.11-arm64-v8a.apk)** · [Release notes and checksums](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11)
 
 ## On a phone
 
@@ -28,7 +28,7 @@ Use a top tab strip on wide windows and a compact layout in split screen. The la
 | :---: | :---: |
 | ![Paper reader and typography controls](docs/assets/tablet-paper-large.png) | ![Video controls](docs/assets/tablet-player.png) |
 
-Open the extension manager in Settings to review permissions and site access. Use its developer tools to load an unpacked extension in a regular tab. [Paper](examples/paper) ships enabled. Open it from the main menu to read an article or a text selection and adjust typography and colors. Paper 2.1 handles short posts and uses Mozilla Readability on less structured pages. It keeps links, lists, tables and code. Tap a picture to request it from its source. Extension compatibility varies. For supported web videos, use the floating controls to switch to the player. Protected media and some live streams may require the website's own player.
+In Settings, open the extension manager and tap an extension to adjust its site access, revoke optional permissions or allow user scripts. You can also install a signed CRX from the file picker or the Downloads list. Use its developer tools to load an unpacked extension in a regular tab. [Paper](examples/paper) ships enabled. Open it from the main menu to read an article or a text selection and adjust typography and colors. Paper 2.1 handles short posts and uses Mozilla Readability on less structured pages. It keeps links, lists, tables and code. Tap a picture to request it from its source. Extension compatibility varies. For supported web videos, use the floating controls to switch to the player. Protected media and some live streams may require the website's own player.
 
 In private tabs, bookmarks, saved history and home shortcuts can be hidden individually. Private access for extensions is off by default. Allow or block an extension in its details. Changing the default in privacy settings only affects extensions that follow it.
 
