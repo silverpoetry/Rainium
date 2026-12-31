@@ -33,14 +33,14 @@ internal fun WindowState.storeNotice(): Boolean =
  * Neither a navigation nor a script on the page can authorize a download. */
 @Composable
 internal fun EdgeDownload(browser: BrowserViewport, state: WindowState, catalog: StoreCatalog?, modifier: Modifier, manage: () -> Unit) {
-    if (Build.VERSION.SDK_INT < 29 || !state.storeNotice() || catalog == null) return
+    if (Build.VERSION.SDK_INT < 29 || !state.storeNotice()) return
     if (state.selected?.mode == BrowsingMode.PRIVATE) {
         BrowserMessage(modifier.widthIn(max = 340.dp), leading = {
             Icon(Icons.Outlined.Extension, null, Modifier.size(21.dp))
-        }, action = {}) { MessageLabel("安装扩展请使用普通标签页", "无痕模式") }
+        }, action = {}) { MessageLabel("请在普通标签页安装扩展", "无痕模式") }
         return
     }
-    if (!state.extensionOfferPage()) return
+    if (catalog == null || !state.extensionOfferPage()) return
     val product = remember(state.address) { EdgeProduct.fromPage(state.address) } ?: return
     key(state.selected, state.documentEpoch, product.id) {
         EdgeProductAction(browser, product, catalog, modifier, manage)

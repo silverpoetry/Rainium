@@ -98,6 +98,9 @@ fun BrowserScreen(browser: BrowserViewport, state: WindowState, catalog: SearchC
     val visibleMode = actions.overviewMode ?: state.selected?.mode
     val icons = if (visibleMode == BrowsingMode.REGULAR) browser.icons else null
     CompositionLocalProvider(
+        silverpoetry.rainium.design.LocalLiquidGlass provides
+            (actions.options[Option.LIQUID_BAR] && actions.options[Option.DOCK_BLUR]),
+        silverpoetry.rainium.design.LocalStrongGlassBlur provides actions.options[Option.STRONG_GLASS_BLUR],
         LocalSiteIcons provides icons,
         LocalShortcutStore provides homeStore.takeIf { visibleMode == BrowsingMode.REGULAR ||
             visibleMode == BrowsingMode.PRIVATE && actions.options[Option.PRIVATE_SITES] },
@@ -687,8 +690,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     BottomNotice.PERMISSION
                 mode == BrowsingMode.REGULAR && actions.pendingUndo != null -> BottomNotice.UNDO
                 mode == BrowsingMode.REGULAR && actions.hasDownloadResult -> BottomNotice.DOWNLOAD
-                online && mode == BrowsingMode.REGULAR && !state.home && !preparing && !webIme &&
-                    network == null && state.storeNotice() -> BottomNotice.EXTENSION
+                online && !preparing && !webIme && network == null && state.storeNotice() ->
+                    BottomNotice.EXTENSION
                 state.startupIssue != null || state.sessionIssue != null -> BottomNotice.SESSION
                 state.home && mode == BrowsingMode.REGULAR && !preparing && actions.updates.notice != null ->
                     BottomNotice.UPDATE

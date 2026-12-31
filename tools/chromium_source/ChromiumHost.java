@@ -93,7 +93,20 @@ public final class ChromiumHost implements SourceTabs {
     private int mExternal = Tab.INVALID_TAB_ID;
     private @Nullable String mSharedText;
 
-    void deliver(Tab tab, @Nullable String text) {
+    // Only the original external ACTION_VIEW navigation can lack a renderer gesture.
+    // A committed page, a different tab or an earlier handoff invalidates this match.
+    private @Nullable String mExternalUrl;
+
+    private boolean takeExternalDownload(Tab tab, String url) {
+        if (!mActive || tab != current() || tab.getId() != mExternal || tab.isOffTheRecord()
+                || tab.getLaunchType() != TabLaunchType.FROM_EXTERNAL_APP
+                || !url.equals(mExternalUrl)) return false;
+        mExternalUrl = null;
+        return true;
+    }
+
+    void deliver(Tab tab, @Nullable String text, @Nullable String address) {
+        mExternalUrl = address;
         mExternal = tab.getId();
         mSharedText = text;
         mWindow.dismissOverlays();
@@ -117,6 +130,7 @@ public final class ChromiumHost implements SourceTabs {
             return false;
         if (closeDocumentOverlay()) return true;
         mExternal = Tab.INVALID_TAB_ID;
+        mExternalUrl = null;
         return mActivity.moveTaskToBack(true);
     }
     private boolean mRestoreSurface = true;
@@ -330,6 +344,7 @@ public final class ChromiumHost implements SourceTabs {
             @Override
             public void onDidFinishNavigationInPrimaryMainFrame(Tab tab, NavigationHandle handle) {
                 if (!handle.hasCommitted()) return;
+                if (tab.getId() == mExternal) mExternalUrl = null;
                 cancelDocumentRequests(tab);
                 if (!handle.isSameDocument()) {
                     viewport.committed(tab.getId(), tab.isOffTheRecord() || handle.isErrorPage(),
@@ -564,6 +579,7 @@ public final class ChromiumHost implements SourceTabs {
         if (waitForWindow && page != null) handoffSurface(tab, page);
         if (tab.getId() != mExternal) {
             mExternal = Tab.INVALID_TAB_ID;
+            mExternalUrl = null;
             mSharedText = null;
         } else if (mSharedText != null && !tab.isOffTheRecord() && homeTab(tab)) {
             String text = mSharedText;
@@ -1117,7 +1133,22 @@ public final class ChromiumHost implements SourceTabs {
     }
 
     public boolean offerLinkDownload(WebContents page, String url, boolean explicit) {
-        return canChooseDownloader(page, url) && mWindow.chooseDownloader(url, explicit);
+        return canChooseDownloader(page, url) && mWindow.chooseDownloader(url, explicit, null);
+    }
+
+    public boolean offerNavigationDownload(Tab tab, WebContents page, String url, boolean gesture) {
+        if (!takeExternalDownload(tab, url)) {
+            return gesture && offerLinkDownload(page, url, false);
+        }
+        if (!canChooseDownloader(page, url)) return false;
+        // Don't destroy WebContents inside Chromium's download callback. A
+        // chooser or a failed handoff must keep its owning tab.
+        return mWindow.chooseDownloader(url, false, () -> mRoot.post(() -> {
+            if (mViewport == null || page.isDestroyed() || current() != tab || tab.getId() != mExternal
+                    || tab.getWebContents() != page || tab.canGoBack()
+                    || !page.getLastCommittedUrl().getSpec().isEmpty()) return;
+            remove(tab.getId());
+        }));
     }
 
     public @Nullable Runnable presentPageActions(WebContents page, String title, List<WebChoice.Row> rows,

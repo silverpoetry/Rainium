@@ -275,7 +275,7 @@ internal fun ExtensionCenter(actions: BrowserActions, back: (() -> Unit)?, close
                     }
                     SettingsGroup("管理") {
                         SettingLink("检查扩展更新", "", R.drawable.ic_refresh, action = updates)
-                        SettingLink("扩展开发工具", "加载已解压的扩展、检查后台服务", R.drawable.ic_tune) {
+                        SettingLink("扩展开发工具", "加载扩展时，选能看到 manifest.json 的文件夹", R.drawable.ic_tune) {
                             if (actions.extensionTools()) close() else manager.error = "无法打开扩展开发工具"
                         }
                     }

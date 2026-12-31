@@ -1,7 +1,6 @@
 package silverpoetry.rainium.window
 
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import silverpoetry.rainium.design.LocalMiuix
 import silverpoetry.rainium.design.NamedIconButton
 import silverpoetry.rainium.design.BrowserProgress
 import silverpoetry.rainium.design.BrowserListItem
@@ -33,7 +32,7 @@ import silverpoetry.rainium.platform.downloadLabel
 
 @Composable
 internal fun DownloadRow(item: Transfer, selecting: Boolean, selected: Boolean, regular: Boolean,
-    toggle: () -> Unit, action: (FileAction) -> Unit) {
+    previews: DownloadPreviews?, toggle: () -> Unit, action: (FileAction) -> Unit) {
     val context = LocalContext.current
     val isNative = item.key is TransferKey.Browser
     val done = item.state == TransferState.COMPLETE
@@ -113,12 +112,7 @@ internal fun DownloadRow(item: Transfer, selecting: Boolean, selected: Boolean, 
         },
         leadingContent = {
             if (selecting) Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) { BrowserCheckbox(selected, null) }
-            else Surface(shape = MaterialTheme.shapes.medium,
-                color = if (LocalMiuix.current) colors.surfaceContainer else colors.secondaryContainer) {
-                Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                    Icon(kind.icon, null, Modifier.size(22.dp))
-                }
-            }
+            else DownloadArtwork(item, kind, previews)
         },
         trailingContent = if (selecting) null else ({
             Row(verticalAlignment = Alignment.CenterVertically) {

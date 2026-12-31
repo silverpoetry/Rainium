@@ -9,7 +9,7 @@
 | 应用 ID | `silverpoetry.rainium.browser` |
 | 发布证书 | `CN=Rainium Release, OU=Open Source, O=silverpoetry, C=CN` |
 | 证书 SHA-256 | `e348a44da109d80f26db58efd7ce093763778efb760777cb0be65582f52d656b` |
-| 当前预览版 | [v0.1.0-preview.11](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11) |
+| 当前预览版 | [v0.1.0-preview.11+1](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11) |
 | 内核版本 | Chromium 159.0.8154.112 |
 
 前五个预览版的 Android 版本名都是 `159.0.8154.112`，版本号都是 `815411274`。区分这些安装包请核对各自 SHA-256。后续 Android 版本名对应 Rainium 版本，带 `+数字` 的是基于该标签的增量构建。首次安装前可从本页核对证书，更新时应沿用相同的签名身份。
@@ -19,14 +19,14 @@
 下载 APK 和 Release 中同名的校验文件，放在同一目录。以下示例使用 Android SDK Build Tools 的 [apksigner](https://developer.android.com/tools/apksigner)。
 
 ```bash
-sha256sum -c Rainium-v0.1.0-preview.11-arm64-v8a.apk.sha256
-apksigner verify --verbose --print-certs Rainium-v0.1.0-preview.11-arm64-v8a.apk
+sha256sum -c Rainium-current-arm64-v8a.apk.sha256
+apksigner verify --verbose --print-certs Rainium-current-arm64-v8a.apk
 ```
 
 Windows 下用 PowerShell 比对文件摘要。
 
 ```powershell
-$apk = 'Rainium-v0.1.0-preview.11-arm64-v8a.apk'
+$apk = 'Rainium-current-arm64-v8a.apk'
 $expected = (Get-Content "$apk.sha256" -First 1).Split(' ')[0]
 (Get-FileHash -Algorithm SHA256 $apk).Hash -eq $expected
 apksigner.bat verify --verbose --print-certs $apk

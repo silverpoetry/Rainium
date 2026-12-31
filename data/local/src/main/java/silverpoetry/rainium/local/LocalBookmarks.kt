@@ -122,6 +122,7 @@ class LocalBookmarks(context: Context, root: File) : Bookmarks {
         }
         val sort = when (order) {
             BookmarkOrder.RECENT -> "id DESC"
+            BookmarkOrder.OLDEST -> "id ASC"
             BookmarkOrder.TITLE -> "title COLLATE LOCALIZED, id DESC"
             BookmarkOrder.SITE -> "url COLLATE NOCASE, id DESC"
         }

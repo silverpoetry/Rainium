@@ -41,7 +41,7 @@ private val WebAddress.preview get() = value.substringBefore('?').substringBefor
 @Composable
 internal fun DownloadDetails(
     item: Transfer, requested: FileAction, mode: BrowsingMode, manager: AndroidDownloads, controller: WebTransfers?,
-    close: () -> Unit, report: (String) -> Unit, edit: (String) -> Unit, visit: (String) -> Unit,
+    previews: DownloadPreviews?, close: () -> Unit, report: (String) -> Unit, edit: (String) -> Unit, visit: (String) -> Unit,
 ) {
     val context = LocalContext.current
     var inspected by remember { mutableStateOf(false) }
@@ -159,6 +159,13 @@ internal fun DownloadDetails(
     BrowserDialog(close, title = { Text("下载详情") }, bodyScrolls = true, text = {
         Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val kind = remember(item.name) { downloadFileKind(fileLabel(item.name)) }
+            if (previews != null && item.state == TransferState.COMPLETE && kind.preview != null &&
+                item.key !is TransferKey.Previous) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    DownloadArtwork(item, kind, previews, size = 112.dp)
+                }
+            }
             DetailSection(fileLabel(item.name)) {
                 Text("$status · $amount", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (item.modifiedMillis > 0) Text(

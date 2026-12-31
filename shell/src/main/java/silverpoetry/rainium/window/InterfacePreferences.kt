@@ -59,10 +59,14 @@ internal fun InterfacePreferences(
             SettingsToggle("液态玻璃", when {
                 !glassReady -> "当前设备不支持折射效果"
                 !options[Option.DOCK_BLUR] -> "请先开启背景模糊"
-                top -> "在悬浮顶栏折射背景"
-                else -> "左右滑动地址栏切换标签时，玻璃随手势折射和回弹"
+                else -> "让地址栏、主页搜索框和菜单透出背景"
             }, options[Option.LIQUID_BAR], glassReady && options[Option.DOCK_BLUR] && !writing) {
                 options.set(Option.LIQUID_BAR, it)
+            }
+            if (glassReady && options[Option.DOCK_BLUR] && options[Option.LIQUID_BAR]) {
+                SettingPair("玻璃模糊程度", "轻柔", "较强", options[Option.STRONG_GLASS_BLUR]) {
+                    options.set(Option.STRONG_GLASS_BLUR, it)
+                }
             }
         }
         if (bar != null) {

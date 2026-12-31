@@ -31,7 +31,7 @@ data class Bookmark(val url: String, val title: String, val folder: String = "")
 data class SavedBookmark(val id: Long, val revision: Long, val value: Bookmark)
 enum class BookmarkResult { SAVED, DUPLICATE, STALE }
 
-enum class BookmarkOrder { RECENT, TITLE, SITE }
+enum class BookmarkOrder { RECENT, OLDEST, TITLE, SITE }
 
 data class BookmarkPage(
     val items: List<SavedBookmark>, val more: Boolean, val unreadable: Int = 0,

@@ -119,10 +119,11 @@ fun LibraryGlassBar(
         items = items, selectedIndex = if (history) 1 else 0,
         onSelect = { onSwitch(it == 1) }, modifier = modifier,
         backdrop = backdrop, defaultWindowInsetsPadding = false,
+        style = toolbarStyle(), material = toolbarMaterial(),
         trailingAction = {
             GlassIconButton(onClick = onSearch, backdrop = backdrop,
                 size = GlassNavigationBarDefaults.Height,
-                material = GlassNavigationBarDefaults.material(), content = searchIcon)
+                material = toolbarMaterial(), content = searchIcon)
         },
     )
 }

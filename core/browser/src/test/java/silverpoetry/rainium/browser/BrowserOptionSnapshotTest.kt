@@ -59,7 +59,8 @@ class BrowserOptionSnapshotTest {
         assertFalse(BrowserOption.snapshot(mapOf("web_vibration" to "true")).getValue(BrowserOption.WEB_VIBRATION))
         assertTrue(BrowserOption.AUTO_DARK.initial)
         assertEquals(setOf(BrowserOption.MIUIX, BrowserOption.DOCK_BLUR, BrowserOption.COMPACT_TOP,
-            BrowserOption.WIDE_BOTTOM, BrowserOption.TAB_LIST, BrowserOption.TABS_FROM_BOTTOM, BrowserOption.LIQUID_BAR, BrowserOption.SWIPE_UP,
+            BrowserOption.WIDE_BOTTOM, BrowserOption.TAB_LIST, BrowserOption.TABS_FROM_BOTTOM, BrowserOption.LIQUID_BAR,
+            BrowserOption.STRONG_GLASS_BLUR, BrowserOption.SWIPE_UP,
             BrowserOption.HOME_EDIT, BrowserOption.HOME_EDIT_LEFT),
             options.filter { it.resetGroup == ResetGroup.APPEARANCE }.toSet())
         assertEquals(setOf(BrowserOption.PRIVATE_BOOKMARKS, BrowserOption.PRIVATE_HISTORY, BrowserOption.PRIVATE_SITES,

@@ -79,6 +79,9 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
     proposed: String?, consumed: () -> Unit, dismiss: () -> Unit, rendering: RenderLifecycle) {
     val context = LocalContext.current
     val manager = remember(context) { AndroidDownloads(context) }
+    val previews = remember(manager, mode) {
+        if (mode == BrowsingMode.REGULAR) DownloadPreviews(context, manager) else null
+    }
     val store = if (mode == BrowsingMode.REGULAR) context.applicationContext as? ExtensionStore else null
     val scope = rememberCoroutineScope()
     val directories = remember(context) { silverpoetry.rainium.platform.DownloadFolders(context) }
@@ -477,7 +480,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                                     color = if (miuix) colors.onSurfaceVariant else colors.primary)
                             }
                             items(group, key = { it.key.toString() }, contentType = { "transfer" }) { item ->
-                                DownloadRow(item, selecting, item.key in selected, !privateMode,
+                                DownloadRow(item, selecting, item.key in selected, !privateMode, previews,
                                     toggle = { toggle(item.key) }, action = { action(item, it) })
                             }
                         }
@@ -508,7 +511,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
     options?.let { (snapshot, action) ->
         key(snapshot.key) {
             val current = rows.firstOrNull { it.key == snapshot.key } ?: snapshot
-            DownloadDetails(current, action, mode, manager, controller, close = { options = null },
+            DownloadDetails(current, action, mode, manager, controller, previews, close = { options = null },
                 report = { feedback.show(it) }, edit = { retry = null; url = it },
                 visit = { link ->
                     fun open(allowed: Boolean) {

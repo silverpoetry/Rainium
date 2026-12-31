@@ -8,7 +8,7 @@ Rainium is an Android browser for phones and tablets. It pairs Chromium extensio
 
 <a id="download"></a>
 
-**[Download the latest ARM64 build](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.11/Rainium-v0.1.0-preview.11-arm64-v8a.apk)** · [Release notes and checksums](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11)
+**[Download the latest ARM64 build](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.11/Rainium-current-arm64-v8a.apk)** · [Release notes and checksums](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11)
 
 ## On a phone
 

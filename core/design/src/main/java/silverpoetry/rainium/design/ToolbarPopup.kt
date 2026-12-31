@@ -42,7 +42,7 @@ fun BoxScope.ToolbarPopup(
         show = show,
         onDismissRequest = onDismissRequest,
         anchor = anchor.trigger,
-        backdrop = LocalGlassSource.current?.layer,
+        backdrop = LocalGlassSource.current?.layer, visuals = commandVisuals(),
         anchorContent = {
             Box(Modifier.fillMaxSize().clearAndSetSemantics {}, contentAlignment = Alignment.Center) { icon() }
         },

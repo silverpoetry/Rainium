@@ -750,12 +750,16 @@ def patch_download_offer(text):
   }
   if (delegate_ && web_contents && info.is_new_download && !info.transient &&
       info.result == download::DOWNLOAD_INTERRUPT_REASON_NONE &&
-      info.has_user_gesture && info.method == "GET" &&
+      info.method == "GET" &&
+      (info.has_user_gesture ||
+       (info.download_source == download::DownloadSource::NAVIGATION &&
+        !info.is_content_initiated && !info.request_initiator)) &&
       (info.download_source == download::DownloadSource::NAVIGATION ||
        info.download_source == download::DownloadSource::FROM_RENDERER) &&
       !info.url_chain.empty() && info.url_chain.front().SchemeIsHTTPOrHTTPS() &&
       !info.url_chain.front().has_username() && !info.url_chain.front().has_password() &&
-      delegate_->OfferLinkDownload(web_contents, info.url_chain.front())) {
+      delegate_->OfferLinkDownload(web_contents, info.url_chain.front(),
+                                   info.has_user_gesture)) {
     DropDownload();
     return true;
   }
@@ -764,15 +768,15 @@ def patch_download_offer(text):
 
 def patch_download_delegate(text):
     anchor = "  // Checks and hands off the downloading to be handled by another system based"
-    return once(text, anchor, """  // Only for eligible user-initiated network links after the usual interceptors.
-  virtual bool OfferLinkDownload(WebContents*, const GURL&);
+    return once(text, anchor, """  // The embedder must match gestureless navigations to a pending external open.
+  virtual bool OfferLinkDownload(WebContents*, const GURL&, bool);
 
 """ + anchor)
 
 
 def patch_download_default(text):
     anchor = "bool DownloadManagerDelegate::InterceptDownloadIfApplicable("
-    return once(text, anchor, """bool DownloadManagerDelegate::OfferLinkDownload(WebContents*, const GURL&) {
+    return once(text, anchor, """bool DownloadManagerDelegate::OfferLinkDownload(WebContents*, const GURL&, bool) {
   return false;
 }
 
@@ -781,7 +785,7 @@ def patch_download_default(text):
 
 def patch_download_override(text):
     anchor = "  bool InterceptDownloadIfApplicable("
-    return once(text, anchor, """  bool OfferLinkDownload(content::WebContents*, const GURL&) override;
+    return once(text, anchor, """  bool OfferLinkDownload(content::WebContents*, const GURL&, bool) override;
 """ + anchor)
 
 
@@ -790,7 +794,7 @@ def patch_download_bridge(text):
     return once(text, anchor, anchor + """
   static bool UseDirectFileSave(download::DownloadItem* item, const base::FilePath& name);
   static bool ShouldRequestFileConfirmation(download::DownloadItem* item);
-  static bool OfferLinkDownload(content::WebContents* contents, const GURL& url);""")
+  static bool OfferLinkDownload(content::WebContents* contents, const GURL& url, bool gesture);""")
 
 
 def patch_download_controller(text):
@@ -855,13 +859,13 @@ bool DownloadController::ShouldRequestFileConfirmation(download::DownloadItem* i
   return UserFileDownload(item, name) && ConfirmFileTypes() && WarnForFileType(name);
 }
 
-bool DownloadController::OfferLinkDownload(WebContents* contents, const GURL& url) {
+bool DownloadController::OfferLinkDownload(WebContents* contents, const GURL& url, bool gesture) {
   TabAndroid* tab = TabAndroid::FromWebContents(contents);
   if (!tab || contents->GetBrowserContext()->IsOffTheRecord()) {
     return false;
   }
   return Java_DownloadController_offerLinkDownload(
-      base::android::AttachCurrentThread(), tab->GetJavaObject(), url.spec());
+      base::android::AttachCurrentThread(), tab->GetJavaObject(), url.spec(), gesture);
 }
 
 """ + anchor)
@@ -878,7 +882,7 @@ def patch_download_controller_java(text):
 
     @CalledByNative
     private static boolean offerLinkDownload(
-            @Nullable Tab tab, @JniType("std::string") String url) {
+            @Nullable Tab tab, @JniType("std::string") String url, boolean gesture) {
         if (tab == null || tab.isOffTheRecord()) return false;
         WebContents page = tab.getWebContents();
         if (page == null || page.isDestroyed()) return false;
@@ -886,7 +890,8 @@ def patch_download_controller_java(text):
         if (window == null || !(window.getActivity().get()
                 instanceof silverpoetry.rainium.source.RainiumActivity activity)) return false;
         var host = activity.rainiumHost();
-        return host != null && host.offerLinkDownload(page, url, false);
+        if (host == null) return false;
+        return host.offerNavigationDownload(tab, page, url, gesture);
     }
 """)
 
@@ -903,9 +908,9 @@ def patch_download_route(text):
 
     anchor = "bool ChromeDownloadManagerDelegate::InterceptDownloadIfApplicable("
     return once(text, anchor, """bool ChromeDownloadManagerDelegate::OfferLinkDownload(
-    content::WebContents* contents, const GURL& url) {
+    content::WebContents* contents, const GURL& url, bool gesture) {
   return !profile_->IsOffTheRecord() &&
-         DownloadController::OfferLinkDownload(contents, url);
+         DownloadController::OfferLinkDownload(contents, url, gesture);
 }
 
 """ + anchor)

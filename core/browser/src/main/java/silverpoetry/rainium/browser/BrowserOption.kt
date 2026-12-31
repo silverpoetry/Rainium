@@ -5,6 +5,7 @@ enum class BrowserOption(val key: String, val initial: Boolean = true) {
     MIUIX("appearance_miuix"),
     DOCK_BLUR("dock_blur"),
     LIQUID_BAR("liquid_navigation", false),
+    STRONG_GLASS_BLUR("strong_glass_blur", false),
     SWIPE_UP("toolbar_swipe_up"),
     HOME_EDIT("home_edit_button"),
     HOME_EDIT_LEFT("home_edit_left", false),
@@ -42,7 +43,7 @@ enum class BrowserOption(val key: String, val initial: Boolean = true) {
 
     /** Adding an option requires choosing what the user can reset it with. */
     val resetGroup: ResetGroup get() = when (this) {
-        MIUIX, DOCK_BLUR, LIQUID_BAR, SWIPE_UP, HOME_EDIT, HOME_EDIT_LEFT, COMPACT_TOP, WIDE_BOTTOM, TAB_LIST,
+        MIUIX, DOCK_BLUR, LIQUID_BAR, STRONG_GLASS_BLUR, SWIPE_UP, HOME_EDIT, HOME_EDIT_LEFT, COMPACT_TOP, WIDE_BOTTOM, TAB_LIST,
         TABS_FROM_BOTTOM -> ResetGroup.APPEARANCE
         PRIVATE_BOOKMARKS, PRIVATE_HISTORY, PRIVATE_SITES,
         SAVE_HISTORY, SAVE_SEARCH_HISTORY, SUGGEST_HISTORY, SUGGEST_BOOKMARKS, SUGGEST_TABS,

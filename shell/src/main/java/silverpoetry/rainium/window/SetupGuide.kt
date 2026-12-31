@@ -351,7 +351,7 @@ private fun ColumnScope.WebStyleGuide(options: BrowserPreferences) {
             if (glassReady) options.set(Option.LIQUID_BAR, it == 2)
         }
         AnimatedVisibility(liquid) {
-            Text("左右滑动地址栏时，可以看到玻璃折射效果。", style = MaterialTheme.typography.bodySmall,
+            Text("左右滑动地址栏切换标签页，玻璃会跟着手指移动。", style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant)
         }
     }

@@ -153,7 +153,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     fun canChooseDownloader(url: String): Boolean =
         silverpoetry.rainium.address.WebAddress.parse(url) != null && url.length <= 8192
 
-    fun chooseDownloader(url: String, explicit: Boolean): Boolean {
+    fun chooseDownloader(url: String, explicit: Boolean, onSent: Runnable?): Boolean {
         // Long-press “Choose downloader” always opens the one-off editor.
         if (explicit) return commands.offerLinkDownload(url)
         val target = DownloadTarget.preferred(host)
@@ -162,7 +162,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
             target is DownloadTarget.App && (host as? DownloadPromptHost)?.askBeforeSaving(external = true) == false &&
                 host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
                 !host.isFinishing && !host.isDestroyed && !(address.localNetwork && host is LocalNetworkHost) &&
-                target.send(host, address)
+                target.send(host, address).also { sent -> if (sent) onSent?.run() }
         }
     }
 

@@ -415,7 +415,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
             }
             if (text == null) return null;
             Tab tab = mRegular.createNewTab(new LoadUrlParams(homeUrl()), TabLaunchType.FROM_EXTERNAL_APP, null);
-            if (tab != null) mHost.deliver(tab, text);
+            if (tab != null) mHost.deliver(tab, text, null);
             return tab;
         }
         if (!Intent.ACTION_VIEW.equals(intent.getAction())) return null;
@@ -429,7 +429,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
                 TabLaunchType.FROM_EXTERNAL_APP, null);
         if (tab != null) {
             prepareViewport(tab.getWebContents());
-            mHost.deliver(tab, null);
+            mHost.deliver(tab, null, url.getSpec());
         }
         return tab;
     }

@@ -17,8 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -34,9 +34,9 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
-import top.yukonga.miuix.kmp.glass.glassShadow
+import top.yukonga.miuix.kmp.glass.GlassFloatingToolbarDefaults
+import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 /** Consumers live outside the recorded layer. A custom draw block supplies
@@ -77,12 +77,23 @@ fun FloatingSurface(modifier: Modifier, color: Color, content: @Composable () ->
         Surface(modifier, shape = CircleShape, color = color, shadowElevation = 3.dp, content = content)
         return
     }
+    val source = LocalGlassSource.current
+    if (source != null && LocalLiquidGlass.current) {
+        // The stock floating toolbar deliberately disables refractive shading.
+        // Keep the content and the hit targets above a single MIUIX panel.
+        val shape = remember { GlassShape(32.dp) }
+        Box(modifier.glassPanel(source.layer, shape, style = toolbarStyle(),
+            material = toolbarMaterial(), stroke = GlassFloatingToolbarDefaults.stroke(),
+            shadow = controlShadow, shading = true)) { content() }
+        return
+    }
     GlassFloatingToolbar(
         modifier = modifier,
-        backdrop = LocalGlassSource.current?.layer,
+        backdrop = source?.layer,
         cornerRadius = 32.dp,
         outSidePadding = PaddingValues(0.dp),
-        material = GlassNavigationBarDefaults.material(),
+        style = toolbarStyle(),
+        material = toolbarMaterial(),
         fill = color,
         shadow = controlShadow,
         content = content,
@@ -96,14 +107,12 @@ fun NavigationSurface(
     modifier: Modifier, color: Color, liquid: Boolean,
     drag: () -> Float = { 0f }, content: @Composable () -> Unit,
 ) {
-    val source = LocalGlassSource.current
-    if (!liquid || source == null || !supportsGlass()) {
-        FloatingSurface(modifier, color, content)
-        return
+    FloatingSurface(modifier, color) {
+        Box(Modifier.fillMaxSize()) {
+            if (liquid && LocalGlassSource.current != null) TravelingHighlight(drag)
+            content()
+        }
     }
-    val shape = remember { GlassShape(32.dp) }
-    Box(modifier.glassShadow(shape, controlShadow)
-        .liquidLens(source, color, drag).clip(CircleShape)) { content() }
 }
 
 /** Glyphs are the affordance. A disabled action changes only the ink, so a
@@ -127,8 +136,13 @@ fun FloatingIcon(
 @Composable
 fun Modifier.browserGlass(shape: Shape, popup: Boolean = true): Modifier {
     val source = LocalGlassSource.current ?: return this
-    val visuals = if (popup) GlassPopupDefaults.visuals()
-        else GlassPopupDefaults.visuals(material = GlassNavigationBarDefaults.material())
+    val visuals = if (popup) commandVisuals()
+        else GlassPopupDefaults.visuals(style = toolbarStyle(), material = toolbarMaterial())
+    if (LocalLiquidGlass.current && shape is androidx.compose.foundation.shape.RoundedCornerShape) {
+        val glass = remember(shape) { GlassShape(shape.topStart, shape.topEnd, shape.bottomEnd, shape.bottomStart) }
+        return glassPanel(source.layer, glass, style = visuals.style, material = visuals.material,
+            stroke = visuals.stroke, shadow = visuals.shadow, shading = true)
+    }
     return then(glassSurface(source.layer, visuals)(shape))
 }
 

@@ -154,7 +154,7 @@ internal fun CommandMenuHost(blur: Boolean, content: @Composable () -> Unit) {
             val input = LocalInputModeManager.current
             GlassSecondaryPopup(
                 show = expanded, onDismissRequest = close,
-                anchorBounds = page?.anchor ?: Rect.Zero, backdrop = layer?.layer,
+                anchorBounds = page?.anchor ?: Rect.Zero, backdrop = layer?.layer, visuals = commandVisuals(),
                 materialAnchor = menu?.trigger,
                 onDismissFinished = { if (page != null && !page.expanded && menu?.choices === page) menu.choices = null },
                 modifier = Modifier.then(if (expanded) Modifier.semantics {
@@ -275,7 +275,7 @@ private fun BoxScope.CommandPopup(
         show = show && trigger != null,
         onDismissRequest = dismiss,
         anchor = trigger ?: idle,
-        backdrop = source?.layer,
+        backdrop = source?.layer, visuals = commandVisuals(),
         anchorContent = {
             Box(Modifier.fillMaxSize().clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
                 menu?.glyph?.invoke()
@@ -288,7 +288,7 @@ private fun BoxScope.CommandPopup(
     if (menu != null && trigger == null) {
         GlassDropdownPopup(
             show = show, onDismissRequest = dismiss, anchorBounds = menu.anchor,
-            backdrop = source?.layer, modifier = modifier, content = content,
+            backdrop = source?.layer, visuals = commandVisuals(), modifier = modifier, content = content,
         )
     }
     val input = LocalInputModeManager.current

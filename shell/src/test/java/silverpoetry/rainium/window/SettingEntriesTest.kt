@@ -6,6 +6,9 @@ import org.junit.Test
 class SettingEntriesTest {
     @Test fun horizontalRefractionIsReversibleAndBounded() {
         assertEquals(0f, lensTravel(0f), 0f)
+        assertEquals(0f, lensVelocity(1f, 1800f), 0f)
+        assertEquals(-8f, lensVelocity(.3f, -1800f), 0f)
+        assertEquals(3f, lensVelocity(.5f, 260f), .001f)
         for (i in 1..220) {
             assertEquals(-lensTravel(i.toFloat()), lensTravel(-i.toFloat()), 0.0001f)
             assertTrue(lensTravel(i.toFloat()) > lensTravel(i - 1f))

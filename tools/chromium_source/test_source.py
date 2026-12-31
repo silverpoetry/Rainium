@@ -21,10 +21,25 @@ class SourceTests(unittest.TestCase):
                       "DownloadSource::NAVIGATION", "DownloadSource::FROM_RENDERER",
                       "!info.url_chain.front().has_password()", "!info.url_chain.front().has_username()"):
             self.assertIn(token, updated)
-        self.assertIn("delegate_->OfferLinkDownload(web_contents, info.url_chain.front())) {", updated)
+        self.assertIn("!info.is_content_initiated && !info.request_initiator", updated)
+        self.assertIn("delegate_->OfferLinkDownload(web_contents, info.url_chain.front(),", updated)
+        self.assertIn("info.has_user_gesture)) {", updated)
         bridge = apply_source.patch_download_controller_java("public class DownloadController {\n    interface Natives {")
         self.assertIn("tab.isOffTheRecord()", bridge)
-        self.assertIn("host.offerLinkDownload(page, url, false)", bridge)
+        self.assertIn("host.offerNavigationDownload(tab, page, url, gesture)", bridge)
+        host = Path(__file__).with_name("ChromiumHost.java").read_text(encoding="utf-8")
+        gate = host[host.index("boolean takeExternalDownload"):host.index("void deliver(")]
+        for token in ("!mActive", "tab != current()", "tab.getId() != mExternal", "isOffTheRecord()",
+                      "FROM_EXTERNAL_APP", "!url.equals(mExternalUrl)", "mExternalUrl = null"):
+            self.assertIn(token, gate)
+        self.assertIn("if (tab.getId() == mExternal) mExternalUrl = null;", host)
+        route = host[host.index("boolean offerNavigationDownload"):host.index("Runnable presentPageActions")]
+        self.assertLess(route.index("!takeExternalDownload(tab, url)"), route.index("gesture && offerLinkDownload"))
+        for guard in ("canChooseDownloader(page, url)", "mRoot.post", "page.isDestroyed()",
+                      "current() != tab", "tab.getWebContents() != page", "tab.canGoBack()",
+                      "!page.getLastCommittedUrl().getSpec().isEmpty()"):
+            self.assertLess(route.index(guard), route.index("remove(tab.getId())"))
+        self.assertNotIn("remove(", route[:route.index("mWindow.chooseDownloader")])
 
     def test_external_downloader_obeys_prompt_and_preserves_manual_choice(self):
         root = Path(__file__).resolve().parents[2]
@@ -34,6 +49,7 @@ class SourceTests(unittest.TestCase):
                       "target is DownloadTarget.App", "askBeforeSaving(external = true) == false", "State.RESUMED",
                       "host is LocalNetworkHost"):
             self.assertLess(route.index(guard), route.index("target.send(host, address)"))
+        self.assertIn("if (sent) onSent?.run()", route)
         shell = (root / "shell/src/main/java/silverpoetry/rainium/window/BrowserActions.kt").read_text(encoding="utf-8")
         gate = shell[shell.index("fun offerLinkDownload("):shell.index("fun takeDownloadAddress(")]
         for guard in ("hasForegroundPanel()", "BrowsingMode.REGULAR", "browser.policy.resolve(address)"):

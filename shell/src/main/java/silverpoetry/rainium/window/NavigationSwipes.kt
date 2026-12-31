@@ -75,7 +75,12 @@ internal data class SwipeButton(
     val pointer: PointerId, val downTime: Long,
 )
 
-internal fun lensTravel(distanceDp: Float) = kotlin.math.tanh(distanceDp / 65f)
+private const val LensDistance = 65f
+internal fun lensTravel(distanceDp: Float) = kotlin.math.tanh(distanceDp / LensDistance)
+
+// Match the slope of the resisted drag at release, including a change of direction.
+internal fun lensVelocity(pull: Float, velocityDp: Float) =
+    (velocityDp * (1f - pull * pull) / LensDistance).coerceIn(-8f, 8f)
 
 internal class BarGestures {
     private var settling: Job? = null
@@ -88,10 +93,11 @@ internal class BarGestures {
         refraction = lensTravel(displacementDp)
     }
 
-    fun relax(scope: CoroutineScope) {
+    fun relax(scope: CoroutineScope, velocityDp: Float) {
         if (refraction == 0f || settling != null) return
         settling = scope.launch {
-            animate(refraction, 0f, animationSpec = spring(.78f, 380f, .001f)) { value, _ ->
+            animate(refraction, 0f, initialVelocity = lensVelocity(refraction, velocityDp),
+                animationSpec = spring(.76f, 460f, .001f)) { value, _ ->
                 refraction = value
             }
             refraction = 0f
@@ -211,7 +217,7 @@ internal fun Modifier.navigationSwipes(actions: BrowserActions): Modifier {
             } finally {
                 pull?.finish(false)
                 gestures.hint = null
-                if (vertical == false && liquid) gestures.relax(scope)
+                if (vertical == false && liquid) gestures.relax(scope, tracker.calculateVelocity().x / density)
             }
         }
     }

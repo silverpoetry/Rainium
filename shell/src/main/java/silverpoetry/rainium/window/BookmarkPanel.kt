@@ -18,7 +18,10 @@ import silverpoetry.rainium.design.CommandChoiceGroup
 import androidx.compose.material.icons.Icons as MenuIcons
 import androidx.compose.material.icons.outlined.*
 import android.database.SQLException
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -136,7 +139,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
                         }
                         CommandDivider()
                         CommandChoiceGroup("排序方式", MenuIcons.Outlined.Sort,
-                            listOf("最近添加", "按标题排序", "按网址排序"), order.ordinal) { index ->
+                            listOf("从新到旧", "从旧到新", "按标题排序", "按网址排序"), order.ordinal) { index ->
                             pane.sort(BookmarkOrder.entries[index])
                             menu = false
                         }
@@ -160,7 +163,8 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
             if (openFailed) Text("部分网址无法打开", color = MaterialTheme.colorScheme.error)
             key(pane, query, revision, folder, treeRevision) {
                 val underCategories = folders.isNotEmpty() && !openFailed
-                BookmarkRows(store, pane, loaded, dockSpace, underCategories, if (mode) picked.keys else null, ::toggle, homePins,
+                BookmarkRows(store, pane, loaded, dockSpace, underCategories, if (mode) picked.keys else null,
+                    { row -> mode = true; toggle(row) }, homePins,
                     { if (open(it)) dismiss() else openFailed = true }, if (readOnly) null else ({ selected = it }))
             }
         }
@@ -287,7 +291,7 @@ private fun BookmarkRows(store: Bookmarks, pane: BookPane, loaded: MutableState<
             items(shown.items, key = { it.id }, contentType = { "bookmark" }) { row ->
                 BookmarkRow(row.value, { if (selected != null) toggle(row) else open(row.value) },
                     modifier = Modifier.libraryMotion(this), edit = edit?.let { change -> { change(row) } }, homePins = homePins,
-                    checked = selected?.contains(row.id))
+                    checked = selected?.contains(row.id), select = { toggle(row) })
             }
             if (shown.more) item(key = "more") {
                 TextButton(onClick = pane::more, enabled = !loading, modifier = Modifier.fillMaxWidth()) {
@@ -383,11 +387,14 @@ internal fun bookmarkMatches(store: Bookmarks?, query: String): List<SavedBookma
 
 @Composable
 internal fun BookmarkRow(item: Bookmark, open: () -> Unit, modifier: Modifier = Modifier,
-    edit: (() -> Unit)? = null, homePins: HomePins? = null, checked: Boolean? = null, suggestion: Boolean = false) {
+    edit: (() -> Unit)? = null, homePins: HomePins? = null, checked: Boolean? = null, suggestion: Boolean = false,
+    select: (() -> Unit)? = null) {
     val subtitle = remember(item.folder, item.origin) {
         if (item.folder.isEmpty()) item.origin.label else item.folder + " · " + item.origin.label
     }
-    val action = Modifier.libraryAction(checked, open).readOnlyLabel(item.title, subtitle)
+    val action = (if (select != null && checked == null)
+        Modifier.combinedClickable(onClick = open, onLongClickLabel = "选择书签", onLongClick = select)
+    else Modifier.libraryAction(checked, open)).readOnlyLabel(item.title, subtitle)
     Row(modifier.fillMaxWidth().then(if (checked != null) action else Modifier).heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).then(if (checked == null) action else Modifier)
@@ -397,11 +404,20 @@ internal fun BookmarkRow(item: Bookmark, open: () -> Unit, modifier: Modifier = 
             LibraryCaption(item.title, subtitle, Modifier.weight(1f))
         }
         if (checked != null) LibraryCheck(checked)
-        else {
-            if (homePins != null) HomePinButton(homePins, item.title, item.url)
-            if (edit != null) NamedIconButton("编辑书签 " + item.title, edit) {
-                Icon(painterResource(R.drawable.ic_edit), null)
-            } else if (suggestion) Icon(painterResource(R.drawable.ic_bookmark), "书签", Modifier.padding(end = 12.dp))
-        }
+        else if (edit != null || homePins != null) Box {
+            var expanded by remember(item) { mutableStateOf(false) }
+            CommandMenuButton(expanded, { expanded = it }, "书签操作 " + item.title, icon = {
+                Icon(painterResource(Icons.drawable.ic_more), null)
+            }) {
+                if (edit != null) CommandItem("编辑书签", MenuIcons.Outlined.Edit) {
+                    expanded = false
+                    edit()
+                }
+                if (homePins != null) CommandItem("添加到主页", ImageVector.vectorResource(R.drawable.ic_add_home)) {
+                    expanded = false
+                    homePins.add(item.title, item.url)
+                }
+            }
+        } else if (suggestion) Icon(painterResource(R.drawable.ic_bookmark), "书签", Modifier.padding(end = 12.dp))
     }
 }

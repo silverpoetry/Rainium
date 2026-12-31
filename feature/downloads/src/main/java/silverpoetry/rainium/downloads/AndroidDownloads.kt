@@ -143,6 +143,11 @@ class AndroidDownloads(context: Context) {
         return checkNotNull(name) to viewIntent(content)
     }
 
+    internal fun previewUri(key: TransferKey): Uri {
+        require(key is TransferKey.SystemJob || key is TransferKey.Published)
+        return readable(key).first
+    }
+
     fun openIntent(key: TransferKey): Intent = viewIntent(readable(key))
 
     private fun viewIntent(content: Pair<Uri, String>) = Intent(Intent.ACTION_VIEW)

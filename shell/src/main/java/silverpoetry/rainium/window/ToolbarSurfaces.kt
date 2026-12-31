@@ -24,6 +24,7 @@ import kotlin.math.roundToInt
 import silverpoetry.rainium.browser.*
 import silverpoetry.rainium.browser.BrowserCommand.*
 import silverpoetry.rainium.design.NavigationSurface
+import silverpoetry.rainium.design.FloatingSurface
 import silverpoetry.rainium.design.FloatingSurfaceOutsets
 
 /** Width, hit targets and glass use the same integer edge, including on fractional densities. */
@@ -113,8 +114,8 @@ internal fun ToolbarSurfaces(
     val pageEnd = fit.cells.lastIndex - slot - fit.toolCount + if (shortcut) 1 else 0
     Layout(modifier = Modifier.fillMaxWidth().height(if (wide) TabletNavigationHeight else NavigationRowHeight),
         content = {
-            Box { if (fit.navigationCount > 0) NavigationSurface(Modifier.fillMaxSize(), color, liquid, lens) {} }
-            Box { if (fit.toolCount > 0 || top?.newTab == true) NavigationSurface(Modifier.fillMaxSize(), color, liquid, lens) {} }
+            Box { if (fit.navigationCount > 0) FloatingSurface(Modifier.fillMaxSize(), color) {} }
+            Box { if (fit.toolCount > 0 || top?.newTab == true) FloatingSurface(Modifier.fillMaxSize(), color) {} }
             // Keep measuring the source slot while its editor is visible. The
             // address, favicon and compact hit target belong to one owner.
             Box(if (wide) modifier else Modifier) {
@@ -202,9 +203,9 @@ internal fun ToolbarSurfaces(
             if (liquid && !wide) {
                 surface.placeRelativeWithLayer(pillX, cy - pillHeight / 2) {
                     val pull = lens()
-                    translationX = pull * 2.5.dp.toPx()
-                    scaleX = 1f + kotlin.math.abs(pull) * .014f
-                    scaleY = 1f + kotlin.math.abs(pull) * .055f
+                    translationX = pull * 3.dp.toPx()
+                    scaleX = 1f - kotlin.math.abs(pull) * .012f
+                    scaleY = 1f + kotlin.math.abs(pull) * .09f
                     outsets = FloatingSurfaceOutsets
                 }
             } else surface.placeRelative(pillX, cy - pillHeight / 2)
@@ -215,13 +216,13 @@ internal fun ToolbarSurfaces(
                     else hostStart + room / 2
                 val x = lerp(from, (width - textWidth) / 2, p)
                 text.placeRelativeWithLayer(x, cy - text.height / 2) {
-                    translationX = lens() * 5.dp.toPx()
+                    translationX = lens() * 7.dp.toPx()
                     scaleX = lerp(1f, smallScale, p)
                     scaleY = scaleX
                 }
                 if (hasIcon && icon != null && sideOpacity > 0f) {
                     icon.placeRelativeWithLayer(x - iconSpace, cy - icon.height / 2) {
-                        translationX = lens() * 5.dp.toPx()
+                        translationX = lens() * 7.dp.toPx()
                         alpha = sideOpacity
                     }
                 }
