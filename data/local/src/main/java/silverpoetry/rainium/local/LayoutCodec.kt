@@ -128,12 +128,17 @@ internal object LayoutCodec {
                     requireNotNull(BrowserCommand.fromKey(mapping.getString(key)))
             }
         }
+        val header = if (json.has("menuHeader")) {
+            val buttons = json.getJSONArray("menuHeader")
+            require(buttons.length() <= MenuShortcut.LIMIT)
+            List(buttons.length()) { MenuShortcut.fromKey(buttons.getString(it)) }
+        } else MenuShortcut.defaults.filter { it.command == null || it.command in pins.items }
         val base = Toolbar(kind, buttons, holds, json.optBoolean("autoHide", true),
             pins, extensions, gaps, shortcuts, positions, overflow,
             dock = if ((kind == ToolbarKind.PHONE || custom) && json.has("dock")) dock(json.getJSONObject("dock")) else DockLayout(),
             hiddenMenuExtensions = json.optJSONArray("hiddenMenuExtensions")?.let { a ->
                 List(a.length()) { a.getString(it) }.toSet()
-            }.orEmpty(), pageButtons = pageButtons, swipes = swipes, customized = custom).compactTablet()
+            }.orEmpty(), pageButtons = pageButtons, swipes = swipes, customized = custom, menuHeader = header).compactTablet()
         val decoded = if (!json.has("order27")) {
             val order = if (pins.items == MenuPins.legacy) MenuPins()
                 else MenuPins((pins.items + MenuPins.defaults).distinct())
@@ -143,7 +148,15 @@ internal object LayoutCodec {
                 base.copy(buttons = initial.buttons, holds = initial.holds, pins = order, overflow = emptySet(), pageButtons = emptySet())
             } else base.copy(pins = order)
         } else base
-        return if (json.has("customized")) decoded else decoded.fromLegacyLayout()
+        // Older builds stored their generated long-press action along with the menu.
+        // Leave explicit gesture bindings alone, including a deliberate refresh.
+        val current = if (!custom && !json.has("menuHeader")) {
+            fun upgrade(keys: Map<BrowserCommand, BrowserCommand>) =
+                if (keys[BrowserCommand.ADDRESS] == BrowserCommand.REFRESH)
+                    keys + (BrowserCommand.ADDRESS to BrowserCommand.SITE) else keys
+            decoded.copy(holds = upgrade(decoded.holds), dock = decoded.dock.copy(holds = upgrade(decoded.dock.holds)))
+        } else decoded
+        return if (json.has("customized")) current else current.fromLegacyLayout()
     }
 
     private fun dock(json: JSONObject): DockLayout {
@@ -201,6 +214,7 @@ internal object LayoutCodec {
             .put("overflow", JSONArray(toolbar.overflow.sorted()))
             .put("extensions", JSONArray(toolbar.extensions))
             .put("menu", JSONArray(toolbar.pins.items.map { it.key }))
+            .put("menuHeader", JSONArray(toolbar.menuHeader.map { it.key }))
             .put("swipeUp", JSONObject().apply { toolbar.swipes.forEach { (key, action) -> put(key.key, action.key) } })
             .put("autoHide", toolbar.autoHide)
     }

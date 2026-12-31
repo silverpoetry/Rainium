@@ -6,6 +6,20 @@ import silverpoetry.rainium.browser.BrowserCommand.*
 import silverpoetry.rainium.browser.BrowsingMode.*
 
 class BrowserCommandTest {
+    @Test fun desktopConfirmationIsOneShotAndReleasesTheIcon() {
+        var calls = 0
+        val prompt = BrowserPrompt("添加", emptyList(), "添加", "取消", null, false) { _, _ -> calls++ }
+            .withDesktopInstall("title", "icon", true)
+        prompt.editInput("new")
+        assertEquals("new", prompt.input)
+        prompt.answer(true, false)
+        prompt.answer(false, false)
+        assertEquals(1, calls)
+        assertNull(prompt.desktop)
+        assertNull(prompt.input)
+        assertNull(CertificateInfo.decode(byteArrayOf(1, 2, 3)))
+    }
+
     private val first = TabInfo(TabId(), REGULAR)
     private val second = TabInfo(TabId(), REGULAR)
     private val secret = TabInfo(TabId(), PRIVATE)

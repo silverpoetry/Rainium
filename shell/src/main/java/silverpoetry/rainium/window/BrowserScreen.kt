@@ -991,8 +991,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                             }
                             BottomNotice.DESKTOP_HELP -> desktopHelp?.let { event -> key(event) {
                                 silverpoetry.rainium.design.MiuixActionMessage(
-                                    if (event.settings) "未添加到桌面，请检查快捷方式权限" else "暂时无法添加到桌面",
-                                    null, if (event.settings) "设置" else null, 6200, placement,
+                                    event.message ?: if (event.settings) "未添加到桌面，请检查快捷方式权限" else "暂时无法添加到桌面",
+                                    null, if (event.settings) "设置" else null, if (event.settings) 6200 else 2100, placement,
                                     onAction = {
                                         actions.finishDesktopHelp(event)
                                         if (event.settings) openShortcutSettings(context)
@@ -1317,7 +1317,9 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
         SHARE -> {
             val target = actions.shareTarget
             if (target != null && commands.enabled(SHARE) && target.first == state.selected && target.second == state.address) {
-                ShareLink(actions.sharedLink ?: target.second, mode == BrowsingMode.PRIVATE, actions::dismiss,
+                ShareLink(actions.sharedLink ?: target.second,
+                    if (actions.sharedLink == null) state.title else "",
+                    mode == BrowsingMode.PRIVATE, actions::dismiss,
                     if (actions.sharedLink == null && commands.enabled(PIN_DESKTOP)) {
                         { actions.run(PIN_DESKTOP) }
                     } else null)
@@ -1325,7 +1327,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
         }
         SITE -> {
             val initial = actions.site
-            if (initial != null && initial.key == commands.siteKey) SitePanel(initial, browser, actions::dismiss, actions.siteFocus)
+            if (initial != null && initial.key == commands.siteKey) SitePanel(initial, browser, actions::dismiss, actions.siteFocus,
+                state.address, commands, actions::run)
             else LaunchedEffect(Unit) { actions.dismiss() }
         }
         SAVE_BOOKMARK -> {

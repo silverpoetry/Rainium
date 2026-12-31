@@ -791,6 +791,18 @@ bool ChromeDownloadManagerDelegate::
             if path.name not in allowed:
                 self.assertNotRegex(src, r"Intent\.createChooser\b|ACTION_CHOOSER\b", path)
 
+    def test_web_install_uses_engine_readiness_and_window_ownership(self):
+        source = """public class AddToHomescreenCoordinator {
+        PropertyModelChangeProcessor.create(
+                mModel, initView(addToHomescreenMediator), AddToHomescreenViewBinder::bind);"""
+        result = apply_source.patch_web_install(source)
+        self.assertIn("AddToHomescreenProperties.CAN_SUBMIT", result)
+        self.assertIn("mediator::onAddToHomescreen, mediator::onViewDismissed", result)
+        self.assertIn("if (mFlowCompleted) return;", result)
+        self.assertIn("AppType.WEBAPK_DIY", result)
+        with self.assertRaises(ValueError):
+            apply_source.patch_web_install(source + source)
+
     def test_web_controls_use_the_window_callback(self):
         patched = apply_source.patch_select_input("""        if (DeviceFormFactor.isNonMultiDisplayContextOnTablet(context)
         mNativeSelectPopup = 0;""")

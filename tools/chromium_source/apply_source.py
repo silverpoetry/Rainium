@@ -14,6 +14,10 @@ import sys
 from zipfile import ZipFile
 
 ACTIVITY2 = "chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity2.java"
+WEBAPP_DIR = "components/webapps/browser/android/java/src/org/chromium/components/webapps/"
+ADD_COORDINATOR = WEBAPP_DIR + "AddToHomescreenCoordinator.java"
+WEBAPP_UTILS = WEBAPP_DIR + "WebappsUtils.java"
+INSTALL_MENU = "chrome/android/java/src/org/chromium/chrome/browser/webapps/AppInstallMenuHandler.java"
 SHORTCUT_HELPER = "chrome/android/java/src/org/chromium/chrome/browser/ShortcutHelper.java"
 CHROME_LAUNCHER = "chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java"
 PRELOAD_APP = "chrome/android/java/src/org/chromium/chrome/browser/base/SplitChromeApplication.java"
@@ -3690,6 +3694,76 @@ def patch_window_entries(text):
     return text
 
 
+def patch_web_install(text):
+    # Use the same mediator and the same CAN_SUBMIT signal as the stock UI.
+    # Posting avoids re-entering the JNI owner before it has finished attaching.
+    key = "public class AddToHomescreenCoordinator {"
+    text = once(text, key, key + '''
+    public interface Presenter {
+        boolean confirmWebInstall(WebContents page, String title, String origin,
+                android.graphics.Bitmap image, boolean shortcut, boolean editable,
+                java.util.function.Consumer<String> accept, Runnable cancel);
+        boolean webInstallMessage(String message);
+    }
+
+    private boolean mRequested;
+    private void presentWhenReady(Presenter presenter, AddToHomescreenMediator mediator,
+            PropertyModel model, org.chromium.ui.modelutil.PropertyKey key) {
+        if (!key.equals(AddToHomescreenProperties.CAN_SUBMIT) || mRequested
+                || !model.get(AddToHomescreenProperties.CAN_SUBMIT)) return;
+        mRequested = true;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            if (mFlowCompleted) return;
+            int type = model.get(AddToHomescreenProperties.TYPE);
+            if (type == AppType.NATIVE) {
+                PropertyModelChangeProcessor.create(model, initView(mediator),
+                        AddToHomescreenViewBinder::bind);
+                return;
+            }
+            var icon = model.get(AddToHomescreenProperties.ICON);
+            boolean shortcut = type == AppType.SHORTCUT;
+            if (icon == null || mWebContents.isDestroyed() ||
+                    !presenter.confirmWebInstall(mWebContents,
+                        model.get(AddToHomescreenProperties.TITLE),
+                        model.get(AddToHomescreenProperties.URL), icon.first, shortcut,
+                        shortcut || type == AppType.WEBAPK_DIY,
+                        mediator::onAddToHomescreen, mediator::onViewDismissed)) {
+                mediator.onViewDismissed();
+            }
+        });
+    }
+''')
+    return once(text, '''        PropertyModelChangeProcessor.create(
+                mModel, initView(addToHomescreenMediator), AddToHomescreenViewBinder::bind);''',
+                '''        if (mActivityContext instanceof Presenter presenter) {
+            PropertyModelChangeProcessor.create(mModel, presenter,
+                    (model, view, key) -> presentWhenReady(view, addToHomescreenMediator, model, key));
+        } else {
+            PropertyModelChangeProcessor.create(
+                    mModel, initView(addToHomescreenMediator), AddToHomescreenViewBinder::bind);
+        }''')
+
+
+def patch_web_messages(text):
+    key = "    public static void showToast(String text) {"
+    return once(text, key, key + '''
+        if (org.chromium.base.ApplicationStatus.getLastTrackedFocusedActivity()
+                instanceof AddToHomescreenCoordinator.Presenter presenter
+                && presenter.webInstallMessage(text)) return;''')
+
+
+def patch_install_menu(text):
+    text = once(text, '        if (menuItemType == AppMenuVerbiage.APP_MENU_OPTION_INSTALL) {',
+                '''        if (menuItemType == AppMenuVerbiage.APP_MENU_OPTION_INSTALL
+                && !(activity instanceof AddToHomescreenCoordinator.Presenter)) {''')
+    return once(text, '        if (isPending) {', '''        if (isPending) {
+            if (activity instanceof AddToHomescreenCoordinator.Presenter presenter
+                    && presenter.webInstallMessage(activity.getString(
+                        R.string.notification_webapk_install_in_progress, currentTab.getTitle()))) {
+                return true;
+            }''')
+
+
 def patch_shortcut_requests(text):
     # Both URL links and standalone Webapps use this delegate, after confirmation.
     # Notify only about an actual launcher request. Keep Chromium's intents, MAC,
@@ -3994,6 +4068,9 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[ENGINE_JAVA] = "1e8b1832a06501c2a2cf3e709ca1ab96c0bf3473483663ed2440aa3c55bc167f"
     lab.PINS["chrome/VERSION"] = "6997f8b8c040ba10376f534d95ce9f7cad47c2abf4da75e7131df9a5d537db18"
     lab.PINS[ACTIVITY2] = "6152b6f505c3e817451a48c81f596641f498516984e20e8fd43f2e96ecaff295"
+    lab.PINS[ADD_COORDINATOR] = "3b2ea5e82645780502d50c3f2b3a3b77a34cb1f80aa45bcab3277f9b8502ecad"
+    lab.PINS[WEBAPP_UTILS] = "8f8a8e95dd804d8af482db42240dce8d7d4ae89141c0e34808047a88a1db1d9d"
+    lab.PINS[INSTALL_MENU] = "39362143dbacdcd46b34719dc39daec4f79cbc190999600bd192624121369903"
     lab.PINS[SHORTCUT_HELPER] = "2167d367bf9170032c8d370987d73fb4de81874469a048f96d583db8be8feccd"
     lab.PINS[CHROME_LAUNCHER] = "d2b6812f5d5703b293fcc0d5c9ec5cffc2b8af8c655294d46832354934d42aab"
     lab.PINS[PRELOAD_APP] = "8e8e95624f119e3308d430fe825abee5393590a4e31bbf79bc7afcb5d44fc5a1"
@@ -4145,6 +4222,9 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
             "{% block application_label %}Rainium 预览{% endblock %}").encode()
     for path in (ACTIVITY2, CHROME_LAUNCHER, PRELOAD_APP, INTENT_HANDLER, MEDIA_TAB):
         changes[Path(path)] = base[path].encode()
+    for path, patch in ((ADD_COORDINATOR, patch_web_install), (WEBAPP_UTILS, patch_web_messages),
+                        (INSTALL_MENU, patch_install_menu)):
+        changes[Path(path)] = (patch(base[path]) if embedded else base[path]).encode()
     changes[Path(SHORTCUT_HELPER)] = (patch_shortcut_requests(base[SHORTCUT_HELPER])
                                       if embedded else base[SHORTCUT_HELPER]).encode()
     changes[Path(MEDIA_CARD)] = base[MEDIA_CARD].encode()

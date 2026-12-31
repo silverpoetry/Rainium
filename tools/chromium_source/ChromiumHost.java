@@ -955,11 +955,42 @@ public final class ChromiumHost implements SourceTabs {
 
     // HyperOS can silently refuse a request after Android returns true. Only
     // check the confirmed id, once, and only offer help on the originating page.
+    boolean presentWebInstall(WebContents page, String title, String origin, Bitmap icon,
+            boolean shortcut, boolean editable, Consumer<String> accept, Runnable cancel) {
+        var viewport = mViewport;
+        var tab = current();
+        if (viewport == null || tab == null || tab.isOffTheRecord() || !ownsAppLink(tab, page)
+                || tab.isShowingErrorPage()) return false;
+        GURL url = page.getLastCommittedUrl();
+        if (!"https".equals(url.getScheme()) && !"http".equals(url.getScheme())) return false;
+        String site = origin == null || origin.isBlank() ? url.getHost() : origin;
+        String name = title == null || title.isBlank() ? url.getHost() : title;
+        final class Install {
+            final BrowserPrompt prompt = new BrowserPrompt(shortcut ? "创建快捷方式" : "安装网页应用",
+                    List.of(site), shortcut ? "添加" : "安装", "取消", null, false, this::answer)
+                    .withDesktopInstall(name, icon, editable);
+            void answer(@Nullable Boolean yes, boolean unused) {
+                viewport.withdraw(prompt);
+                String label = editable ? prompt.getInput() : name;
+                if (!Boolean.TRUE.equals(yes) || label == null || label.trim().isEmpty()
+                        || !ownsAppLink(tab, page) || page.isDestroyed()
+                        || !url.equals(page.getLastCommittedUrl())) {
+                    cancel.run();
+                    return;
+                }
+                watchDesktopPin(tab);
+                mWindow.showInstallMessage(shortcut ? "正在添加到桌面" : "正在安装网页应用");
+                accept.accept(label.trim());
+            }
+        }
+        return viewport.prompt(tab.getId(), new Install().prompt);
+    }
+
     private void watchDesktopPin(Tab tab) {
         if (!"Xiaomi".equalsIgnoreCase(android.os.Build.MANUFACTURER)) return;
         var owner = new java.lang.ref.WeakReference<>(this);
         int key = tab.getId();
-        String address = tab.getUrl().getSpec();
+        var document = new java.lang.ref.WeakReference<>(tab.getWebContents());
         org.chromium.chrome.browser.ShortcutHelper.observeNextPin(id -> {
             ChromiumHost host = owner.get();
             if (host == null) return;
@@ -976,15 +1007,24 @@ public final class ChromiumHost implements SourceTabs {
                     return;
                 }
                 host.mRoot.post(() -> {
+                    if (!host.mActive || host.mActivity.isDestroyed() || !host.mActivity.hasWindowFocus()) return;
                     Tab current = host.current();
-                    if (host.mActive && current != null && !current.isOffTheRecord()
-                            && current.getId() == key && address.equals(current.getUrl().getSpec())
-                            && host.mActivity.hasWindowFocus() && !host.mActivity.isDestroyed()) {
+                    var page = document.get();
+                    if (page != null && current != null && current.getId() == key
+                            && !current.isOffTheRecord() && host.ownsAppLink(current, page)) {
                         host.mWindow.showDesktopHelp(true);
                     }
                 });
             }), 2600);
         });
+    }
+
+    @Override public byte @Nullable [] currentCertificate() {
+        var page = currentPage();
+        if (page == null || page.isDestroyed()
+                || !"https".equals(page.getLastCommittedUrl().getScheme())) return null;
+        byte[][] chain = org.chromium.components.page_info.CertificateChainHelper.getCertificateChain(page);
+        return chain == null || chain.length == 0 ? null : chain[0];
     }
 
     @Override public boolean addToDesktop(boolean install) {
@@ -998,7 +1038,6 @@ public final class ChromiumHost implements SourceTabs {
         var dialogs = window.getModalDialogManager();
         if (dialogs == null || mActivity.isFinishing() || mActivity.isDestroyed()) return false;
         if (!org.chromium.components.webapps.WebappsUtils.isAddToHomeIntentSupported()) return false;
-        watchDesktopPin(tab);
         // Keep URL shortcuts distinct from Chromium's standalone install flow.
         return org.chromium.chrome.browser.webapps.AppInstallMenuHandler.doAddToHomescreen(
                 mActivity, window, dialogs, tab,

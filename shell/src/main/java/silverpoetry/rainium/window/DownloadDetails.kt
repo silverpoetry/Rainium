@@ -10,7 +10,6 @@ import silverpoetry.rainium.design.DialogLink
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Intent
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -75,24 +74,23 @@ internal fun DownloadDetails(
     val source = links?.page
     val copy = action == FileAction.COPY_LINK
     val sharing = action == FileAction.SHARE_LINK
+    var approved by remember(link, mode) { mutableStateOf(false) }
     val sensitive = link != null && DownloadLinks.needsConfirmation(link, mode)
 
     fun send(address: WebAddress, share: Boolean) {
+        if (share) {
+            approved = true
+            return
+        }
         try {
-            if (share) {
-                val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, address.value)
-                context.startActivity(Intent.createChooser(intent, "分享下载链接"))
-            } else {
-                val clip = ClipData.newPlainText("下载链接", address.value)
-                if (sensitive) clip.description.extras = android.os.PersistableBundle().apply {
-                    putBoolean("android.content.extra.IS_SENSITIVE", true)
-                }
-                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-                if (android.os.Build.VERSION.SDK_INT < 33) report("下载链接已复制")
+            val clip = ClipData.newPlainText("下载链接", address.value)
+            if (sensitive) clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
             }
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+            if (android.os.Build.VERSION.SDK_INT < 33) report("下载链接已复制")
         } catch (_: RuntimeException) {
-            report(if (share) "没有可用的分享方式" else "无法写入剪贴板")
+            report("无法写入剪贴板")
         }
         close()
     }
@@ -119,6 +117,10 @@ internal fun DownloadDetails(
             action == FileAction.EDIT_LINK && !privateMode -> { close(); edit(link.value) }
             (copy || sharing) && !sensitive -> send(link, sharing)
         }
+    }
+    if (sharing && link != null && (approved || !sensitive)) {
+        ShareLink(link.value, item.name, privateMode, close)
+        return
     }
     if ((copy || sharing) && sensitive) {
         fun returnToSource() {

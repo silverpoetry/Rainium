@@ -70,6 +70,7 @@ interface SourceTabs {
     fun finishFind()
     fun zoom(): Int
     fun zoomTo(percent: Int): Boolean
+    fun currentCertificate(): ByteArray? = null
     fun addToDesktop(install: Boolean): Boolean = false
     fun printDocument(): Boolean
     fun pin(key: Int, pinned: Boolean): Boolean
@@ -275,8 +276,9 @@ class SourceViewport(
         }
         val panel = state.extensionPanel?.takeIf { old -> buttons.any { it.sameAction(old.shortcut) } }
         if (panel == null && state.extensionPanel != null) tabs.closePopup()
-        if (state.selected != selected) state.repost?.answer(null, false)
         val sameDocument = state.documentEpoch == epoch && state.selected == selected && !current.home
+        if (state.selected != selected || !sameDocument && state.repost?.desktop != null)
+            state.repost?.answer(null, false)
         if (!sameDocument) {
             state.webSelection?.dismiss()
             coverColor.reset()
@@ -644,6 +646,11 @@ class SourceViewport(
             }
             override fun close() { finished = true }
         }
+    }
+    override fun siteCertificate(key: SiteKey, address: String): CertificateSource? {
+        if (!matchesSite(key) || address != state.address || !address.startsWith("https://")) return null
+        val encoded = tabs.currentCertificate() ?: return null
+        return CertificateSource { CertificateInfo.decode(encoded) }
     }
     override fun addToDesktop(key: SiteKey, install: Boolean) = regular() &&
         SiteKey.from(state.selected, state.address, policy) == key && tabs.addToDesktop(install)

@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,7 +28,9 @@ import silverpoetry.rainium.browser.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: () -> Unit, focus: SiteFeature? = null) {
+internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: () -> Unit, focus: SiteFeature? = null,
+    address: String, commands: CommandContext, run: (BrowserCommand) -> Boolean) {
+    var details by remember(initial, address) { mutableStateOf(false) }
     val privateMode = initial.key.tab.mode == BrowsingMode.PRIVATE
     var current by remember(initial) { mutableStateOf(initial) }
     var failed by remember(initial) { mutableStateOf(false) }
@@ -113,9 +116,6 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
                     style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(8.dp))
                 val origin = initial.key.origin
-                Text(if (origin.startsWith("http://")) origin.removeSuffix(":80") else origin.removeSuffix(":443"),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 3, overflow = TextOverflow.MiddleEllipsis)
                 val connectionInfo = initial.failure?.description ?: when (initial.connection) {
                     Connection.ENCRYPTED -> "连接已加密，证书有效。"
                     Connection.HTTP -> "使用 HTTP 连接，传输内容未加密。"
@@ -123,9 +123,33 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
                     Connection.DANGEROUS -> "连接不安全，请勿输入密码或付款信息。"
                     Connection.UNKNOWN -> "暂时无法确认连接安全性。"
                 }
-                Text(connectionInfo, style = MaterialTheme.typography.bodySmall,
-                    color = if (initial.connection == Connection.ENCRYPTED) MaterialTheme.colorScheme.onSurfaceVariant
-                        else MaterialTheme.colorScheme.error)
+                Row(Modifier.fillMaxWidth().clickable(onClickLabel = "查看网址和证书") { details = true }
+                    .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(if (origin.startsWith("http://")) origin.removeSuffix(":80") else origin.removeSuffix(":443"),
+                            style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+                        Text(connectionInfo, style = MaterialTheme.typography.bodySmall,
+                            color = if (initial.connection == Connection.ENCRYPTED) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.error)
+                    }
+                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, "网站详情")
+                }
+                if (details) WebsiteDetails(address, initial, connectionInfo, browser) { details = false }
+                val add = listOf(BrowserCommand.SAVE_BOOKMARK, BrowserCommand.PIN_HOME, BrowserCommand.PIN_DESKTOP)
+                    .filter { commands.enabled(it) }
+                if (add.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (tool in add) TextButton(onClick = { run(tool) }, modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(vertical = 8.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            ToolbarGlyph(tool)
+                            Text(when (tool) {
+                                BrowserCommand.SAVE_BOOKMARK -> "添加书签"
+                                BrowserCommand.PIN_HOME -> "添加到主页"
+                                else -> "添加到桌面"
+                            }, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
 
                 if (current.capturing.isNotEmpty() || current.sharingScreen) {
                     val devices = current.capturing.map { it.label } + listOfNotNull("当前标签页".takeIf { current.sharingScreen })
@@ -292,4 +316,45 @@ private fun SiteRuleRow(feature: SiteFeature, value: SiteValue, privateMode: Boo
             BrowserSwitch(value.enabled, onCheckedChange = null)
         }
     }
+}
+
+@Composable
+private fun WebsiteDetails(address: String, site: SiteControls, connection: String, browser: BrowserWindow,
+    dismiss: () -> Unit) {
+    val https = address.startsWith("https://")
+    var ready by remember(site, address) { mutableStateOf(false) }
+    val certificate by produceState<CertificateInfo?>(null, site, address) {
+        val source = if (https) browser.siteCertificate(site.key, address) else null
+        if (source != null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { source.read() }
+        ready = true
+    }
+    BrowserDialog(onDismissRequest = dismiss, title = { Text("网站详情") }, bodyScrolls = true, text = {
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(connection)
+                @Composable fun field(label: String, text: String) {
+                    Column {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(text, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                field("完整网址", address)
+                if (https) {
+                    HorizontalDivider()
+                    val cert = certificate
+                    if (cert == null) Text(if (ready) "未能读取当前连接的证书。" else "正在读取证书…")
+                    else {
+                        val formatter = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,
+                            java.text.DateFormat.SHORT)
+                        field("证书持有者", cert.subject)
+                        field("签发机构", cert.issuer)
+                        field("有效期", formatter.format(java.util.Date(cert.validFrom)) + " 至 " +
+                            formatter.format(java.util.Date(cert.validUntil)))
+                        field("SHA-256 指纹", cert.fingerprint)
+                    }
+                }
+            }
+        }
+    }, confirmButton = { TextButton(dismiss) { Text("完成") } })
 }

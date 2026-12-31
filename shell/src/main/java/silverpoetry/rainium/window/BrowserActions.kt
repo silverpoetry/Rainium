@@ -190,7 +190,10 @@ class BrowserActions(
         if (browser.reopen(key)) dismiss()
     }
 
-    internal class DesktopHelp(val settings: Boolean)
+    internal class DesktopHelp(val settings: Boolean, val message: String? = null)
+    fun showInstallMessage(message: String) {
+        if (message.isNotBlank()) desktopHelp = DesktopHelp(false, message)
+    }
     internal var desktopHelp by mutableStateOf<DesktopHelp?>(null)
         private set
 

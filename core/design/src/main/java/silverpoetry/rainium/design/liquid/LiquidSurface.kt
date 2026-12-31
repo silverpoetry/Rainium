@@ -30,10 +30,17 @@ internal fun BackdropEffectScope.liquidBase(strong: Boolean, popup: Boolean = fa
     val depth = if (popup) minOf(24.dp.toPx(), size.minDimension / 2f)
         else minOf(14.dp.toPx(), size.minDimension * .28f)
     val displacement = depth * (if (popup) 1f else .8f + .18f * pull)
-    padding = maxOf(padding, displacement + radius.toPx())
-    vibrancy()
-    blur(radius.toPx())
-    lens(depth, displacement, chromaticAberration = .2f * pull)
+    if (popup) {
+        padding = maxOf(padding, displacement + radius.toPx())
+        vibrancy()
+        blur(radius.toPx())
+        lens(depth, displacement)
+    } else {
+        // Keep the outside strip intact until the lens has sampled it. A blur
+        // render effect here bounds the input to the control on some devices.
+        lens(depth, displacement, chromaticAberration = .2f * pull,
+            frostRadius = (if (strong) 7.dp else 4.5.dp).toPx())
+    }
 }
 
 @Composable

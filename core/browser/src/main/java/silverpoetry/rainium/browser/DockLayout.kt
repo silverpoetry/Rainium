@@ -19,7 +19,7 @@ data class DockLayout(
         DockSlot(DockZone.TOOLS, TABS),
         DockSlot(DockZone.TOOLS, MENU),
     ),
-    val holds: Map<BrowserCommand, BrowserCommand> = mapOf(BACK to HISTORY, TABS to NEW_TAB, ADDRESS to REFRESH),
+    val holds: Map<BrowserCommand, BrowserCommand> = mapOf(BACK to HISTORY, TABS to NEW_TAB, ADDRESS to SITE),
     val preferred: BrowserCommand? = null,
     /** Explicitly displaced positions. They reappear when the window grows. */
     val overflow: Set<Int> = emptySet(),

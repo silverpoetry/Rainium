@@ -164,6 +164,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     fun editSharedText(text: String) = commands.editSharedText(text)
     fun dismissOverlays() = commands.dismiss()
 
+    fun showInstallMessage(message: String) = commands.showInstallMessage(message)
     fun showDesktopHelp(settings: Boolean) = commands.showDesktopHelp(settings)
 
     fun showDownloads(privateMode: Boolean) {

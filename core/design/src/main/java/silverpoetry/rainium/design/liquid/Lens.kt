@@ -30,6 +30,7 @@ internal fun BackdropEffectScope.lens(
     refractionAmount: Float,
     depthEffect: Boolean = false,
     chromaticAberration: Float = 0f,
+    frostRadius: Float = 0f,
 ) {
     if (!isRuntimeShaderSupported()) return
     if (refractionHeight <= 0f || refractionAmount <= 0f) return
@@ -39,6 +40,14 @@ internal fun BackdropEffectScope.lens(
     }
 
     val radii = roundedRectCornerRadii() ?: return
+    // Small controls need a sharper source than the downsampled blur pyramid.
+    // Reuse the recorded layer and filter only the part behind the control.
+    if (frostRadius > 0f) {
+        padding = maxOf(padding, refractionHeight * 1.65f + frostRadius)
+        // Filter at roughly two texels per frost radius. A fixed scale exposes
+        // individual taps on dense screens and erases the bevel on small ones.
+        downscaleFactor = maxOf(downscaleFactor, (frostRadius * .43f).coerceIn(2f, 5f))
+    }
 
     val sf = downscaleFactor.coerceAtLeast(1f)
     val scaledSizeW = size.width / sf
@@ -62,6 +71,7 @@ internal fun BackdropEffectScope.lens(
         setFloatUniform("cornerRadii", radii)
         setFloatUniform("refractionHeight", scaledRefractionHeight)
         setFloatUniform("refractionAmount", -scaledRefractionAmount)
+        setFloatUniform("frost", frostRadius / sf)
         setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
         setFloatUniform("chromaticAberration", chromaticAberration)
     }
@@ -122,16 +132,35 @@ uniform float4 cornerRadii;
 uniform float refractionHeight;
 uniform float refractionAmount;
 uniform float depthEffect;
+uniform float frost;
 uniform float chromaticAberration;
 
 $ROUNDED_RECT_SDF
+
+// Two rotated rings. Keep contrast in the reflection, soften type underneath
+// the label. Distances are in the same texture coordinates as the normal.
+half4 soft(float2 c, float r) {
+    if (r <= 0.0) return content.eval(c);
+    float2 x = float2(0.53, 0.0) * r;
+    float2 y = x.yx;
+    float2 a = float2(0.90, 0.37) * r;
+    float2 b = a.yx;
+    float2 m = float2(-a.x, a.y);
+    float2 n = m.yx;
+    return content.eval(c) * 0.16
+        + (content.eval(c+x) + content.eval(c-x) + content.eval(c+y) + content.eval(c-y)) * 0.11
+        + (content.eval(c+a) + content.eval(c-a) + content.eval(c+b) + content.eval(c-b)
+         + content.eval(c+m) + content.eval(c-m) + content.eval(c+n) + content.eval(c-n)) * 0.05;
+}
 
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
     float2 p = (coord + offset) - halfSize;
     float radius = radiusAt(p, cornerRadii);
-    float inset = max(0.0, -sdRoundedRect(p, halfSize, radius));
-    if (inset >= refractionHeight) return content.eval(coord);
+    float inset = -sdRoundedRect(p, halfSize, radius);
+    if (inset < -0.5) return content.eval(coord);
+    inset = max(0.0, inset);
+    if (inset >= refractionHeight) return soft(coord, frost);
 
     float2 normal = gradSdRoundedRect(p, halfSize, radius);
     float2 direction = normal + depthEffect * p / max(length(p), 0.001);
@@ -139,7 +168,7 @@ half4 main(float2 coord) {
     float2 shift = direction * (refractionAmount * (1.0 - sqrt(1.0 - t * t))
                                 / max(length(direction), 0.001));
     float2 uv = coord + shift;
-    half4 glass = content.eval(uv);
+    half4 glass = soft(uv, frost);
     if (chromaticAberration > 0.0) {
         float2 spread = shift * (0.65 * chromaticAberration * p.x * p.y / (halfSize.x * halfSize.y));
         half4 red = content.eval(uv + spread);
@@ -147,15 +176,22 @@ half4 main(float2 coord) {
         glass = half4(min(half3(red.r, glass.g, blue.b), half3(glass.a)), glass.a);
     }
 
-    // Mirror a compressed strip from OUTSIDE the silhouette. Use the same
-    // overscan as refraction and leave the centre on the single-sample path.
-    // The alpha term fades off-window samples without a dark seam.
-    float rim = inset / (refractionHeight * 0.26);
+    // The bevel sees the neighbouring page in reverse order. Measure the
+    // distance from the contour itself, including on the semicircular ends.
+    // Fade back into the frosted body before reaching any foreground glyphs.
+    float rim = inset / (refractionHeight * 0.59);
     if (rim < 1.0) {
-        float reach = -refractionAmount * (0.34 + 0.66 * rim);
-        half4 scene = content.eval(coord + normal * reach);
-        float weight = 0.83 * (1.0 - smoothstep(0.20, 1.0, rim));
+        float reach = inset + refractionHeight * (0.10 + rim * (2.05 - 0.64 * rim));
+        float2 reflected = coord + normal * reach;
+        float2 tangent = float2(normal.y, -normal.x) * (refractionHeight * 0.102);
+        float2 across = normal * (refractionHeight * 0.12);
+        half4 scene = content.eval(reflected) * 0.32
+            + (content.eval(reflected + tangent) + content.eval(reflected - tangent)
+             + content.eval(reflected + across) + content.eval(reflected - across)) * 0.17;
+        float weight = 0.92 * (1.0 - smoothstep(0.52, 1.0, rim));
         glass.rgb += (scene.rgb * glass.a - glass.rgb * scene.a) * weight;
+        float gleam = 0.56 * (1.0 - smoothstep(0.0, 0.15, rim));
+        glass.rgb += (half3(glass.a) - glass.rgb) * gleam;
     }
     return glass;
 }

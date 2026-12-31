@@ -71,9 +71,21 @@ class MixedMenuTest {
         assertThrows(IllegalArgumentException::class.java) { changed.withMenu(grid + first) }
     }
 
+    @Test fun headerPromotesWithoutDuplicatingOrLosingGridPositions() {
+        val standard = toolbar.withMenu(listOf(Tool(SITE), Tool(FIND), Tool(SHARE)))
+        fun Toolbar.page() = visibleMenu(false, BrowsingMode.REGULAR, true, true, emptySet())
+        assertEquals(listOf(MenuShortcut.SEND, MenuShortcut.INFO, MenuShortcut.PREFERENCES), standard.menuHeader)
+        assertEquals(listOf(Tool(FIND)), standard.page())
+        val edited = standard.copy(menuHeader = listOf(MenuShortcut.EDIT, MenuShortcut.SEARCH))
+        assertEquals(listOf(Tool(SITE), Tool(SHARE)), edited.page())
+        assertEquals(edited.menuHeader, edited.resetButtons(ToolbarKind.PHONE).menuHeader)
+        assertThrows(IllegalArgumentException::class.java) { toolbar.copy(menuHeader = MenuShortcut.entries) }
+        assertThrows(IllegalArgumentException::class.java) { toolbar.copy(menuHeader = listOf(MenuShortcut.SEND, MenuShortcut.SEND)) }
+    }
+
     @Test fun visibilityDoesNotMutateTheSavedOrderOrExposeRegularActionsInPrivate() {
         val grid = listOf(first, Tool(REFRESH), second, Tool(BOOKMARKS), Tool(SHARE))
-        val bar = toolbar.withMenu(grid)
+        val bar = toolbar.withMenu(grid).copy(menuHeader = listOf(MenuShortcut.PREFERENCES))
         val both = setOf(first.id, second.id)
         assertEquals(grid, bar.visibleMenu(false, BrowsingMode.REGULAR, true, true, both))
         assertEquals(listOf(Tool(BOOKMARKS)),

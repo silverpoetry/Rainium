@@ -2,6 +2,19 @@ package silverpoetry.rainium.browser
 
 import silverpoetry.rainium.browser.BrowserCommand.*
 
+/** Matching page commands keep their saved grid positions while promoted. */
+enum class MenuShortcut(val key: String, val label: String, val command: BrowserCommand? = null) {
+    SEND("share", "分享", SHARE), INFO("site", "网站信息", SITE), PREFERENCES("settings", "设置"),
+    EDIT("edit", "编辑菜单"), BOOKMARK("save", "添加书签", SAVE_BOOKMARK),
+    PIN("desktop", "添加到桌面", PIN_DESKTOP), RELOAD("refresh", "刷新", REFRESH), SEARCH("find", "页内查找", FIND);
+
+    companion object {
+        const val LIMIT = 4
+        val defaults = listOf(SEND, INFO, PREFERENCES)
+        fun fromKey(key: String) = entries.single { it.key == key }
+    }
+}
+
 /** Positions stay stable when a page action is temporarily unavailable. */
 data class MenuPins(val items: List<BrowserCommand> = defaults) {
     init {

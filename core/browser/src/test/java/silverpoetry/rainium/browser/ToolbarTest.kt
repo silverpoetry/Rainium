@@ -56,7 +56,9 @@ class ToolbarTest {
         assertEquals(listOf(BACK, FORWARD, MENU, ADDRESS, TABS, HOME), phone.buttons)
         assertEquals(listOf(BACK, FORWARD, REFRESH, HOME, ADDRESS, TABS, MENU), tablet.buttons)
         assertEquals(NEW_TAB, phone.holds[TABS])
-        assertEquals(REFRESH, tablet.holds[ADDRESS])
+        assertEquals(SITE, tablet.holds[ADDRESS])
+        assertEquals(SITE, phone.holds[ADDRESS])
+        assertEquals(SITE, phone.dock.holds[ADDRESS])
     }
 
     @Test fun moveAndReplaceWithoutLosingOtherBindings() {

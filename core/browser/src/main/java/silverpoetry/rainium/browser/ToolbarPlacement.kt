@@ -11,7 +11,7 @@ fun Toolbar.forPlacement(target: ToolbarKind): Toolbar = when {
 }
 
 fun Toolbar.resetButtons(target: ToolbarKind = kind): Toolbar = Toolbar.standard(target).copy(
-    pins = pins, extensions = extensions, menuExtensions = menuExtensions,
+    menuHeader = menuHeader, pins = pins, extensions = extensions, menuExtensions = menuExtensions,
     menuPositions = menuPositions, hiddenMenuExtensions = hiddenMenuExtensions, autoHide = autoHide,
 )
 
@@ -53,9 +53,9 @@ fun sharedToolbar(newestFirst: List<Toolbar>): Toolbar {
     val latest = newestFirst.firstOrNull() ?: return Toolbar.standard(ToolbarKind.PHONE)
     val edited = newestFirst.firstOrNull { it.customized }
     val source = edited ?: latest
-    val menu = newestFirst.firstOrNull { it.pins != MenuPins() || it.menuExtensions.isNotEmpty() ||
+    val menu = newestFirst.firstOrNull { it.pins != MenuPins() || it.menuHeader != MenuShortcut.defaults || it.menuExtensions.isNotEmpty() ||
         it.hiddenMenuExtensions.isNotEmpty() } ?: latest
-    return source.copy(autoHide = latest.autoHide, pins = menu.pins, menuPositions = menu.menuPositions,
+    return source.copy(autoHide = latest.autoHide, pins = menu.pins, menuHeader = menu.menuHeader, menuPositions = menu.menuPositions,
         menuExtensions = menu.menuExtensions, hiddenMenuExtensions = menu.hiddenMenuExtensions,
         extensions = newestFirst.flatMap { it.extensions }.distinct().take(ToolbarKind.TABLET.extensionLimit))
 }

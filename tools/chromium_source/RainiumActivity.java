@@ -77,6 +77,7 @@ import org.chromium.url.GURL;
 
 /** Rainium owns the window. Chromium supplies the profile, tabs and a content-only compositor. */
 public final class RainiumActivity extends ComponentActivity implements WindowPort,
+        org.chromium.components.webapps.AddToHomescreenCoordinator.Presenter,
         org.chromium.components.permissions.PermissionUtil.SiteDenialListener,
         org.chromium.chrome.browser.ui.extensions.ExtensionInstallDialogBridge.Presenter,
         JavascriptModalDialog.Presenter, ActivityLifecycleDispatcherProvider, ModalDialogManagerHolder,
@@ -92,6 +93,20 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
     @Override public boolean installLocalPackage(String id, String path, java.util.function.Consumer<String> done) {
         return mResumed && !isFinishing() && !isDestroyed() && mHost != null
                 && mHost.installLocalPackage(id, path, done);
+    }
+
+    @Override public boolean confirmWebInstall(org.chromium.content_public.browser.WebContents page,
+            String title, String origin, android.graphics.Bitmap icon, boolean shortcut, boolean editable,
+            java.util.function.Consumer<String> accept, Runnable cancel) {
+        return mResumed && !isFinishing() && !isDestroyed() && mHost != null
+                && mHost.presentWebInstall(page, title, origin, icon, shortcut, editable, accept, cancel);
+    }
+
+    @Override public boolean webInstallMessage(String text) {
+        if (mResumed && mHost != null && !isFinishing() && !isDestroyed()) {
+            mHost.shell().showInstallMessage(text);
+        }
+        return true;
     }
 
     /** Preserve Chromium's modal queue, lifecycle, click handling and OS permission sequence. */

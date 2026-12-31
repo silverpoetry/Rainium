@@ -23,7 +23,7 @@ import silverpoetry.rainium.browser.BrowserCommand.*
 import silverpoetry.rainium.design.R as Glyphs
 
 /** Toolbar, menu and button editor share the same 24-unit drawings. */
-private val BrowserCommand.glyph: Int get() = when (this) {
+internal val BrowserCommand.glyph: Int get() = when (this) {
     BACK, FORWARD -> Glyphs.drawable.ic_back
     HOME -> Glyphs.drawable.ic_home
     ADDRESS, HOME_SEARCH, FIND -> Glyphs.drawable.ic_search

@@ -219,8 +219,7 @@ final class SourceExtensions implements ChromeAndroidTaskFeature, ExtensionsTool
             mPendingStoreInstall = null;
             if (android.os.SystemClock.elapsedRealtime() < mPendingUntil && allows(id)
                     && !mActivity.isFinishing() && !mProfile.isOffTheRecord()) {
-                android.widget.Toast.makeText(mActivity, "已添加到 Rainium，可在扩展管理中查看",
-                        android.widget.Toast.LENGTH_SHORT).show();
+                if (mActivity instanceof RainiumActivity host) host.webInstallMessage("已添加扩展");
             }
         }
         mRefresh.run();

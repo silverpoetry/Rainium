@@ -125,7 +125,12 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                 .padding(bottom = 16.dp).semantics { paneTitle = if (showList) "扩展" else "浏览器菜单" }) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (showList && entry.shortcutId == null) IconButton(actions::backMenu) { Icon(painterResource(Glyphs.drawable.ic_back), "返回菜单") }
-                    Text(if (showList) "扩展" else "菜单", Modifier.weight(1f).padding(start = 8.dp),
+                    val title = if (!showList && MenuShortcut.PREFERENCES !in bar.menuHeader && openSettings != null)
+                        Modifier.clickable(onClickLabel = "设置", onClick = openSettings)
+                    else if (!showList && edit != null) Modifier.clickable(onClickLabel = "编辑菜单") { edit(ToolbarSection.MENU) }
+                    else Modifier
+                    Text(if (showList) "扩展" else "菜单", Modifier.weight(1f).then(title).padding(start = 8.dp),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = if (LocalMiuix.current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge)
                     if (showList) {
                         if (privateMode) {
@@ -135,9 +140,20 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                             }) { Text("无痕扩展设置") }
                         } else TextButton({ actions.run(EXTENSIONS) }) { Text("扩展管理") }
                     } else {
-                        if (edit != null) IconButton({ edit(ToolbarSection.MENU) }) { Icon(painterResource(R.drawable.ic_edit), "编辑菜单") }
-                        if (openSettings != null) IconButton(openSettings) { Icon(painterResource(R.drawable.ic_settings), "设置") }
-                        else IconButton({ actions.run(DIAGNOSTICS) }) { Icon(painterResource(R.drawable.ic_info), "关于与诊断") }
+                        bar.menuHeader.forEach { item ->
+                            val tool = item.command
+                            if (tool != null && page.home) return@forEach
+                            if (item == MenuShortcut.EDIT && edit == null) return@forEach
+                            if (item == MenuShortcut.PREFERENCES && openSettings == null) {
+                                IconButton({ actions.run(DIAGNOSTICS) }) { Icon(painterResource(R.drawable.ic_info), "关于与诊断") }
+                            } else IconButton(enabled = tool == null || commands.enabled(tool), onClick = {
+                                when (item) {
+                                    MenuShortcut.EDIT -> edit?.invoke(ToolbarSection.MENU)
+                                    MenuShortcut.PREFERENCES -> openSettings?.invoke()
+                                    else -> tool?.let { actions.run(it) }
+                                }
+                            }) { MenuHeaderGlyph(item) }
+                        }
                     }
                 }
                 if (showList) {
@@ -367,4 +383,15 @@ private fun MenuTile(title: String, enabled: Boolean, highlighted: Boolean, modi
                 minLines = lines, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+@Composable
+internal fun MenuHeaderGlyph(item: MenuShortcut) {
+    val glyph = when (item) {
+        MenuShortcut.EDIT -> R.drawable.ic_edit
+        MenuShortcut.INFO -> R.drawable.ic_info
+        MenuShortcut.PREFERENCES -> R.drawable.ic_settings
+        else -> requireNotNull(item.command).glyph
+    }
+    Icon(painterResource(glyph), item.label, Modifier.size(24.dp))
 }

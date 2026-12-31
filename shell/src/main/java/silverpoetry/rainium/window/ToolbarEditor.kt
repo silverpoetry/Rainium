@@ -52,6 +52,7 @@ internal fun ToolbarEditor(
     var failure by remember { mutableStateOf(false) }
     var gap by remember { mutableIntStateOf(initialGap) }
     var shortcut by remember { mutableStateOf<Pair<BrowserCommand, ButtonGesture>?>(null) }
+    var headerDialog by remember { mutableStateOf(false) }
     var pinDialog by remember { mutableStateOf(false) }
     var home by remember(section) { mutableStateOf(state.home) }
     fun fit(toolbar: Toolbar) = ToolbarFit.measure(toolbar, widthDp, choices, window.floating, window.floatingTop)
@@ -163,7 +164,7 @@ internal fun ToolbarEditor(
     val editor = ToolEditing(drag, columns, menu, picked, empty, !saving, arrival,
         { if (arrival === it) arrival = null }, pick, { remove(it) }, { from, to, keyboard -> move(from, to, keyboard) })
     val available = if (menu) {
-        MenuPins(MenuPins.choices).visible(home, commands.mode, state.canBack, state.canForward, commands.privateVisibility) - draft.pins.items.toSet()
+        MenuPins(MenuPins.choices).visible(home, commands.mode, state.canBack, state.canForward, commands.privateVisibility) - draft.pins.items.toSet() - draft.menuHeader.mapNotNull { it.command }.toSet()
     } else Toolbar.choices - draft.buttons.toSet()
     val add: (BrowserCommand) -> Unit = add@{ tool ->
         if (locked) return@add
@@ -177,8 +178,13 @@ internal fun ToolbarEditor(
             }
         }
     }
-    val reset = if (menu) draft.copy(pins = MenuPins(), menuPositions = emptyList(),
+    val reset = if (menu) draft.copy(menuHeader = MenuShortcut.defaults, pins = MenuPins(), menuPositions = emptyList(),
         menuExtensions = emptyList(), hiddenMenuExtensions = emptySet()) else draft.resetButtons()
+    if (headerDialog) MenuHeaderEditor(draft.menuHeader, { headerDialog = false }) {
+        headerDialog = false
+        picked = -1
+        commit(draft.copy(menuHeader = it))
+    }
     fun back() {
         when {
             incoming != null -> incoming = null
@@ -234,6 +240,16 @@ internal fun ToolbarEditor(
                     Surface(Modifier.width(menuWidth(!phone, widthDp.dp)), shape = RoundedCornerShape(24.dp),
                         color = colors.surface) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                                .clickable(enabled = !locked, onClickLabel = "编辑菜单顶部") { headerDialog = true }
+                                .padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("菜单顶部", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                                draft.menuHeader.forEach { item ->
+                                    Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { MenuHeaderGlyph(item) }
+                                }
+                                Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                    "编辑菜单顶部", tint = colors.onSurfaceVariant)
+                            }
                             BrowserMenuGrid(slots.filterNotNull(), columns, byId, commands, actions, editor,
                                 currentContext = state.home == home)
                             if (slots.isEmpty()) Text("菜单为空时保留此入口", Modifier.padding(12.dp),
@@ -339,4 +355,49 @@ private fun ExtensionPlacement(draft: Toolbar, choices: List<ExtensionShortcut>,
 internal fun MenuEntry.label(byId: Map<String, ExtensionShortcut>) = when (this) {
     is MenuEntry.Tool -> command.menuLabel
     is MenuEntry.Addon -> byId[id]?.label ?: "暂不可用"
+}
+
+@Composable
+private fun MenuHeaderEditor(initial: List<MenuShortcut>, cancel: () -> Unit, save: (List<MenuShortcut>) -> Unit) {
+    var selected by remember(initial) { mutableStateOf(initial) }
+    fun shift(index: Int, by: Int) {
+        selected = selected.toMutableList().apply { add(index + by, removeAt(index)) }
+    }
+    BrowserDialog(onDismissRequest = cancel, title = { Text("菜单顶部") }, bodyScrolls = true, text = {
+        Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState())) {
+            selected.forEachIndexed { index, item ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    MenuHeaderGlyph(item)
+                    Text(item.label, Modifier.padding(start = 10.dp).weight(1f))
+                    IconButton(enabled = index > 0, onClick = { shift(index, -1) }) {
+                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "向左移动")
+                    }
+                    IconButton(enabled = index < selected.lastIndex, onClick = { shift(index, 1) }) {
+                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, "向右移动")
+                    }
+                    IconButton(onClick = { selected = selected - item }) {
+                        Icon(androidx.compose.material.icons.Icons.Outlined.RemoveCircleOutline, "从顶部移除")
+                    }
+                }
+            }
+            if (MenuShortcut.PREFERENCES !in selected) Text("点菜单标题可以打开设置。",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            HorizontalDivider(Modifier.padding(vertical = 10.dp))
+            Text("可添加 · 最多 ${MenuShortcut.LIMIT} 个", style = MaterialTheme.typography.labelLarge)
+            MenuShortcut.entries.filterNot(selected::contains).forEach { item ->
+                val enabled = selected.size < MenuShortcut.LIMIT
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clickable(enabled = enabled) { selected = selected + item },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface.copy(
+                        alpha = if (enabled) 1f else .38f)) {
+                        MenuHeaderGlyph(item)
+                        Text(item.label, Modifier.padding(start = 10.dp).weight(1f))
+                        Icon(androidx.compose.material.icons.Icons.Outlined.Add, "添加到顶部")
+                    }
+                }
+            }
+        }
+    }, confirmButton = { TextButton({ save(selected) }) { Text("完成") } },
+        dismissButton = { TextButton(cancel) { Text("取消") } })
 }

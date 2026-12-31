@@ -34,8 +34,10 @@ data class Toolbar(
     /** Custom button positions survive a change of placement, including when
      * they happen to match the defaults of the other placement. */
     val customized: Boolean = false,
+    val menuHeader: List<MenuShortcut> = MenuShortcut.defaults,
 ) {
     init {
+        require(menuHeader.size <= MenuShortcut.LIMIT && menuHeader.distinct().size == menuHeader.size)
         val limit = if (customized) DockLayout.LIMIT else kind.limit
         require(extensions.size <= ToolbarKind.TABLET.extensionLimit && extensions.distinct().size == extensions.size)
         require(extensions.all { id -> id.length == 32 && id.all { it in 'a'..'p' } })
@@ -150,6 +152,7 @@ data class Toolbar(
     fun visibleMenu(home: Boolean, mode: BrowsingMode, canBack: Boolean, canForward: Boolean,
         enabled: Set<String>, privateVisibility: PrivateVisibility = PrivateVisibility()): List<MenuEntry> {
         val tools = pins.visible(home, mode, canBack, canForward, privateVisibility)
+            .filter { tool -> menuHeader.none { it.command == tool } }
         // Home keeps the Extensions tool, but there is no page to run an action on.
         // Project only commands so saved pins stay in place for the next web page.
         // The private toolbar receives only actions from the off-the-record profile.
@@ -218,7 +221,7 @@ data class Toolbar(
         fun defaults(kind: ToolbarKind): Toolbar {
             val buttons = if (kind == ToolbarKind.PHONE) listOf(BACK, FORWARD, MENU, ADDRESS, TABS, HOME)
                 else listOf(BACK, FORWARD, REFRESH, HOME, ADDRESS, TABS, MENU)
-            return Toolbar(kind, buttons, mapOf(TABS to NEW_TAB, ADDRESS to REFRESH))
+            return Toolbar(kind, buttons, mapOf(TABS to NEW_TAB, ADDRESS to SITE))
         }
     }
 }

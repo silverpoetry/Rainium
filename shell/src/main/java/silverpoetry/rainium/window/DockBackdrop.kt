@@ -76,6 +76,27 @@ internal fun rememberDockBackdrop(
     enabled: Boolean, browser: BrowserViewport, state: WindowState, homeVisible: Boolean, viewport: IntSize,
     bottomInset: Int, siteInset: Int, topInset: Int, overlayOnly: Boolean, expanded: Boolean, backdropUpdates: Channel<Unit>,
 ): DockBackdrop? {
+    // Keep this observer above the early returns. A stopped activity removes
+    // the drawing layer, but the foreground transition belongs to the document.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val hasStrip by rememberUpdatedState(enabled && !homeVisible && !overlayOnly && !expanded &&
+        !state.showProgress && !state.awaitingFirstFrame && state.failure == null && supportsGlass())
+    LaunchedEffect(lifecycle, backdropUpdates) {
+        var initial = true
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (initial) {
+                initial = false
+                return@repeatOnLifecycle
+            }
+            // visibilitychange, focus and a deferred renderer commit can
+            // produce different frames with no new gesture or scroll offset.
+            // Reuse the single conflated reader. Never poll a stationary tab.
+            repeat(4) { step ->
+                delay(160L shl step)
+                if (hasStrip) backdropUpdates.trySend(Unit)
+            }
+        }
+    }
     if (!enabled || viewport.width <= 0 || viewport.height <= 0 || !supportsGlass()) return null
     if (homeVisible) {
         val source = rememberGlassSource()
@@ -130,7 +151,6 @@ internal fun rememberDockBackdrop(
         }
         // Same-document navigations can repeatedly update the URL without
         // replacing the surface. Keep its material while refreshing the strip.
-        val lifecycle = LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(lifecycle, backdrop, coverWindow, state.showProgress, state.address) {
             if (state.showProgress) return@LaunchedEffect
             suspend fun refresh(): Boolean {

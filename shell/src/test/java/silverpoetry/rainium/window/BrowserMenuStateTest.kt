@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BrowserMenuStateTest {
+    @Test fun sharePreviewUsesOnlyTheOfferedAddressAndTitle() {
+        val link = "https://example.test/a?x=3"
+        assertEquals("我的网页 标题", shareTitle(" 我的网页\n标题 ", link, "example.test"))
+        assertEquals("example.test", shareTitle(link, link, "example.test"))
+        assertEquals("example.test", shareTitle("", link, "example.test"))
+        assertEquals("example.test", shareTitle("\u202E", link, "example.test"))
+    }
     @Test fun directShortcutIsTheRootThroughExit() {
         val menu = BrowserMenuState()
         menu.open("paper")

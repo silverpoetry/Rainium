@@ -38,6 +38,10 @@ fun extensionPrompt(review: ExtensionReview?, present: Boolean = false, complete
 @Composable
 fun EnginePrompt(request: BrowserPrompt, extensionIcon: android.graphics.Bitmap? = null,
     brandIcon: Int? = null, dismiss: () -> Unit) {
+    request.desktop?.let { site ->
+        key(request) { DesktopInstallPrompt(request, site, dismiss) }
+        return
+    }
     request.install?.let { consent ->
         key(request) { ExtensionInstallDialog(request, consent, dismiss) }
         return
@@ -115,4 +119,38 @@ fun EnginePrompt(request: BrowserPrompt, extensionIcon: android.graphics.Bitmap?
         dismissButton = {
             if (request.negative.isNotBlank()) Action(onClick = { answer(false) }) { Text(request.negative) }
         })
+}
+
+@Composable
+private fun DesktopInstallPrompt(request: BrowserPrompt, site: BrowserPrompt.DesktopInstall<*>, dismiss: () -> Unit) {
+    var name by remember { mutableStateOf(request.input) }
+    var ready by remember { mutableStateOf(false) }
+    // A second tap from the previous sheet must not accept the new prompt.
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(360L); ready = true }
+    val valid = ready && name?.isNotBlank() != false
+    val icon = (site.icon as? android.graphics.Bitmap)?.takeUnless { it.isRecycled }
+    fun answer(yes: Boolean) {
+        if (yes && !valid) return
+        dismiss()
+        request.answer(yes, false)
+    }
+    BrowserDialog(onDismissRequest = { answer(false) }, title = { Text(request.title) }, text = {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (icon != null) Image(icon.asImageBitmap(), null, Modifier.size(48.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (name != null) BrowserField(
+                    value = name.orEmpty(),
+                    onValueChange = { request.editInput(it); name = request.input },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true, label = "桌面名称",
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { answer(true) }),
+                ) else Text(site.name, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(request.paragraphs.first(), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }, confirmButton = { Action({ answer(true) }, enabled = valid, prominent = true) { Text(request.positive) } },
+        dismissButton = { Action({ answer(false) }) { Text(request.negative) } })
 }

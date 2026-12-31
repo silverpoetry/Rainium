@@ -14,10 +14,14 @@ internal fun Context.chooseFileReader(intent: Intent, privateMode: Boolean = fal
     require(intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "content")
     val view = Intent(Intent.ACTION_VIEW).setDataAndType(intent.data, intent.type)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    val chooser = Intent.createChooser(view,
-        if (privateMode) "其他应用可能保留打开记录" else "用其他应用打开")
-    // The enabled document and media activities depend on the build and file type.
-    // Scope only the lookup. The chooser must still reach other applications.
+    // Let Android resolve the MIME type, default reader and Once/Always choice.
+    // Avoid returning to the same viewer if Rainium is itself the default.
+    if (!privateMode && view.resolveActivity(packageManager)?.packageName != packageName) {
+        startActivity(view)
+        return
+    }
+    // Private files require an explicit recipient, even when a default is set.
+    val chooser = Intent.createChooser(view, if (privateMode) "其他应用可能保留打开记录" else "打开方式")
     val localReaders = packageManager.queryIntentActivities(
         Intent(view).setPackage(packageName), PackageManager.MATCH_DEFAULT_ONLY
     ).map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }

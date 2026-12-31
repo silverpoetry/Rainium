@@ -8,7 +8,6 @@ import silverpoetry.rainium.design.BrowserDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -123,15 +122,16 @@ internal fun DocumentViewer(file: DocumentSource, privateMode: Boolean, close: (
     val context = LocalContext.current
     var retry by remember(file) { mutableIntStateOf(0) }
     BackHandler(onBack = close)
+    var message by remember(file) { mutableStateOf<String?>(null) }
     fun openElsewhere() {
         try {
             val intent = Intent(Intent.ACTION_VIEW).setDataAndType(file.uri, file.mime)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.chooseFileReader(intent, privateMode)
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "没有可打开此文件的应用", Toast.LENGTH_SHORT).show()
+            message = "没有可打开此文件的应用"
         } catch (_: SecurityException) {
-            Toast.makeText(context, "文件权限已失效，请重新选择", Toast.LENGTH_SHORT).show()
+            message = "文件权限已失效，请重新选择"
         }
     }
     Surface(Modifier.fillMaxSize()) {
@@ -146,6 +146,11 @@ internal fun DocumentViewer(file: DocumentSource, privateMode: Boolean, close: (
                     IconButton(onClick = { openElsewhere() }) { Icon(painterResource(R.drawable.ic_open_in_new), "用其他应用打开") }
                 },
             )
+            message?.let { issue ->
+                LaunchedEffect(issue) { kotlinx.coroutines.delay(3600); message = null }
+                Text(issue, Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.error)
+            }
             if (Build.VERSION.SDK_INT >= 29) key(file, retry) {
                 DocumentContent(file, retry = { retry++ })
             } else DocumentProblem("当前系统需要使用其他应用打开文件。", "打开方式") { openElsewhere() }

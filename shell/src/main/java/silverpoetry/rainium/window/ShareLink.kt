@@ -17,6 +17,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddToHomeScreen
 import androidx.compose.material.icons.outlined.QrCode
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
@@ -30,8 +32,10 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ShareLink(url: String, privateMode: Boolean, dismiss: () -> Unit, desktop: (() -> Unit)? = null) {
+internal fun ShareLink(url: String, pageTitle: String, privateMode: Boolean, dismiss: () -> Unit, desktop: (() -> Unit)? = null) {
     val context = LocalContext.current
+    val host = remember(url) { android.net.Uri.parse(url).host.orEmpty() }
+    val title = remember(url, pageTitle) { shareTitle(pageTitle, url, host) }
     var showCode by remember(url) { mutableStateOf(false) }
     var error by remember(url) { mutableStateOf<String?>(null) }
     AdaptivePanel("分享链接", dismiss) {
@@ -40,8 +44,24 @@ internal fun ShareLink(url: String, privateMode: Boolean, dismiss: () -> Unit, d
             Text("分享链接", style = MaterialTheme.typography.titleLarge)
             if (privateMode) Text("无痕网页的链接会离开浏览器。", color = MaterialTheme.colorScheme.error)
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Text(url, Modifier.fillMaxWidth().heightIn(max = 160.dp).browserVerticalScroll(rememberScrollState())
-                    .padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SiteIcon(url.takeUnless { privateMode }, Modifier.size(36.dp)) {
+                            Icon(Icons.Outlined.Language, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis)
+                            if (title != host && host.isNotEmpty()) Text(host, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                                overflow = TextOverflow.MiddleEllipsis)
+                        }
+                    }
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(url, Modifier.fillMaxWidth().heightIn(max = 108.dp).browserVerticalScroll(rememberScrollState()),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
             }
             Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -87,7 +107,11 @@ internal fun ShareLink(url: String, privateMode: Boolean, dismiss: () -> Unit, d
                     } catch (_: SecurityException) { error = "系统不允许复制链接" }
                 }) { Text("复制链接") }
                 BrowserButton(modifier = Modifier.weight(1f), onClick = {
-                    val text = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+                    // Preserve a machine-readable URL for receivers that open the text directly.
+                    val text = Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, url)
+                        .putExtra(Intent.EXTRA_SUBJECT, title)
+                        .putExtra(Intent.EXTRA_TITLE, title)
                     try {
                         context.startActivity(Intent.createChooser(text, null))
                         dismiss()
@@ -97,6 +121,12 @@ internal fun ShareLink(url: String, privateMode: Boolean, dismiss: () -> Unit, d
             }
         }
     }
+}
+
+internal fun shareTitle(pageTitle: String, url: String, host: String): String {
+    val title = pageTitle.trim().takeIf { it.isNotBlank() && it != url }
+        ?.take(220)?.replace(Regex("[\\p{Cc}\\p{Cf}]+"), " ")?.trim()
+    return title?.takeIf { it.isNotBlank() } ?: host.ifBlank { "网页链接" }
 }
 
 @Composable

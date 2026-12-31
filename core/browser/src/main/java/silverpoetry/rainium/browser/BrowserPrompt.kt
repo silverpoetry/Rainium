@@ -41,6 +41,17 @@ class BrowserPrompt(
         }
     }
 
+    /** The engine owns the icon. It lives only for the lifetime of this prompt. */
+    class DesktopInstall<T : Any>(val name: String, val icon: T)
+    var desktop: DesktopInstall<*>? = null
+        private set
+    fun <T : Any> withDesktopInstall(name: String, icon: T, editable: Boolean) = apply {
+        if (callback != null) {
+            desktop = DesktopInstall(name, icon)
+            if (editable) withInput(name)
+        }
+    }
+
     var install: InstallConsent? = null
         private set
     fun withInstall(consent: InstallConsent) = apply {
@@ -67,6 +78,7 @@ class BrowserPrompt(
         extension = null
         sameExtension = false
         install = null
+        desktop = null
         applications = null
         devices?.close()
         devices = null
