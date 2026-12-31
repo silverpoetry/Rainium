@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import silverpoetry.rainium.browser.BrowserCommand
-import silverpoetry.rainium.design.browserVerticalScroll
+import silverpoetry.rainium.design.panelVerticalScroll
 
 /** The system owns the preview, copy action, recipients and cancellation. */
 internal fun Context.sendShare(url: String, pageTitle: String, image: Uri? = null): String? {
@@ -69,8 +69,8 @@ internal fun shareTitle(pageTitle: String, url: String, host: String): String {
 
 @Composable
 internal fun DesktopPanel(dismiss: () -> Unit, add: (Boolean) -> Unit) {
-    AdaptivePanel("添加到桌面", dismiss, showClose = true) {
-        Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    AdaptivePanel("添加到桌面", dismiss, handleHeader = true) {
+        Column(Modifier.fillMaxWidth().panelVerticalScroll(rememberScrollState())) {
             DesktopOption(BrowserCommand.PIN_DESKTOP, "创建快捷方式", "用浏览器打开这个网页") { add(false) }
             DesktopOption(BrowserCommand.DESKTOP, "安装网页应用", "在独立窗口中打开网站") { add(true) }
         }

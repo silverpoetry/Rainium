@@ -1,5 +1,11 @@
 # 更新日志
 
+## [v0.1.0-preview.13](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.13)
+
+- 网站设置、网址和证书详情、下载详情等窗口统一使用紧凑标题和圆形关闭按钮，调整标题区和内容的上下留白。
+- 弹窗内容在标题下方滚动。支持玻璃效果时，标题背后会随滚动渐变模糊。
+- 下载位置和下载器用带手柄的底部选择栏。下载详情用圆形叉号，添加文件夹、删除等操作有各自的确认窗口。
+
 ## [v0.1.0-preview.12](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.12)
 
 - 修复「扫一扫」取景画面横竖方向颠倒和拉伸的问题。预览随屏幕方向旋转并等比铺满。

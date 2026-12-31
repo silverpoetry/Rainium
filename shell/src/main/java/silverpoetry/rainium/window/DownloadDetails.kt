@@ -1,6 +1,7 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.browserVerticalScroll
+import silverpoetry.rainium.design.panelVerticalScroll
+import silverpoetry.rainium.design.rememberDialogClose
 import silverpoetry.rainium.design.ActionStyle
 import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.BrowserProgress
@@ -98,7 +99,7 @@ internal fun DownloadDetails(
     if (!inspected) {
         var waiting by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { kotlinx.coroutines.delay(240); waiting = true }
-        androidx.activity.compose.BackHandler { close() }
+        androidx.activity.compose.BackHandler(enabled = !waiting) { close() }
         if (waiting) BrowserDialog(close, title = { Text("正在读取下载信息") },
             text = { BrowserProgress(Modifier.fillMaxWidth()) })
         return
@@ -134,7 +135,9 @@ internal fun DownloadDetails(
                     })
                 }
             },
-            confirmButton = { Action({ send(link, sharing) }) { Text(if (sharing) "分享" else "复制") } },
+            confirmButton = {
+                Action({ send(link, sharing) }, closeOnClick = true) { Text(if (sharing) "分享" else "复制") }
+            },
             dismissButton = { Action(::returnToSource) { Text("取消") } })
         return
     }
@@ -154,7 +157,7 @@ internal fun DownloadDetails(
     val amount = Formatter.formatFileSize(context, item.done.coerceAtLeast(0L)) +
         if (item.state != TransferState.COMPLETE && item.length > 0) " / " + Formatter.formatFileSize(context, item.length) else ""
     BrowserDialog(close, title = { Text("下载详情") }, bodyScrolls = true, text = {
-        Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()),
+        Column(Modifier.fillMaxWidth().panelVerticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val kind = remember(item.name) { downloadFileKind(fileLabel(item.name)) }
             if (previews != null && item.state == TransferState.COMPLETE && kind.preview != null &&
@@ -194,7 +197,8 @@ internal fun DownloadDetails(
             }
             if (source != null) DetailSection("来源网页") {
                 Text(source.authority, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
-                DialogLink("打开来源网页", Icons.AutoMirrored.Outlined.OpenInNew) { close(); visit(source.value) }
+                val openSource = rememberDialogClose { close(); visit(source.value) }
+                DialogLink("打开来源网页", Icons.AutoMirrored.Outlined.OpenInNew, onClick = openSource)
             }
         }
     })

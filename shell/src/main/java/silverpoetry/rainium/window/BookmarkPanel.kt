@@ -1,5 +1,7 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.LocalPanelHeaderPadding
+
 import silverpoetry.rainium.design.readOnlyLabel
 import silverpoetry.rainium.design.browserVerticalScroll
 import silverpoetry.rainium.design.scrollSemantics
@@ -225,7 +227,8 @@ private fun BookmarkCategories(pane: BookPane, folders: List<String>) {
         BrowserDialog(onDismissRequest = { choosing = false }, title = { Text("书签分类") },
             bodyScrolls = true, text = {
                 val categories = rememberLazyListState(selected)
-                LazyColumn(Modifier.fillMaxWidth().scrollSemantics(categories).selectableGroup(), state = categories) {
+                LazyColumn(Modifier.fillMaxWidth().scrollSemantics(categories).selectableGroup(), state = categories,
+                    contentPadding = PaddingValues(top = LocalPanelHeaderPadding.current)) {
                     items(folders.size + 1) { index ->
                         val name = folders.getOrNull(index - 1)
                         val checked = index == selected

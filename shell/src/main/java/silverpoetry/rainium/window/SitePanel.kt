@@ -7,7 +7,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
-import silverpoetry.rainium.design.browserVerticalScroll
+import silverpoetry.rainium.design.panelVerticalScroll
 import silverpoetry.rainium.design.rememberDialogClose
 import silverpoetry.rainium.design.BrowserSwitch
 import silverpoetry.rainium.design.DialogChoice
@@ -117,74 +117,72 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
         if (reloadAfterClose && browser.siteControls(initial.key) != null) browser.reloadOrStop()
     }
     val title = if (privateMode) "无痕网站设置" else "网站设置"
-    if (focus == null || failed || denied || systemDenied) AdaptivePanel(title, ::closePanel, showClose = true) {
-        val close = LocalPanelClose.current ?: ::closePanel
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 4.dp, bottom = 12.dp)) {
-            Column(Modifier.fillMaxWidth().weight(1f, fill = false).browserVerticalScroll(rememberScrollState())) {
-                val origin = initial.key.origin
-                val connectionInfo = initial.failure?.description ?: when (initial.connection) {
-                    Connection.ENCRYPTED -> "连接已加密，证书有效。"
-                    Connection.HTTP -> "使用 HTTP 连接，传输内容未加密。"
-                    Connection.WARNING -> "网页中含有不安全的内容。"
-                    Connection.DANGEROUS -> "连接不安全，请勿输入密码或付款信息。"
-                    Connection.UNKNOWN -> "暂时无法确认连接安全性。"
+    if (focus == null || failed || denied || systemDenied) BrowserDialog(::closePanel, title = { Text(title) }, bodyScrolls = true, text = {
+        val close = rememberDialogClose(::closePanel)
+        Column(Modifier.fillMaxWidth().panelVerticalScroll(rememberScrollState())) {
+            val origin = initial.key.origin
+            val connectionInfo = initial.failure?.description ?: when (initial.connection) {
+                Connection.ENCRYPTED -> "连接已加密，证书有效。"
+                Connection.HTTP -> "使用 HTTP 连接，传输内容未加密。"
+                Connection.WARNING -> "网页中含有不安全的内容。"
+                Connection.DANGEROUS -> "连接不安全，请勿输入密码或付款信息。"
+                Connection.UNKNOWN -> "暂时无法确认连接安全性。"
+            }
+            Row(Modifier.fillMaxWidth().clickable(onClickLabel = "查看网址和证书") { details = true }
+                .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(if (origin.startsWith("http://")) origin.removeSuffix(":80") else origin.removeSuffix(":443"),
+                        style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+                    Text(connectionInfo, style = MaterialTheme.typography.bodySmall,
+                        color = if (initial.connection == Connection.ENCRYPTED) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.error)
                 }
-                Row(Modifier.fillMaxWidth().clickable(onClickLabel = "查看网址和证书") { details = true }
-                    .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(if (origin.startsWith("http://")) origin.removeSuffix(":80") else origin.removeSuffix(":443"),
-                            style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
-                        Text(connectionInfo, style = MaterialTheme.typography.bodySmall,
-                            color = if (initial.connection == Connection.ENCRYPTED) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.error)
+                Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, "网站详情")
+            }
+            if (details) WebsiteDetails(address, initial, connectionInfo, browser) { details = false }
+            val add = listOf(BrowserCommand.SAVE_BOOKMARK, BrowserCommand.PIN_HOME, BrowserCommand.PIN_DESKTOP)
+                .filter { commands.enabled(it) }
+            if (add.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (tool in add) CommandTile(tool, if (tool == BrowserCommand.SAVE_BOOKMARK) "添加书签" else tool.menuLabel,
+                    enabled = true, highlighted = true,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                        .clickable(role = Role.Button) { run(tool) })
+            }
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            if (reload) TextButton(onClick = { reloadAfterClose = true; close() }) {
+                Text("重新加载网页", color = MaterialTheme.colorScheme.onSurface)
+            }
+            val uncommon = secondaryPermissions
+            for ((feature, value) in current.values) {
+                if (feature in uncommon) continue
+                if (feature == current.values.keys.firstOrNull { it.permission && it !in uncommon }) {
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    Text("网站权限", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                SiteRuleRow(feature, value, privateMode, { chosen = feature }) { apply(feature, it) }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            val extra = current.values.filterKeys { it in uncommon }
+            if (extra.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().clickable { more = !more }.heightIn(min = 60.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("更多权限", style = MaterialTheme.typography.bodyLarge)
+                        if (!more) Text(extra.keys.joinToString("、") { it.label },
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, "网站详情")
+                    Text(if (more) "收起" else "展开", color = MaterialTheme.colorScheme.primary)
                 }
-                if (details) WebsiteDetails(address, initial, connectionInfo, browser) { details = false }
-                val add = listOf(BrowserCommand.SAVE_BOOKMARK, BrowserCommand.PIN_HOME, BrowserCommand.PIN_DESKTOP)
-                    .filter { commands.enabled(it) }
-                if (add.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (tool in add) CommandTile(tool, if (tool == BrowserCommand.SAVE_BOOKMARK) "添加书签" else tool.menuLabel,
-                        enabled = true, highlighted = true,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                            .clickable(role = Role.Button) { run(tool) })
-                }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                if (reload) TextButton(onClick = { reloadAfterClose = true; close() }) {
-                    Text("重新加载网页", color = MaterialTheme.colorScheme.onSurface)
-                }
-                val uncommon = secondaryPermissions
-                for ((feature, value) in current.values) {
-                    if (feature in uncommon) continue
-                    if (feature == current.values.keys.firstOrNull { it.permission && it !in uncommon }) {
-                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        Text("网站权限", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    }
+                if (more) for ((feature, value) in extra) {
                     SiteRuleRow(feature, value, privateMode, { chosen = feature }) { apply(feature, it) }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                val extra = current.values.filterKeys { it in uncommon }
-                if (extra.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().clickable { more = !more }.heightIn(min = 60.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("更多权限", style = MaterialTheme.typography.bodyLarge)
-                            if (!more) Text(extra.keys.joinToString("、") { it.label },
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text(if (more) "收起" else "展开", color = MaterialTheme.colorScheme.primary)
-                    }
-                    if (more) for ((feature, value) in extra) {
-                        SiteRuleRow(feature, value, privateMode, { chosen = feature }) { apply(feature, it) }
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                }
-                if (cleared) {
-                    Text("已请求清除此网站的数据。重新加载后检查登录状态。", style = MaterialTheme.typography.bodySmall)
-                } else if (!privateMode) {
-                    TextButton(onClick = { clearConfirm = true }, enabled = !clearing) {
-                        Text(if (clearing) "正在清除…" else "清除网站数据", color = MaterialTheme.colorScheme.error)
-                    }
+            }
+            if (cleared) {
+                Text("已请求清除此网站的数据。重新加载后检查登录状态。", style = MaterialTheme.typography.bodySmall)
+            } else if (!privateMode) {
+                TextButton(onClick = { clearConfirm = true }, enabled = !clearing) {
+                    Text(if (clearing) "正在清除…" else "清除网站数据", color = MaterialTheme.colorScheme.error)
                 }
             }
             if (systemDenied) {
@@ -198,12 +196,12 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
                 else "请通过 HTTPS 访问后再授权。", color = MaterialTheme.colorScheme.error)
             if (failed) Text("网页已变化或操作失败，请重新打开网站设置。", color = MaterialTheme.colorScheme.error)
         }
-    }
+    })
     chosen?.let { feature ->
         val value = current.values[feature] ?: return@let
         BrowserDialog(onDismissRequest = ::closeChoice, title = { Text(feature.label) },
             bodyScrolls = true, text = {
-                Column(Modifier.browserVerticalScroll(rememberScrollState())) {
+                Column(Modifier.panelVerticalScroll(rememberScrollState())) {
                     Text(current.key.origin, style = MaterialTheme.typography.bodyMedium)
                     val summary = when (feature) {
                         SiteFeature.CLIPBOARD -> "允许后，网站可以读取剪贴板中的文字。"
@@ -318,7 +316,7 @@ private fun WebsiteDetails(address: String, site: SiteControls, connection: Stri
     }
     BrowserDialog(onDismissRequest = dismiss, title = { Text("网站详情") }, bodyScrolls = true, text = {
         androidx.compose.foundation.text.selection.SelectionContainer {
-            Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()),
+            Column(Modifier.fillMaxWidth().panelVerticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(connection)
                 @Composable fun field(label: String, text: String) {

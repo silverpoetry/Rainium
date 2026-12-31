@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.backdropTextureOrigin
@@ -26,7 +27,7 @@ import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
 @Composable
 @OptIn(InternalGraphicsResourceApi::class)
 fun LiquidEdge(source: GlassSource, paper: Color, modifier: Modifier, bottom: Boolean = false,
-    webRail: Boolean = false) {
+    webRail: Boolean = false, fadeLength: Dp = if (webRail) 24.dp else if (bottom) 74.dp else 48.dp) {
     val strong = LocalStrongGlassBlur.current
     val gradient = if (bottom) BottomRamp else TopRamp
     val tint = if (webRail) .1f else if (bottom) .2f else .32f
@@ -40,7 +41,7 @@ fun LiquidEdge(source: GlassSource, paper: Color, modifier: Modifier, bottom: Bo
             // The fade length is independent of status and gesture insets. Keep full
             // coverage behind the title, even on a display with a large cutout.
             val height = size.height.coerceAtLeast(1f)
-            val fade = (if (webRail) 24.dp else if (bottom) 74.dp else 48.dp).toPx().coerceIn(1f, height)
+            val fade = fadeLength.toPx().coerceIn(1f, height)
             val slope = (if (bottom) -1f else 1f) * downscaleFactor.coerceAtLeast(1f) / fade
             val offset = (if (bottom) 1f else 1f - height / fade) - backdropTextureOrigin.y * slope
             runtimeShaderEffect("RainiumEdgeFade", EdgeFade, "content") {

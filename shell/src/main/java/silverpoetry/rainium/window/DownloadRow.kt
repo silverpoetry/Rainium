@@ -211,7 +211,7 @@ internal fun FileConfirmation(type: FileAction, name: String, dismiss: () -> Uni
             Text(detail)
         }
     }, confirmButton = {
-        Action(confirm, destructive = true) { Text(action) }
+        Action(confirm, destructive = true, closeOnClick = true) { Text(action) }
     }, dismissButton = {
         Action(dismiss) { Text(if (type == FileAction.CANCEL) "继续下载" else "返回") }
     })

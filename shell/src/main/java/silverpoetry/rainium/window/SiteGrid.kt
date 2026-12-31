@@ -1,6 +1,6 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.browserVerticalScroll
+import silverpoetry.rainium.design.panelVerticalScroll
 import silverpoetry.rainium.design.BrowserDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -40,7 +40,7 @@ internal fun SiteGrid(
     folder?.let { label ->
         BrowserDialog(onDismissRequest = { folder = null }, title = { Text(label) },
             bodyScrolls = true, text = {
-                Column(Modifier.browserVerticalScroll(rememberScrollState())) {
+                Column(Modifier.panelVerticalScroll(rememberScrollState())) {
                     for (item in remember(sites, label) { sites.filter { it.folder == label } }) {
                         Row(Modifier.fillMaxWidth().clickable { folder = null; navigate(item.url) }
                             .heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically,

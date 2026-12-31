@@ -1,9 +1,7 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.BrowserModal
-import silverpoetry.rainium.design.BrowserPanelHeader
+import silverpoetry.rainium.design.BrowserPanelFrame
 import silverpoetry.rainium.design.BrowserSearchField
-import silverpoetry.rainium.design.rememberDialogClose
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -15,6 +13,7 @@ import androidx.compose.runtime.compositionLocalOf
 import silverpoetry.rainium.design.LocalMiuix
 import silverpoetry.rainium.design.MiuixPanel
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss as dismissAction
@@ -35,29 +34,36 @@ internal val LocalPanelClose = compositionLocalOf<(() -> Unit)?> { null }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AdaptivePanel(title: String, dismiss: () -> Unit, collection: Boolean = false,
-    gestures: Boolean = true, wideWidth: androidx.compose.ui.unit.Dp = 412.dp, showClose: Boolean = false,
+    gestures: Boolean = true, wideWidth: androidx.compose.ui.unit.Dp = 412.dp, handleHeader: Boolean = false,
     content: @Composable ColumnScope.() -> Unit) {
-    val panelContent: @Composable ColumnScope.(() -> Unit) -> Unit = { close ->
+    val panelContent: @Composable (() -> Unit, Modifier) -> Unit = { close, modifier ->
         CompositionLocalProvider(LocalPanelClose provides close) {
-            if (showClose) BrowserPanelHeader(onClose = close) { Text(title) }
-            content()
+            if (handleHeader) {
+                BrowserPanelFrame(title = { Text(title) }, modifier = modifier) {
+                    Column(Modifier.fillMaxWidth(), content = content)
+                }
+            } else Column(modifier.fillMaxWidth(), content = content)
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 640.dp && maxHeight >= 480.dp
         val width = if (collection) (maxWidth * .46f).coerceIn(420.dp, 560.dp) else wideWidth
-        if (!wide || LocalMiuix.current) {
+        if (!wide || handleHeader || LocalMiuix.current) {
             val density = LocalDensity.current
             val top = with(density) { WindowInsets.safeDrawing.getTop(this).toDp() }
             val height = (maxHeight - top - 16.dp).coerceAtLeast(0.dp)
             if (LocalMiuix.current) {
                 MiuixPanel(title, gestures, (height - 46.dp).coerceAtLeast(0.dp), dismiss,
-                    wideWidth = width.takeIf { wide }) { close ->
-                    Column(Modifier.fillMaxWidth()) { panelContent(close) }
+                    wideWidth = width.takeIf { wide && !handleHeader }) { close ->
+                    panelContent(close, Modifier)
                 }
                 return@BoxWithConstraints
             }
-            val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val canDismiss = rememberUpdatedState(gestures)
+            val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+                confirmValueChange = { it != SheetValue.Hidden || canDismiss.value })
+            val handleHeight = if (handleHeader) 24.dp else 40.dp
+            val colors = MaterialTheme.colorScheme
             val scope = rememberCoroutineScope()
             fun hide() {
                 if (gestures) scope.launch {
@@ -69,10 +75,10 @@ internal fun AdaptivePanel(title: String, dismiss: () -> Unit, collection: Boole
                 modifier = Modifier.semantics { paneTitle = title },
                 sheetMaxWidth = maxWidth.coerceAtMost(560.dp), sheetState = sheet,
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                dragHandle = null, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                dragHandle = null, containerColor = if (handleHeader) colors.surfaceContainerHigh else colors.surfaceContainerLow) {
                 // Keep the handle's focus and ripple inside the handle rather than
                 // allowing the sheet to add an unbounded clickable wrapper.
-                Box(Modifier.align(Alignment.CenterHorizontally).size(64.dp, 40.dp)
+                Box(Modifier.align(Alignment.CenterHorizontally).size(64.dp, handleHeight)
                     .clip(RoundedCornerShape(percent = 50)).clickable(enabled = gestures, onClick = ::hide)
                     .semantics {
                         contentDescription = "收起$title"
@@ -82,16 +88,7 @@ internal fun AdaptivePanel(title: String, dismiss: () -> Unit, collection: Boole
                         .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .46f),
                             RoundedCornerShape(2.dp)))
                 }
-                Column(Modifier.fillMaxWidth().heightIn(max = (height - 40.dp).coerceAtLeast(0.dp))) {
-                    panelContent(::hide)
-                }
-            }
-        } else if (showClose) {
-            BrowserModal(dismiss, maxBodyWidth = width, blur = false) { _, _, height ->
-                val close = rememberDialogClose(dismiss)
-                Column(Modifier.fillMaxWidth().heightIn(max = (height - 40.dp).coerceAtLeast(0.dp))) {
-                    panelContent(close)
-                }
+                panelContent(::hide, Modifier.heightIn(max = (height - handleHeight).coerceAtLeast(0.dp)))
             }
         } else {
             Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {

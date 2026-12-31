@@ -6,8 +6,6 @@ import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalDensity
@@ -64,21 +62,34 @@ fun BrowserDialog(
         }
         val cap = (height * .24f).coerceIn(44.dp, 116.dp)
         val columns = if (miuix && width / LocalDensity.current.fontScale < 308.dp) 1 else 2
-        val hasActions = confirmButton != null || dismissButton != null
-        Column(Modifier.fillMaxWidth().padding(top = if (compact) 12.dp else 22.dp, bottom = if (compact) 8.dp else if (miuix) 20.dp else 14.dp)) {
-            if (!hasActions) {
-                BrowserPanelHeader(onClose = rememberDialogClose(onDismissRequest)) {
+        if (confirmButton == null && dismissButton == null) {
+            BrowserPanelFrame(
+                onClose = rememberDialogClose(onDismissRequest),
+                title = {
                     if (icon == null) title()
                     else Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) { icon(); title() }
+                },
+            ) {
+                if (text != null) {
+                    val scroll = if (bodyScrolls) Modifier else Modifier.panelVerticalScroll(rememberScrollState())
+                    Box(Modifier.fillMaxWidth().padding(horizontal = pad).then(scroll)) {
+                        CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) {
+                            ProvideTextStyle(type.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp), content = text)
+                        }
+                    }
                 }
-            } else Row(
+            }
+            return@BrowserModal
+        }
+        Column(Modifier.fillMaxWidth().padding(top = if (compact) 12.dp else 22.dp, bottom = if (compact) 8.dp else if (miuix) 20.dp else 14.dp)) {
+            Row(
                 Modifier.fillMaxWidth().padding(horizontal = pad).heightIn(max = cap)
                     .browserVerticalScroll(rememberScrollState()).semantics { heading() },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp, if (miuix) Alignment.CenterHorizontally else Alignment.Start),
             ) {
                 if (icon != null) CompositionLocalProvider(LocalContentColor provides if (miuix) colors.onSurface else colors.primary) { icon() }
-                ProvideTextStyle(type.titleLarge.copy(color = colors.onSurface, fontSize = if (miuix) 19.sp else if (compact) 20.sp else 22.sp,
+                ProvideTextStyle(type.titleLarge.copy(color = colors.onSurface, fontSize = if (miuix) 18.sp else if (compact) 20.sp else 22.sp,
                     textAlign = if (miuix) TextAlign.Center else TextAlign.Start, lineHeight = 27.sp,
                     fontWeight = if (miuix) FontWeight.SemiBold else FontWeight.Medium)) { title() }
             }
@@ -91,7 +102,6 @@ fun BrowserDialog(
                     }
                 }
             }
-            if (!hasActions) return@Column
             Spacer(Modifier.height(if (compact) 6.dp else if (miuix) 22.dp else 16.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = if (miuix) 18.dp else pad - 6.dp),
@@ -104,22 +114,6 @@ fun BrowserDialog(
                 dismissButton?.invoke(DialogActionScope(width, false))
                 confirmButton?.invoke(DialogActionScope(width, true))
             }
-        }
-    }
-}
-
-@Composable
-fun BrowserPanelHeader(onClose: () -> Unit, title: @Composable () -> Unit) {
-    val ink = MaterialTheme.colorScheme.onSurface
-    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center) {
-        Box(Modifier.padding(horizontal = 52.dp).semantics { heading() }) {
-            ProvideTextStyle(MaterialTheme.typography.titleLarge.copy(
-                color = ink, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-            ), content = title)
-        }
-        IconButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
-            Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = ink)
         }
     }
 }

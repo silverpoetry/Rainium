@@ -1,7 +1,7 @@
 package silverpoetry.rainium.feature.search
 
 import silverpoetry.rainium.design.browserHorizontalScroll
-import silverpoetry.rainium.design.browserVerticalScroll
+import silverpoetry.rainium.design.panelVerticalScroll
 import silverpoetry.rainium.design.CategoryChip
 import silverpoetry.rainium.design.BrowserField
 import silverpoetry.rainium.design.BrowserDialog
@@ -30,7 +30,7 @@ internal fun SearchPreview(catalog: SearchCatalog, close: () -> Unit) {
         onDismissRequest = close,
         title = { Text("搜索预览") },
         bodyScrolls = true, text = {
-            Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()),
+            Column(Modifier.fillMaxWidth().panelVerticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.browserHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (entry in InputSource.entries) {
@@ -57,7 +57,6 @@ internal fun SearchPreview(catalog: SearchCatalog, close: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { Action(onClick = close) { Text("关闭") } },
     )
 }
 

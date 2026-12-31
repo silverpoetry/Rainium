@@ -1,6 +1,7 @@
 package silverpoetry.rainium.window
 
 import silverpoetry.rainium.design.browserVerticalScroll
+import silverpoetry.rainium.design.panelVerticalScroll
 import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.BrowserDialog
 import silverpoetry.rainium.design.rememberDialogClose
@@ -132,7 +133,7 @@ private fun WarningDetails(
         onDismissRequest = close,
         title = { Text("连接详情") },
         bodyScrolls = true, text = {
-            Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()),
+            Column(Modifier.fillMaxWidth().panelVerticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 DetailLine("网站", "https://" + warning.authority)
                 DetailLine("错误代码", problem)

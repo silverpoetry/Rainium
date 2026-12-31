@@ -58,8 +58,7 @@ internal fun RemoveDownloads(
             }
         },
         confirmButton = {
-            Action(onClick = { submit(delete) }, destructive = destructive) { Text(label)
-            }
+            Action(onClick = { submit(delete) }, destructive = destructive, closeOnClick = true) { Text(label) }
         },
         dismissButton = { Action(onClick = cancel) { Text("取消") } },
     )

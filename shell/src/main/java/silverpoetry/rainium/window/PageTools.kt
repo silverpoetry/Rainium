@@ -1,5 +1,6 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.LocalPanelHeaderPadding
 import silverpoetry.rainium.design.scrollSemantics
 import androidx.compose.foundation.lazy.rememberLazyListState
 import silverpoetry.rainium.design.PreferenceSlider
@@ -22,8 +23,9 @@ import silverpoetry.rainium.browser.*
 @Composable
 internal fun PageTools(command: BrowserCommand, browser: BrowserWindow, onChoose: (PageVideo) -> Unit,
     dismiss: () -> Unit) {
-    AdaptivePanel(command.label, dismiss, showClose = true) {
+    AdaptivePanel(command.label, dismiss, handleHeader = true) {
         if (command == BrowserCommand.TEXT_SIZE) {
+            Spacer(Modifier.height(LocalPanelHeaderPadding.current))
             var percent by remember(browser) { mutableIntStateOf(100) }
             var available by remember(browser) { mutableStateOf<Boolean?>(null) }
             fun scale(value: Int) {
@@ -74,12 +76,12 @@ internal fun PageTools(command: BrowserCommand, browser: BrowserWindow, onChoose
                     }
                 }
             }
-            if (choices == null || pending != null) BrowserProgress(Modifier.fillMaxWidth())
-            if (choices?.isEmpty() == true) Text("没有可识别的视频。请在网页中播放后再试。", Modifier.padding(22.dp))
-            if (note.isNotEmpty()) Text(note, Modifier.padding(16.dp))
             val itemScroll = rememberLazyListState()
-            LazyColumn(state = itemScroll,
+            LazyColumn(state = itemScroll, contentPadding = PaddingValues(top = LocalPanelHeaderPadding.current),
                 modifier = Modifier.scrollSemantics(itemScroll).fillMaxWidth().heightIn(max = 460.dp)) {
+                if (choices == null || pending != null) item { BrowserProgress(Modifier.fillMaxWidth()) }
+                if (choices?.isEmpty() == true) item { Text("没有可识别的视频。请在网页中播放后再试。", Modifier.padding(22.dp)) }
+                if (note.isNotEmpty()) item { Text(note, Modifier.padding(16.dp)) }
                 items(choices.orEmpty(), key = { it.key }) { choice ->
                     val duration = choice.seconds?.let { "%d:%02d".format(it / 60, it % 60) }
                     val index = if (choices.orEmpty().size > 1) "第 " + (choice.index + 1) + " 个" else null

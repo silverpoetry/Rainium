@@ -1,6 +1,6 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.browserVerticalScroll
+import silverpoetry.rainium.design.panelVerticalScroll
 import silverpoetry.rainium.design.CategoryChip
 import silverpoetry.rainium.design.BrowserDialog
 import silverpoetry.rainium.design.rememberReorderSlots
@@ -271,7 +271,7 @@ internal fun ToolbarEditor(
         }
     }
     if (pinDialog) BrowserDialog({ pinDialog = false }, title = { Text("固定到地址栏") }, bodyScrolls = true,
-        text = { Column(Modifier.browserVerticalScroll(rememberScrollState())) {
+        text = { Column(Modifier.panelVerticalScroll(rememberScrollState())) {
             ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
         } })
     shortcut?.let { (button, gesture) ->
@@ -291,7 +291,7 @@ internal fun ToolbarEditor(
             shortcut = null
         }
         BrowserDialog({ shortcut = null }, title = { Text(gesture.label + button.label) }, bodyScrolls = true, text = {
-            Column(Modifier.browserVerticalScroll(rememberScrollState())) {
+            Column(Modifier.panelVerticalScroll(rememberScrollState())) {
                 if (swipe && !actions.options[Option.SWIPE_UP]) {
                     Text("上滑快捷方式已关闭，开启后生效", style = MaterialTheme.typography.bodyMedium)
                 }
