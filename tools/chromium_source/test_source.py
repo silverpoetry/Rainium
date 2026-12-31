@@ -485,8 +485,8 @@ bool ChromeDownloadManagerDelegate::
             "  web_contents->Close();\n}\n"
             "void DownloadController::OnDownloadStarted(DownloadItem* download_item) {")
         policy = controller[controller.index("bool UserFileDownload"):controller.index("::OfferLinkDownload")]
-        for guard in ("!item->HasUserGesture()", "item->IsFromExternalApp()", "SchemeIsHTTPOrHTTPS()",
-                      "IsSameOriginWith(item->GetTabUrl())", "IsTransient()", "application/x-chrome-extension",
+        for guard in ("DownloadController::IsUserFileRequest(item)", "SchemeIsHTTPOrHTTPS()",
+                      "IsTransient()", "application/x-chrome-extension",
                       'FILE_PATH_LITERAL(".crx")', "DownloadSource::NAVIGATION", "DownloadSource::FROM_RENDERER",
                       "DownloadSource::CONTEXT_MENU", "Java_DownloadController_confirmFileTypes",
                       "UserFileDownload(item, name) && !ConfirmFileTypes()"):
@@ -512,6 +512,30 @@ bool ChromeDownloadManagerDelegate::
         for code in (target, controller, delegate):
             self.assertNotIn("ValidateDangerousDownload", code)
             self.assertNotIn("ConfirmNonDangerousDownload", code)
+
+    def test_direct_navigation_uses_original_url_but_web_downloads_still_need_a_gesture(self):
+        controller = apply_source.patch_download_controller(
+            "  if (download->IsFromExternalApp()) {\n    open(DownloadOpenSource::kExternalApp);\n  }\n"
+            "  web_contents->Close();\n}\n"
+            "void DownloadController::OnDownloadStarted(DownloadItem* download_item) {")
+        policy = controller.split("bool DownloadController::IsUserFileRequest(", 1)[1].split(
+            "bool DownloadController::UseDirectFileSave(", 1)[0]
+        self.assertIn("GetOriginalUrl().SchemeIsHTTPOrHTTPS()", policy)
+        menu, navigation = policy.split("case download::DownloadSource::NAVIGATION:")
+        self.assertIn("DownloadSource::CONTEXT_MENU", menu)
+        self.assertIn("DownloadSource::TOOLBAR_MENU", menu)
+        direct, page = navigation.split("case download::DownloadSource::FROM_RENDERER:")
+        self.assertIn("!item->GetRequestInitiator() &&", direct)
+        self.assertIn("GetOriginalUrl().EqualsIgnoringRef(item->GetTabUrl())", direct)
+        self.assertIn("[[fallthrough]]", direct)
+        self.assertIn("return item->HasUserGesture();", page)
+        self.assertNotIn("return true;", page)
+        self.assertNotIn("GetReferrerUrl()", policy)
+        self.assertNotIn("set_has_user_gesture", controller)
+        target = apply_source.patch_download_target(self.DELEGATE)
+        self.assertIn("DownloadController::IsUserFileRequest(download)", target)
+        self.assertIn("!download_prefs_->PromptForDownload()", target)
+        self.assertIn("!= download::DownloadItem::TARGET_DISPOSITION_PROMPT", target)
 
     def test_save_location_never_counts_as_file_confirmation(self):
         activity = Path(__file__).with_name("RainiumActivity.java").read_text(encoding="utf-8")

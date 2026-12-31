@@ -9,7 +9,7 @@
 | 应用 ID | `silverpoetry.rainium.browser` |
 | 发布证书 | `CN=Rainium Release, OU=Open Source, O=silverpoetry, C=CN` |
 | 证书 SHA-256 | `e348a44da109d80f26db58efd7ce093763778efb760777cb0be65582f52d656b` |
-| 当前预览版 | [v0.1.0-preview.11+2](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11) |
+| 当前预览版 | [v0.1.0-preview.11+3](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11) |
 | 内核版本 | Chromium 159.0.8154.112 |
 
 前五个预览版的 Android 版本名都是 `159.0.8154.112`，版本号都是 `815411274`。区分这些安装包请核对各自 SHA-256。后续 Android 版本名对应 Rainium 版本，带 `+数字` 的是基于该标签的增量构建。首次安装前可从本页核对证书，更新时应沿用相同的签名身份。
@@ -40,6 +40,8 @@ apksigner.bat verify --verbose --print-certs $apk
 2. 按[构建指南](build.md)生成 `public` 目标。GN 给出的开发签名只供构建验证。使用独立保管的发行密钥签署另一个输出文件。私钥不在仓库、GitHub Actions 或上游源码树中。
 3. 运行 `apksigner verify`、`zipalign -c -P 16 4`，核对清单、内嵌许可、原生库及整包 SHA-256。在隔离环境验证普通和无痕模式、扩展、网页导航与视频。
 4. 在通过检查的提交打标签。发布同一版本的 APK、SHA-256、构建记录和示例扩展。下载回读，核对摘要和标签指向。保留所有带版本名的原始附件。
+
+GitHub 首页徽章和 [Latest](https://github.com/silverpoetry/Rainium/releases/latest) 指向推荐下载的公开版本。发布新的推荐版本时，保留版本号中的 preview 标识，在 GitHub 取消 Pre-release 并设置为 Latest，然后核对公开列表、跳转地址和徽章。应用内按数字比较版本号，不依赖列表顺序。
 
 ### 持续更新小修
 

@@ -96,13 +96,15 @@ fun LibraryScaffold(
             containerColor = Color.Transparent, contentColor = colors.onSurface, contentWindowInsets = WindowInsets(0),
             topBar = {
                 CompositionLocalProvider(LocalGlassSource provides source) {
-                    GlassTopAppBar(
-                        title = label, isContentScrolled = collapsed, expandable = false,
-                        backdrop = source.layer, progressiveBlur = true,
-                        navigationIcon = { navigation(true) },
-                        actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically) { actions(true) } },
-                    )
+                    LiquidHeader(source, colors.background, collapsed) {
+                        GlassTopAppBar(
+                            title = label, isContentScrolled = collapsed, expandable = false,
+                            backdrop = source.layer, backgroundAlpha = { 0f },
+                            navigationIcon = { navigation(true) },
+                            actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically) { actions(true) } },
+                        )
+                    }
                 }
             },
         ) { padding ->

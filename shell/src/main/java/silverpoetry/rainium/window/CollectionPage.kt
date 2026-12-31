@@ -170,13 +170,17 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
             }
             if (!selecting) {
                 val liquid = LocalLiquidGlass.current && source != null
-                val fade = remember(paper, liquid) {
-                    Brush.verticalGradient(listOf(paper.copy(alpha = 0f),
-                        paper.copy(alpha = if (liquid) .14f else .65f),
-                        paper.copy(alpha = if (liquid) .52f else .94f)))
+                val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+                val band = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(100.dp + bottomInset)
+                if (liquid) {
+                    LiquidEdge(source, paper, band, bottom = true)
+                } else {
+                    val fade = remember(paper) {
+                        Brush.verticalGradient(listOf(paper.copy(alpha = 0f),
+                            paper.copy(alpha = .65f), paper.copy(alpha = .94f)))
+                    }
+                    Spacer(band.background(fade))
                 }
-                Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(fade)
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).height(100.dp))
                 CompositionLocalProvider(LocalGlassSource provides source) {
                     val safe = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
                     // The lens lifts past its track, even in a window without a gesture inset.

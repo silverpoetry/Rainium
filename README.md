@@ -5,7 +5,7 @@
 [English](README_EN.md) · [安装与校验](docs/installation.md) · [使用指南](docs/features.md) · [隐私说明](docs/privacy.md) · [参与开发](CONTRIBUTING.md)
 
 [![CI](https://github.com/silverpoetry/Rainium/actions/workflows/ci.yml/badge.svg)](https://github.com/silverpoetry/Rainium/actions/workflows/ci.yml)
-[![预览版](https://img.shields.io/github/v/release/silverpoetry/Rainium?include_prereleases&label=preview&color=176b85)](https://github.com/silverpoetry/Rainium/releases)
+[![预览版](https://img.shields.io/github/v/release/silverpoetry/Rainium?label=preview&color=176b85)](https://github.com/silverpoetry/Rainium/releases/latest)
 [![Android 10+](https://img.shields.io/badge/Android-10%2B-267561)](docs/installation.md)
 [![许可](https://img.shields.io/badge/license-MITNC--1.0-335d84)](LICENSE)
 

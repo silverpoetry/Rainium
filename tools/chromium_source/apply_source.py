@@ -792,6 +792,7 @@ def patch_download_override(text):
 def patch_download_bridge(text):
     anchor = "  static DownloadController* GetInstance();"
     return once(text, anchor, anchor + """
+  static bool IsUserFileRequest(download::DownloadItem* item);
   static bool UseDirectFileSave(download::DownloadItem* item, const base::FilePath& name);
   static bool ShouldRequestFileConfirmation(download::DownloadItem* item);
   static bool OfferLinkDownload(content::WebContents* contents, const GURL& url, bool gesture);""")
@@ -819,30 +820,44 @@ bool WarnForFileType(const base::FilePath& name) {
 }
 
 bool UserFileDownload(download::DownloadItem* item, const base::FilePath& name) {
-  // IsFromExternalApp describes the tab launch. A later link in that
-  // document can still have an explicit web initiator and a user gesture.
-  if (!item->HasUserGesture() || !item->GetURL().SchemeIsHTTPOrHTTPS() ||
-      item->IsTransient() || name.MatchesExtension(FILE_PATH_LITERAL(".crx")) ||
-      item->GetMimeType() == "application/x-chrome-extension" ||
-      (item->IsFromExternalApp() &&
-       (!item->GetRequestInitiator() ||
-        !item->GetRequestInitiator()->IsSameOriginWith(item->GetTabUrl())))) {
-    return false;
-  }
-  switch (item->GetDownloadSource()) {
-    case download::DownloadSource::NAVIGATION:
-    case download::DownloadSource::FROM_RENDERER:
-    case download::DownloadSource::CONTEXT_MENU:
-      return true;
-    default:
-      return false;
-  }
+  return DownloadController::IsUserFileRequest(item) &&
+         !name.MatchesExtension(FILE_PATH_LITERAL(".crx")) &&
+         !base::EqualsCaseInsensitiveASCII(item->GetMimeType(),
+                                           "application/x-chrome-extension");
 }
 
 bool ConfirmFileTypes() {
   return Java_DownloadController_confirmFileTypes(base::android::AttachCurrentThread());
 }
 }  // namespace
+
+// Do not synthesize a renderer gesture. An address or ACTION_VIEW can
+// navigate straight to an attachment without ever committing a document.
+// Compare the *original* URL: a server redirect may change the final host.
+bool DownloadController::IsUserFileRequest(download::DownloadItem* item) {
+  if (item->IsTransient() || !item->GetURL().SchemeIsHTTPOrHTTPS() ||
+      !item->GetOriginalUrl().SchemeIsHTTPOrHTTPS()) {
+    return false;
+  }
+  switch (item->GetDownloadSource()) {
+    case download::DownloadSource::CONTEXT_MENU:
+    case download::DownloadSource::TOOLBAR_MENU:
+      // Native save-link and new-download commands are explicit actions.
+      return true;
+    case download::DownloadSource::NAVIGATION:
+      if (!item->GetRequestInitiator() &&
+          item->GetOriginalUrl().EqualsIgnoringRef(item->GetTabUrl())) {
+        return true;
+      }
+      [[fallthrough]];
+    case download::DownloadSource::FROM_RENDERER:
+      // A committed page, including one opened by another app, must have
+      // its own gesture. Never infer one from a missing Referer header.
+      return item->HasUserGesture();
+    default:
+      return false;
+  }
+}
 
 bool DownloadController::UseDirectFileSave(download::DownloadItem* item,
                                            const base::FilePath& name) {
@@ -988,7 +1003,8 @@ bool ChromeDownloadManagerDelegate::
     action = DownloadPathReservationTracker::UNIQUIFY;
   }"""
     return once(text, anchor, """  if (base::android::device_info::is_desktop() ||
-      (download->HasUserGesture() && !download_prefs_->PromptForDownload() &&
+      ((download->HasUserGesture() || DownloadController::IsUserFileRequest(download)) &&
+       !download_prefs_->PromptForDownload() &&
        download->GetTargetDisposition() != download::DownloadItem::TARGET_DISPOSITION_PROMPT)) {
     action = DownloadPathReservationTracker::UNIQUIFY;
   }""")

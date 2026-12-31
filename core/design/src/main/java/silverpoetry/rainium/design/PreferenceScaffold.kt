@@ -95,16 +95,19 @@ fun PreferenceScaffold(
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 contentWindowInsets = WindowInsets(0),
                 topBar = {
-                    CompositionLocalProvider(LocalGlassHeader provides true,
-                        LocalGlassSource provides if (liquid && buttons != null) remember(buttons) { GlassSource(buttons) } else null) {
-                        GlassTopAppBar(
-                            title = title, expandable = large, scrollBehavior = behavior,
-                            defaultWindowInsetsPadding = true,
-                            backdrop = buttons, progressiveBlur = liquid,
-                            bandBrush = fade, bandOverhang = 22.dp,
-                            isContentScrolled = scrollState.canScrollBackward,
-                            navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
-                        )
+                    val source = if (liquid && buttons != null) remember(buttons) { GlassSource(buttons) } else null
+                    val scrolled = scrollState.canScrollBackward
+                    CompositionLocalProvider(LocalGlassHeader provides true, LocalGlassSource provides source) {
+                        LiquidHeader(source, paper, scrolled) {
+                            GlassTopAppBar(
+                                title = title, expandable = large, scrollBehavior = behavior,
+                                defaultWindowInsetsPadding = true,
+                                backdrop = buttons, backgroundAlpha = { if (liquid) 0f else 1f },
+                                bandBrush = fade, bandOverhang = 22.dp,
+                                isContentScrolled = scrolled,
+                                navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
+                            )
+                        }
                     }
                 }
             ) { inset ->

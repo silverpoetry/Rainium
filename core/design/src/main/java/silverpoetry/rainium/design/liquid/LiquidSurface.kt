@@ -23,14 +23,17 @@ import kotlin.math.abs
 // Keep both recorded tab layers and the browser controls on the same optical path.
 // Reserve the overscan before blur so the displaced edge samples real neighbours.
 internal fun BackdropEffectScope.liquidBase(strong: Boolean, popup: Boolean = false, pull: Float = 0f) {
-    padding = maxOf(padding, 40.dp.toPx())
-    vibrancy()
     val radius = if (popup) {
         if (strong) 24.dp else 12.dp
-    } else if (strong) 12.dp else 4.dp
+    } else if (strong) 16.dp else 9.dp
+    // Keep a quiet centre for glyphs and address text. The moving thumb has its own lens.
+    val depth = if (popup) minOf(24.dp.toPx(), size.minDimension / 2f)
+        else minOf(14.dp.toPx(), size.minDimension * .28f)
+    val displacement = depth * (if (popup) 1f else .8f + .18f * pull)
+    padding = maxOf(padding, displacement + radius.toPx())
+    vibrancy()
     blur(radius.toPx())
-    val depth = minOf(24.dp.toPx(), size.minDimension / 2f)
-    lens(depth, depth * (1f + .18f * pull), chromaticAberration = .2f * pull)
+    lens(depth, displacement, chromaticAberration = .2f * pull)
 }
 
 @Composable

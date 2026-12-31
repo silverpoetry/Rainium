@@ -1,5 +1,10 @@
 # 更新日志
 
+## [v0.1.0-preview.11+3](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11)
+
+- 从其他应用打开直接下载链接，或把链接粘贴到地址栏时，默认直接保存。链接经过网站跳转也会沿用下载设置。同名文件另存副本。
+- 液态玻璃模式下，书签和历史的列表在顶栏和底栏边缘逐渐模糊。设置页顶栏也用了相同的过渡。减轻了地址栏文字背后的扭曲。
+
 ## [v0.1.0-preview.11+2](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11)
 
 - 选择「液态玻璃」后，书签和历史的切换按钮在按下时会浮起、放大，松手后回到选中的位置。标签页分组也支持拖动切换。
