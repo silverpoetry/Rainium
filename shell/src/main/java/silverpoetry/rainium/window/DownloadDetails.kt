@@ -74,12 +74,12 @@ internal fun DownloadDetails(
     val source = links?.page
     val copy = action == FileAction.COPY_LINK
     val sharing = action == FileAction.SHARE_LINK
-    var approved by remember(link, mode) { mutableStateOf(false) }
     val sensitive = link != null && DownloadLinks.needsConfirmation(link, mode)
 
     fun send(address: WebAddress, share: Boolean) {
         if (share) {
-            approved = true
+            context.sendShare(address.value, item.name)?.let { report(it) }
+            close()
             return
         }
         try {
@@ -117,10 +117,6 @@ internal fun DownloadDetails(
             action == FileAction.EDIT_LINK && !privateMode -> { close(); edit(link.value) }
             (copy || sharing) && !sensitive -> send(link, sharing)
         }
-    }
-    if (sharing && link != null && (approved || !sensitive)) {
-        ShareLink(link.value, item.name, privateMode, close)
-        return
     }
     if ((copy || sharing) && sensitive) {
         fun returnToSource() {

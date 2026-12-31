@@ -3795,7 +3795,10 @@ def patch_embedded_manifest(text, extract=True):
     end = text.index('        </activity-alias>', start) + len('        </activity-alias>')
     # GN consumes the UI bytecode and resources, not the Gradle feature manifests.
     # Mirror the private PDF worker declaration from feature/documents.
-    entry = """        <service android:name="silverpoetry.rainium.documents.DocumentService"
+    entry = """        <provider android:name="silverpoetry.rainium.window.ShareCodeProvider"
+            android:authorities="{{ manifest_package }}.sharecode"
+            android:exported="false" android:grantUriPermissions="true" />
+        <service android:name="silverpoetry.rainium.documents.DocumentService"
             android:exported="false" android:isolatedProcess="true" android:process=":document"/>
         <activity android:name="silverpoetry.rainium.source.RainiumActivity"
             android:theme="@style/Theme.RainiumWindow"

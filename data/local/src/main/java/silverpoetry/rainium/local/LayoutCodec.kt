@@ -104,7 +104,10 @@ internal object LayoutCodec {
             val array = json.getJSONArray("menu")
             require(array.length() <= MenuPins.LIMIT)
             val tools = List(array.length()) { requireNotNull(BrowserCommand.fromKey(array.getString(it))) }
-            if (json.has("customized")) MenuPins(tools) else MenuPins.migrate(tools)
+            // Stored add-on positions are indices into this exact command list.
+            // A shorter default grid must never invalidate a customized extension order.
+            if (json.has("menuZones") || (json.optJSONArray("menuExtensions")?.length() ?: 0) > 0)
+                MenuPins(tools) else MenuPins.migrate(tools)
         } else MenuPins()
         val extensions = json.optJSONArray("extensions")?.let { values ->
             require(values.length() <= ToolbarKind.TABLET.extensionLimit)
@@ -131,8 +134,8 @@ internal object LayoutCodec {
         val header = if (json.has("menuHeader")) {
             val buttons = json.getJSONArray("menuHeader")
             require(buttons.length() <= MenuShortcut.LIMIT)
-            List(buttons.length()) { MenuShortcut.fromKey(buttons.getString(it)) }
-        } else MenuShortcut.defaults.filter { it.command == null || it.command in pins.items }
+            MenuShortcut.decode(List(buttons.length()) { buttons.getString(it) })
+        } else MenuShortcut.defaults.filter { it.command == BrowserCommand.MENU_SETTINGS || it.command in pins.items }
         val base = Toolbar(kind, buttons, holds, json.optBoolean("autoHide", true),
             pins, extensions, gaps, shortcuts, positions, overflow,
             dock = if ((kind == ToolbarKind.PHONE || custom) && json.has("dock")) dock(json.getJSONObject("dock")) else DockLayout(),
@@ -214,7 +217,8 @@ internal object LayoutCodec {
             .put("overflow", JSONArray(toolbar.overflow.sorted()))
             .put("extensions", JSONArray(toolbar.extensions))
             .put("menu", JSONArray(toolbar.pins.items.map { it.key }))
-            .put("menuHeader", JSONArray(toolbar.menuHeader.map { it.key }))
+            .put("menuZones", true)
+            .put("menuHeader", JSONArray(toolbar.menuHeader.map(MenuShortcut::key)))
             .put("swipeUp", JSONObject().apply { toolbar.swipes.forEach { (key, action) -> put(key.key, action.key) } })
             .put("autoHide", toolbar.autoHide)
     }

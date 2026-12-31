@@ -10,6 +10,7 @@ enum class BrowserCommand(val key: String) {
     EXTENSIONS("extensions"), SHARE("share"), PRINT("print"), OPEN_FILE("open-file"),
     DOWNLOADS("downloads"), DESKTOP("desktop"), FIND("find"), TEXT_SIZE("text-size"),
     VIDEOS("videos"), PIN_HOME("pin-home"), PIN_DESKTOP("pin-desktop"),
+    MENU_SETTINGS("menu-settings"), EDIT_MENU("edit-menu"), SHARE_QR("share-qr"),
     SEARCH_SETTINGS("search-settings"), DIAGNOSTICS("diagnostics");
 
     companion object {
@@ -69,7 +70,7 @@ class CommandContext(
             BrowserCommand.SITE -> siteKey != null
             BrowserCommand.PRINT -> siteKey != null && !awaitingFirstFrame && !showProgress &&
                 !extensionManager && networkFailure == null
-            BrowserCommand.SHARE -> policy.online && selected != null &&
+            BrowserCommand.SHARE, BrowserCommand.SHARE_QR -> policy.online && selected != null &&
                 !home && !showProgress && !awaitingFirstFrame && failure == null && !extensionManager &&
                 address.length <= 8192 && pageAllowed
             BrowserCommand.HISTORY -> hasHistory && selected != null
@@ -85,7 +86,8 @@ class CommandContext(
             BrowserCommand.PIN_HOME -> mode == BrowsingMode.REGULAR && enabled(BrowserCommand.SHARE)
             BrowserCommand.MENU -> policy != NavigationPolicy.OFFLINE
             BrowserCommand.NEW_TAB, BrowserCommand.NEW_PRIVATE, BrowserCommand.HOME,
-            BrowserCommand.TABS, BrowserCommand.SEARCH_SETTINGS, BrowserCommand.DIAGNOSTICS -> true
+            BrowserCommand.TABS, BrowserCommand.SEARCH_SETTINGS, BrowserCommand.DIAGNOSTICS,
+            BrowserCommand.MENU_SETTINGS, BrowserCommand.EDIT_MENU -> true
         }
     }
 

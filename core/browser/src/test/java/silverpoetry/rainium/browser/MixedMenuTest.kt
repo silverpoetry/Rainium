@@ -14,7 +14,7 @@ class MixedMenuTest {
         val ids = linkedSetOf(first.id, second.id)
         fun Toolbar.show() = visibleMenu(false, BrowsingMode.REGULAR, true, true, ids)
         val menu = toolbar.show()
-        val at = menu.indexOf(Tool(EXTENSIONS)) + 1
+        val at = menu.indexOf(Tool(DESKTOP)) + 1
         assertEquals(listOf(first, second), menu.subList(at, at + 2))
         val moved = listOf(second) + (menu - second - first)
         val changed = toolbar.withDisplayedMenu(menu, moved)
@@ -71,21 +71,34 @@ class MixedMenuTest {
         assertThrows(IllegalArgumentException::class.java) { changed.withMenu(grid + first) }
     }
 
+    @Test fun shareBothZonesWithExtensionsAndSwapWhenTheHeaderIsFull() {
+        fun project(bar: Toolbar) = MenuBoard.project(bar, false, BrowsingMode.REGULAR, true, true,
+            setOf(first.id), PrivateVisibility())
+        val initial = project(toolbar)
+        val bar = initial.applyTo(toolbar, initial.move(initial.slots.indexOf(first), 0))
+        assertEquals(first, bar.menuHeader.first())
+        val full = project(bar)
+        val result = full.applyTo(bar, full.move(full.capacity, 0))
+        assertEquals(Tool(BOOKMARKS), result.menuHeader.first())
+        assertEquals(first, project(result).grid.first())
+        assertEquals(bar.menuHeader, MenuShortcut.decode(bar.menuHeader.map(MenuShortcut::key)))
+    }
+
     @Test fun headerPromotesWithoutDuplicatingOrLosingGridPositions() {
         val standard = toolbar.withMenu(listOf(Tool(SITE), Tool(FIND), Tool(SHARE)))
         fun Toolbar.page() = visibleMenu(false, BrowsingMode.REGULAR, true, true, emptySet())
-        assertEquals(listOf(MenuShortcut.SEND, MenuShortcut.INFO, MenuShortcut.PREFERENCES), standard.menuHeader)
+        assertEquals(listOf(Tool(SITE), Tool(SHARE), Tool(MENU_SETTINGS)), standard.menuHeader)
         assertEquals(listOf(Tool(FIND)), standard.page())
-        val edited = standard.copy(menuHeader = listOf(MenuShortcut.EDIT, MenuShortcut.SEARCH))
+        val edited = standard.copy(menuHeader = listOf(Tool(EDIT_MENU), Tool(FIND)))
         assertEquals(listOf(Tool(SITE), Tool(SHARE)), edited.page())
         assertEquals(edited.menuHeader, edited.resetButtons(ToolbarKind.PHONE).menuHeader)
-        assertThrows(IllegalArgumentException::class.java) { toolbar.copy(menuHeader = MenuShortcut.entries) }
-        assertThrows(IllegalArgumentException::class.java) { toolbar.copy(menuHeader = listOf(MenuShortcut.SEND, MenuShortcut.SEND)) }
+        assertThrows(IllegalArgumentException::class.java) { toolbar.copy(menuHeader = MenuPins.choices.map(::Tool)) }
+        assertThrows(IllegalArgumentException::class.java) { toolbar.copy(menuHeader = listOf(Tool(SHARE), Tool(SHARE))) }
     }
 
     @Test fun visibilityDoesNotMutateTheSavedOrderOrExposeRegularActionsInPrivate() {
         val grid = listOf(first, Tool(REFRESH), second, Tool(BOOKMARKS), Tool(SHARE))
-        val bar = toolbar.withMenu(grid).copy(menuHeader = listOf(MenuShortcut.PREFERENCES))
+        val bar = toolbar.withMenu(grid).copy(menuHeader = listOf(Tool(MENU_SETTINGS)))
         val both = setOf(first.id, second.id)
         assertEquals(grid, bar.visibleMenu(false, BrowsingMode.REGULAR, true, true, both))
         assertEquals(listOf(Tool(BOOKMARKS)),

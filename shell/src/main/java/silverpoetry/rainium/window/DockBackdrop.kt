@@ -168,6 +168,10 @@ internal fun rememberDockBackdrop(
                     frame.pixels.prepareToDraw()
                     band = frame
                 }
+                // Root offsets may go quiet while Chromium keeps flinging an
+                // inner surface. Request the next strip only after completing
+                // this copy. Touch, offsets and fling share one vsync reader.
+                if (!coverWindow && browser.isPageFlinging()) backdrop.updates.trySend(Unit)
                 return true
             }
             // A pause/resume can fit between two compositions and leave all

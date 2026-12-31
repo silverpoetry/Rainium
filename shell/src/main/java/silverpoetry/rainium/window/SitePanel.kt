@@ -13,6 +13,8 @@ import silverpoetry.rainium.design.BrowserSwitch
 import silverpoetry.rainium.design.DialogChoice
 import silverpoetry.rainium.design.BrowserDialog
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
@@ -138,25 +140,10 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
                 val add = listOf(BrowserCommand.SAVE_BOOKMARK, BrowserCommand.PIN_HOME, BrowserCommand.PIN_DESKTOP)
                     .filter { commands.enabled(it) }
                 if (add.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (tool in add) TextButton(onClick = { run(tool) }, modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(vertical = 8.dp)) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            ToolbarGlyph(tool)
-                            Text(when (tool) {
-                                BrowserCommand.SAVE_BOOKMARK -> "添加书签"
-                                BrowserCommand.PIN_HOME -> "添加到主页"
-                                else -> "添加到桌面"
-                            }, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
-
-                if (current.capturing.isNotEmpty() || current.sharingScreen) {
-                    val devices = current.capturing.map { it.label } + listOfNotNull("当前标签页".takeIf { current.sharingScreen })
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("正在使用" + devices.joinToString("、"), Modifier.weight(1f))
-                        TextButton(onClick = ::stop) { Text("停止共享") }
-                    }
+                    for (tool in add) CommandTile(tool, if (tool == BrowserCommand.SAVE_BOOKMARK) "添加书签" else tool.menuLabel,
+                        enabled = true, highlighted = true,
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                            .clickable(role = Role.Button) { run(tool) })
                 }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
                 val uncommon = secondaryPermissions

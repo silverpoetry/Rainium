@@ -62,8 +62,8 @@ class BrowserCommandTest {
             window.copy(awaitingFirstFrame = true), window.copy(address = "chrome://extensions/"))) {
             assertFalse(context(blocked).enabled(PRINT))
         }
-        assertTrue(PRINT in MenuPins.migrate(MenuPins.defaults - PIN_DESKTOP - PRINT - OPEN_FILE).items)
-        assertTrue(OPEN_FILE in MenuPins.migrate(MenuPins.defaults - PIN_DESKTOP - OPEN_FILE).items)
+        assertTrue(PRINT in MenuPins.choices)
+        assertTrue(OPEN_FILE in MenuPins.choices)
         assertTrue(context(window.copy(home = true)).enabled(OPEN_FILE))
         assertEquals(listOf(SITE, DOWNLOADS), MenuPins.migrate(listOf(SITE, DOWNLOADS)).items)
     }

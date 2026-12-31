@@ -21,6 +21,8 @@ interface BrowserViewport : BrowserWindow {
     fun requestTabPreview(width: Int, height: Int, result: (Bitmap?) -> Unit): Boolean = false
     /** Positive depth reads the bottom, negative depth the top. Zero requests the entire surface. */
     fun requestPageBand(width: Int, height: Int, bottomPixels: Int, result: (Bitmap?) -> Unit): Boolean = false
+    /** Compositor motion may continue without a root offset change inside a nested scroller. */
+    fun isPageFlinging(): Boolean = false
     /** Only the visible document. Discard sampled pixels immediately, including in private mode. */
     fun pageEdgeSurface(): SurfaceView?
     /** At most one asynchronous response for the current document. */

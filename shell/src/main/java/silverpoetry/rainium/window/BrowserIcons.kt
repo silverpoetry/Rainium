@@ -3,6 +3,7 @@ package silverpoetry.rainium.window
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
@@ -38,6 +39,9 @@ internal val BrowserCommand.glyph: Int get() = when (this) {
     BOOKMARKS -> R.drawable.ic_bookmark
     SAVE_BOOKMARK -> R.drawable.ic_bookmark_add
     SHARE -> R.drawable.ic_share
+    SHARE_QR -> R.drawable.ic_scan
+    MENU_SETTINGS -> R.drawable.ic_settings
+    EDIT_MENU -> R.drawable.ic_edit
     PRINT -> R.drawable.ic_print
     OPEN_FILE -> R.drawable.ic_folder
     SITE -> R.drawable.ic_tune
@@ -54,6 +58,10 @@ internal val BrowserCommand.glyph: Int get() = when (this) {
 
 @Composable
 internal fun ToolbarGlyph(command: BrowserCommand, count: Int? = null, modifier: Modifier = Modifier) {
+    if (command == SHARE_QR) {
+        Icon(androidx.compose.material.icons.Icons.Outlined.QrCode, null, modifier.size(24.dp))
+        return
+    }
     if (command == TABS && count != null) {
         TabCounter(count, modifier)
         return

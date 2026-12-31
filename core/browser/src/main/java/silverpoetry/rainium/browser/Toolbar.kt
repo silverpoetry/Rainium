@@ -34,10 +34,14 @@ data class Toolbar(
     /** Custom button positions survive a change of placement, including when
      * they happen to match the defaults of the other placement. */
     val customized: Boolean = false,
-    val menuHeader: List<MenuShortcut> = MenuShortcut.defaults,
+    val menuHeader: List<MenuEntry> = MenuShortcut.defaults,
 ) {
     init {
         require(menuHeader.size <= MenuShortcut.LIMIT && menuHeader.distinct().size == menuHeader.size)
+        require(menuHeader.all { when (it) {
+            is MenuEntry.Tool -> it.command in MenuPins.choices
+            is MenuEntry.Addon -> it.id in menuExtensions
+        } })
         val limit = if (customized) DockLayout.LIMIT else kind.limit
         require(extensions.size <= ToolbarKind.TABLET.extensionLimit && extensions.distinct().size == extensions.size)
         require(extensions.all { id -> id.length == 32 && id.all { it in 'a'..'p' } })
@@ -134,6 +138,7 @@ data class Toolbar(
         val addons = entries.filterIsInstance<MenuEntry.Addon>().map { it.id }
         val indices = entries.indices.filter { entries[it] is MenuEntry.Addon }
         return copy(pins = MenuPins(commands), menuExtensions = addons,
+            menuHeader = menuHeader.filter { it !is MenuEntry.Addon || it.id in addons },
             hiddenMenuExtensions = (hiddenMenuExtensions + menuExtensions) - addons.toSet(),
             menuPositions = indices.takeUnless { it.firstOrNull() == commands.size }.orEmpty())
     }
@@ -143,16 +148,29 @@ data class Toolbar(
     fun withDefaultActions(enabled: Set<String>): Toolbar {
         val added = enabled - hiddenMenuExtensions - menuExtensions.toSet()
         if (added.isEmpty()) return this
-        val anchor = menu.indexOf(MenuEntry.Tool(EXTENSIONS))
+        val anchor = menu.indexOf(MenuEntry.Tool(DESKTOP)).takeIf { it >= 0 } ?: menu.indexOf(MenuEntry.Tool(EXTENSIONS))
         var at = if (anchor < 0) menu.size else anchor + 1
         while (menu.getOrNull(at) is MenuEntry.Addon) at++
         return withMenu(menu.toMutableList().apply { addAll(at, added.map { MenuEntry.Addon(it) }) })
     }
 
+    fun visibleHeader(home: Boolean, mode: BrowsingMode, canBack: Boolean, canForward: Boolean,
+        enabled: Set<String>, privateVisibility: PrivateVisibility = PrivateVisibility()): List<MenuEntry> {
+        val buttons = MenuPins(menuHeader.filterIsInstance<MenuEntry.Tool>().map { it.command })
+            .visible(home, mode, canBack, canForward, privateVisibility)
+        return menuHeader.filter {
+            when (it) {
+                is MenuEntry.Tool -> it.command in buttons
+                is MenuEntry.Addon -> !home && it.id in enabled &&
+                    (mode == BrowsingMode.REGULAR || it.id in privateVisibility.extensionIds)
+            }
+        }
+    }
+
     fun visibleMenu(home: Boolean, mode: BrowsingMode, canBack: Boolean, canForward: Boolean,
         enabled: Set<String>, privateVisibility: PrivateVisibility = PrivateVisibility()): List<MenuEntry> {
         val tools = pins.visible(home, mode, canBack, canForward, privateVisibility)
-            .filter { tool -> menuHeader.none { it.command == tool } }
+            .filter { MenuEntry.Tool(it) !in menuHeader }
         // Home keeps the Extensions tool, but there is no page to run an action on.
         // Project only commands so saved pins stay in place for the next web page.
         // The private toolbar receives only actions from the off-the-record profile.
@@ -161,7 +179,7 @@ data class Toolbar(
         return withDefaultActions(active).menu.filter {
             when (it) {
                 is MenuEntry.Tool -> it.command in tools
-                is MenuEntry.Addon -> it.id in active
+                is MenuEntry.Addon -> it.id in active && it !in menuHeader
             }
         }
     }
@@ -169,7 +187,7 @@ data class Toolbar(
     fun toggleMenuExtension(id: String): Toolbar {
         val item = MenuEntry.Addon(id)
         if (item in menu) return withMenu(menu - item)
-        val index = menu.indexOf(MenuEntry.Tool(EXTENSIONS))
+        val index = menu.indexOf(MenuEntry.Tool(DESKTOP)).takeIf { it >= 0 } ?: menu.indexOf(MenuEntry.Tool(EXTENSIONS))
         return withMenu(menu.toMutableList().apply {
             var position = if (index >= 0) index + 1 else size
             while (getOrNull(position) is MenuEntry.Addon) position++
@@ -199,7 +217,7 @@ data class Toolbar(
         val anchors = setOf(MENU, ADDRESS, TABS)
         val choices = listOf(BACK, FORWARD, MENU, ADDRESS, TABS, HOME, REFRESH, NEW_TAB, HISTORY,
             BOOKMARKS, SAVE_BOOKMARK, SHARE, SITE, EXTENSIONS, SEARCH_SETTINGS, PIN_DESKTOP)
-        val shortcuts = choices + listOf(NEW_PRIVATE, CLOSE_TAB, NEXT_TAB, PREVIOUS_TAB, DOWNLOADS, FIND)
+        val shortcuts = choices + listOf(SHARE_QR, NEW_PRIVATE, CLOSE_TAB, NEXT_TAB, PREVIOUS_TAB, DOWNLOADS, FIND)
 
         fun defaultSwipes(kind: ToolbarKind) =
             if (kind == ToolbarKind.PHONE) mapOf(ADDRESS to TABS) else emptyMap()

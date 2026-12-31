@@ -25,6 +25,7 @@ interface SourceTabs {
     fun detach()
     fun setActive(active: Boolean)
     fun trackScroll(tracking: ScrollTracking)
+    fun isPageFlinging(): Boolean
     fun open(privateMode: Boolean)
     fun select(key: Int)
     fun remove(key: Int): Boolean
@@ -481,6 +482,7 @@ class SourceViewport(
             else -> ScrollTracking.OFF
         })
     }
+    override fun isPageFlinging() = active && !closed && !state.home && scroll != null && tabs.isPageFlinging()
     override fun previewSurface() = if (active && !closed && !state.home) tabs.surface() else null
     override fun pageEdgeSurface() = previewSurface()
 

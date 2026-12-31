@@ -79,6 +79,7 @@ internal fun destinationAt(slots: Array<Rect>, point: Offset, margin: Float, ver
 class ReorderSlots internal constructor(
     val motion: ReorderMotion, val vertical: Boolean, internal val horizontalRow: Boolean = false,
     private val allowed: ((Int, Int) -> Boolean)? = null,
+    private val positions: ((Int, Int) -> IntArray)? = null,
 ) {
     fun permits(from: Int, to: Int): Boolean = from in slots.indices && to in slots.indices &&
         from != to && (allowed == null || allowed.invoke(from, to))
@@ -86,6 +87,7 @@ class ReorderSlots internal constructor(
     fun movable(index: Int): Boolean = allowed == null || slots.indices.any { permits(index, it) }
     init { require(!vertical || !horizontalRow) }
     private var line: RowInsertion? = null
+    private var projection: IntArray? = null
     private val slots = Array(motion.count) { Rect.Zero }
     private var frozen = emptyArray<Rect>()
     private var travelled = false
@@ -103,6 +105,7 @@ class ReorderSlots internal constructor(
 
     internal fun pick(i: Int, touch: Offset? = null): Boolean {
         if (slots.any { it.isEmpty } || !motion.pick(i)) return false
+        projection = null
         frozen = slots.copyOf()
         line = if (horizontalRow) RowInsertion(frozen) else null
         pointerY = touch?.let { frozen[i].top + it.y }
@@ -112,7 +115,8 @@ class ReorderSlots internal constructor(
 
     private fun displacement(index: Int, to: Int): Offset {
         line?.let { return it.move(index, source, to) }
-        val dest = slotAfterMove(index, source, to)
+        val dest = projection?.get(index) ?: slotAfterMove(index, source, to)
+        if (positions != null) return frozen[dest].center - frozen[index].center
         if (dest == index) return Offset.Zero
         val start = frozen[index]
         val end = frozen[dest]
@@ -151,6 +155,7 @@ class ReorderSlots internal constructor(
             ?: destinationAt(frozen, center, margin, vertical)
         val destination = if (candidate == source || permits(source, candidate)) candidate else -1
         if (destination == target) return
+        projection = if (destination < 0) null else positions?.invoke(source, destination)
         motion.preview(destination) { displacement(it, if (destination < 0) source else destination) }
     }
 
@@ -171,6 +176,7 @@ class ReorderSlots internal constructor(
     /** Keyboard, two-tap and accessibility actions use the same insertion path. */
     fun insert(from: Int, to: Int, commit: (Int, Int) -> Unit): Boolean {
         if (!permits(from, to) || !pick(from)) return false
+        projection = positions?.invoke(from, to)
         motion.preview(to) { displacement(it, to) }
         finish(commit)
         return true
@@ -189,11 +195,12 @@ class ReorderSlots internal constructor(
 fun rememberReorderSlots(
     count: Int, identity: Any?, vertical: Boolean = false, viewport: ReorderViewport? = null,
     elastic: Boolean = false, horizontalRow: Boolean = false,
+    positions: ((from: Int, to: Int) -> IntArray)? = null,
     allowed: ((from: Int, to: Int) -> Boolean)? = null,
 ): ReorderSlots {
     val motion = rememberReorderMotion(count, identity, elastic)
-    val slots = remember(motion, vertical, horizontalRow, allowed) {
-        ReorderSlots(motion, vertical, horizontalRow, allowed)
+    val slots = remember(motion, vertical, horizontalRow, allowed, positions) {
+        ReorderSlots(motion, vertical, horizontalRow, allowed, positions)
     }
     EdgeScroll(viewport, motion, { slots.pointerY }, { slots.canScroll }, onScroll = slots::scrolled)
     return slots

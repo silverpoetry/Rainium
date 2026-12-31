@@ -111,6 +111,22 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
     val entries = remember(bar, page.home, commands.mode, page.canBack, page.canForward, byId.keys, commands.privateVisibility) {
         bar.visibleMenu(page.home, commands.mode, page.canBack, page.canForward, byId.keys, commands.privateVisibility)
     }
+    val header = remember(bar, page.home, commands.mode, page.canBack, page.canForward, byId.keys, commands.privateVisibility) {
+        bar.visibleHeader(page.home, commands.mode, page.canBack, page.canForward, byId.keys, commands.privateVisibility)
+    }
+    fun activate(command: BrowserCommand) {
+        when (command) {
+            MENU_SETTINGS -> openSettings?.invoke() ?: actions.run(DIAGNOSTICS)
+            EDIT_MENU -> edit?.invoke(ToolbarSection.MENU)
+            EXTENSIONS -> if (privateMode || commands.hasExtensionCatalogs || !page.home) actions.menu.showExtensions()
+                else actions.run(EXTENSIONS)
+            BACK -> { actions.dismiss(); actions.run(BACK) }
+            else -> actions.run(command)
+        }
+    }
+    fun invokeExtension(item: ExtensionShortcut) {
+        if (item.executable) actions.invoke(item) else actions.menu.showExtensions()
+    }
     val entry = actions.menu.entry
     val shortcut = entry.shortcutId?.let(byId::get)
     val body = @Composable {
@@ -125,7 +141,7 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                 .padding(bottom = 16.dp).semantics { paneTitle = if (showList) "扩展" else "浏览器菜单" }) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (showList && entry.shortcutId == null) IconButton(actions::backMenu) { Icon(painterResource(Glyphs.drawable.ic_back), "返回菜单") }
-                    val title = if (!showList && MenuShortcut.PREFERENCES !in bar.menuHeader && openSettings != null)
+                    val title = if (!showList && MenuEntry.Tool(MENU_SETTINGS) !in header && MenuEntry.Tool(MENU_SETTINGS) !in entries && openSettings != null)
                         Modifier.clickable(onClickLabel = "设置", onClick = openSettings)
                     else if (!showList && edit != null) Modifier.clickable(onClickLabel = "编辑菜单") { edit(ToolbarSection.MENU) }
                     else Modifier
@@ -140,20 +156,20 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                             }) { Text("无痕扩展设置") }
                         } else TextButton({ actions.run(EXTENSIONS) }) { Text("扩展管理") }
                     } else {
-                        bar.menuHeader.forEach { item ->
-                            val tool = item.command
-                            if (tool != null && page.home) return@forEach
-                            if (item == MenuShortcut.EDIT && edit == null) return@forEach
-                            if (item == MenuShortcut.PREFERENCES && openSettings == null) {
-                                IconButton({ actions.run(DIAGNOSTICS) }) { Icon(painterResource(R.drawable.ic_info), "关于与诊断") }
-                            } else IconButton(enabled = tool == null || commands.enabled(tool), onClick = {
-                                when (item) {
-                                    MenuShortcut.EDIT -> edit?.invoke(ToolbarSection.MENU)
-                                    MenuShortcut.PREFERENCES -> openSettings?.invoke()
-                                    else -> tool?.let { actions.run(it) }
-                                }
-                            }) { MenuHeaderGlyph(item) }
-                        }
+                        header.forEach { item -> key(item) {
+                            val slot = (item as? MenuEntry.Tool)?.command
+                            val command = if (slot == REFRESH && page.loading) STOP else slot
+                            val enabled = command == null || commands.enabled(command) && (slot != EDIT_MENU || edit != null)
+                            if (slot == SHARE && enabled) MenuShare(Modifier, true, actions)
+                            else IconButton(enabled = enabled, onClick = {
+                                if (command != null) activate(command)
+                                else byId[(item as MenuEntry.Addon).id]?.let(::invokeExtension)
+                            }, modifier = Modifier.semantics {
+                                contentDescription = if (slot == SITE) "网站信息" else item.label(byId)
+                            }) {
+                                MenuGlyph(if (command == STOP) MenuEntry.Tool(STOP) else item, actions, byId)
+                            }
+                        } }
                     }
                 }
                 if (showList) {
@@ -185,7 +201,7 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                     }
                 } else {
                     BrowserMenuGrid(entries, columns, byId, commands, actions,
-                        changePins = edit?.let { { it(ToolbarSection.MENU) } }, showExtensions = actions.menu::showExtensions)
+                        changePins = edit?.let { { it(ToolbarSection.MENU) } }, activate = ::activate, invokeExtension = ::invokeExtension)
                 }
             }
         }
@@ -202,18 +218,13 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
 internal fun BrowserMenuGrid(
     entries: List<MenuEntry>, columns: Int, byId: Map<String, ExtensionShortcut>,
     commands: CommandContext, actions: BrowserActions, editing: ToolEditing? = null,
-    currentContext: Boolean = true, changePins: (() -> Unit)? = null, showExtensions: () -> Unit = {},
+    currentContext: Boolean = true, changePins: (() -> Unit)? = null, start: Int = 0,
+    palette: Boolean = false, activate: (BrowserCommand) -> Unit = {}, invokeExtension: (ExtensionShortcut) -> Unit = {},
 ) {
     val page = commands.state
     val source = editing?.drag?.source ?: -1
-    // The automatic escape route is never written to the user's menu.
-    // Preview the very same fallback even if the last pin is disabled.
-    val fixed = entries.isEmpty() && editing != null
-    val items = entries.ifEmpty {
-        val home = if (currentContext) page.home else !page.home
-        listOf(MenuEntry.Tool(if (home) TABS else HOME))
-    }
-    val removable = entries.size > 1
+    val items = if (editing == null && entries.isEmpty())
+        listOf(MenuEntry.Tool(if (page.home) TABS else HOME)) else entries
     val rows = remember(items, columns) { items.chunked(columns) }
     val style = menuCaptionStyle()
     val em = with(LocalDensity.current) { style.fontSize.toDp() + 1.dp }
@@ -222,35 +233,32 @@ internal fun BrowserMenuGrid(
         val lines = if (maxChars < 5 || entries.any { it is MenuEntry.Addon && it.label(byId).length > maxChars }) 2 else 1
         Column(Modifier.fillMaxWidth()) {
             for ((row, line) in rows.withIndex()) {
-                Row(Modifier.fillMaxWidth().zIndex(if (source >= 0 && source / columns == row) 1f else 0f)) {
+                val offset = start + row * columns
+                Row(Modifier.fillMaxWidth().zIndex(if (source in offset until offset + line.size) 1f else 0f)) {
                     for ((column, entry) in line.withIndex()) key(entry) {
-                        val index = row * columns + column
-                        val tile = Modifier.weight(1f).draggableTool(if (fixed) null else editing, index, 29.dp)
+                        val index = offset + column
+                        val tile = Modifier.weight(1f).draggableTool(editing, index, 29.dp)
                             .clip(RoundedCornerShape(16.dp))
-                        val editor = when {
-                            fixed -> tile
-                            editing == null -> null
-                            else -> tile.selectableTool(editing, index, entry.label(byId), removable || entry is MenuEntry.Addon)
-                        }
+                        val editor = if (editing != null)
+                            tile.selectableTool(editing, index, entry.label(byId), !palette) else null
                         when (entry) {
                             is MenuEntry.Tool -> {
                                 val slot = entry.command
                                 val command = if (slot == REFRESH && currentContext && page.loading) STOP else slot
-                                val enabled = !currentContext || commands.enabled(command)
-                                CommandTile(command, command.menuLabel, enabled, true,
-                                    editor ?: tile.clickable(enabled = enabled, role = Role.Button) {
-                                        if (slot == EXTENSIONS && (commands.mode == BrowsingMode.PRIVATE || commands.hasExtensionCatalogs || !page.home)) showExtensions()
-                                        else actions.run(command)
-                                    }, currentContext && command == DESKTOP && page.desktop == true, lines,
+                                val enabled = editing != null || commands.enabled(command)
+                                if (editing == null && slot == SHARE && enabled) MenuShare(tile, false, actions)
+                                else CommandTile(command, command.menuLabel, enabled, !palette,
+                                    editor ?: tile.clickable(enabled = enabled, role = Role.Button) { activate(command) },
+                                    currentContext && command == DESKTOP && page.desktop == true, lines,
                                     transfer = actions.takeIf { currentContext && editing == null &&
                                         command == DOWNLOADS && actions.hasTransfer(commands.mode) },
                                     transferMode = commands.mode)
                             }
                             is MenuEntry.Addon -> {
                                 val item = byId.getValue(entry.id)
-                                MenuTile(item.label, true, true, editor ?: tile.combinedClickable(
+                                MenuTile(item.label, true, !palette, editor ?: tile.combinedClickable(
                                     role = Role.Button, onLongClickLabel = "调整菜单位置", onLongClick = changePins,
-                                    onClick = { if (item.executable) actions.invoke(item) else showExtensions() },
+                                    onClick = { invokeExtension(item) },
                                 ), false, lines) { ExtensionIcon(actions, item) }
                             }
                         }
@@ -386,12 +394,29 @@ private fun MenuTile(title: String, enabled: Boolean, highlighted: Boolean, modi
 }
 
 @Composable
-internal fun MenuHeaderGlyph(item: MenuShortcut) {
-    val glyph = when (item) {
-        MenuShortcut.EDIT -> R.drawable.ic_edit
-        MenuShortcut.INFO -> R.drawable.ic_info
-        MenuShortcut.PREFERENCES -> R.drawable.ic_settings
-        else -> requireNotNull(item.command).glyph
+internal fun MenuGlyph(item: MenuEntry, actions: BrowserActions, byId: Map<String, ExtensionShortcut>) {
+    when (item) {
+        is MenuEntry.Addon -> byId[item.id]?.let { ExtensionIcon(actions, it) }
+        is MenuEntry.Tool -> when (item.command) {
+            SITE -> Icon(painterResource(R.drawable.ic_info), null, Modifier.size(24.dp))
+            else -> ToolbarGlyph(item.command)
+        }
     }
-    Icon(painterResource(glyph), item.label, Modifier.size(24.dp))
+}
+
+@Composable
+private fun MenuShare(modifier: Modifier, compact: Boolean, actions: BrowserActions) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        if (compact) IconButton({ expanded = true }) { Icon(painterResource(SHARE.glyph), "分享") }
+        else CommandTile(SHARE, "分享", true, true, Modifier.fillMaxWidth().clickable { expanded = true })
+        DropdownMenu(expanded, { expanded = false }, shape = RoundedCornerShape(20.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp, shadowElevation = 5.dp) {
+            for (choice in listOf(SHARE, SHARE_QR)) {
+                DropdownMenuItem(text = { Text(choice.label) }, leadingIcon = { ToolbarGlyph(choice) },
+                    modifier = Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(14.dp)),
+                    onClick = { expanded = false; actions.run(choice) })
+            }
+        }
+    }
 }

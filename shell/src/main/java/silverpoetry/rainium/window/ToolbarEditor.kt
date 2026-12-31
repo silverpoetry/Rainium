@@ -11,12 +11,15 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,20 +55,28 @@ internal fun ToolbarEditor(
     var failure by remember { mutableStateOf(false) }
     var gap by remember { mutableIntStateOf(initialGap) }
     var shortcut by remember { mutableStateOf<Pair<BrowserCommand, ButtonGesture>?>(null) }
-    var headerDialog by remember { mutableStateOf(false) }
     var pinDialog by remember { mutableStateOf(false) }
-    var home by remember(section) { mutableStateOf(state.home) }
+    var home by remember(section) { mutableStateOf(false) }
     fun fit(toolbar: Toolbar) = ToolbarFit.measure(toolbar, widthDp, choices, window.floating, window.floatingTop)
     val rail = remember(draft, widthDp, choices, window.floating, window.floatingTop) { fit(draft) }
-    fun entries(toolbar: Toolbar): List<MenuEntry?> = if (menu) toolbar.visibleMenu(
-        home, commands.mode, state.canBack, state.canForward, byId.keys, commands.privateVisibility)
-        else fit(toolbar).order
-    val slots = if (menu) entries(draft) else rail.order
+    fun project(toolbar: Toolbar) = MenuBoard.project(toolbar, home, commands.mode, state.canBack,
+        state.canForward, byId.keys, commands.privateVisibility)
+    val board = if (menu) remember(draft, home, commands.mode, state.canBack, state.canForward,
+        byId.keys, commands.privateVisibility) { project(draft) } else null
+    fun entries(toolbar: Toolbar): List<MenuEntry?> =
+        if (menu) project(toolbar).slots else fit(toolbar).order
+    val slots = board?.slots ?: rail.order
     val viewport = rememberReorderViewport()
     val columns = if (menu) menuColumns(!phone) else slots.size
     var arrival by remember { mutableStateOf<ToolArrival?>(null) }
-    val drag = rememberReorderSlots(slots.size, listOf(slots, columns, widthDp, home),
-        viewport = viewport.takeIf { menu }, horizontalRow = !menu)
+    val positions: ((Int, Int) -> IntArray)? = remember(board) { board?.let { it::positions } }
+    val allowed: ((Int, Int) -> Boolean)? = remember(board) {
+        if (board == null) null else { from, to ->
+            board.slots[from] != null && (from <= board.end || to <= board.end)
+        }
+    }
+    val drag = rememberReorderSlots(slots.size, listOf(slots, columns, widthDp, home, board),
+        viewport = viewport.takeIf { menu }, horizontalRow = !menu, positions = positions, allowed = allowed)
     val locked = saving || drag.motion.active
     // Indices span the visible row followed by any collapsed cells. A tap
     // selects a target without writing or moving any other position.
@@ -128,13 +139,17 @@ internal fun ToolbarEditor(
         incoming = null
         if (grouped || !drag.rearrange(slots, entries(next)) { commit(next, reverse, restoring = true) }) commit(next, reverse, restoring = true)
     }
-    fun updateMenu(order: List<MenuEntry>, focus: Int = -1) {
-        commit(draft.withDisplayedMenu(slots.filterNotNull(), order), focus = focus)
+    fun place(board: MenuBoard, next: MenuBoard, focus: Int = -1) {
+        picked = -1
+        commit(board.applyTo(draft, next), focus = focus)
     }
     fun move(from: Int, to: Int, keyboard: Boolean) {
         if (from !in slots.indices || to !in slots.indices || from == to) return
         val focus = if (keyboard) to else -1
-        if (menu) updateMenu(slots.filterNotNull().toMutableList().apply { add(to, removeAt(from)) }, focus)
+        if (board != null) {
+            val next = board.move(from, to)
+            place(board, next, if (keyboard) next.slots.indexOf(slots[from]) else -1)
+        }
         else commit(rail.move(draft, from, to), focus = focus)
     }
     fun put(index: Int, button: BrowserCommand?) {
@@ -145,15 +160,22 @@ internal fun ToolbarEditor(
     }
     fun remove(index: Int) {
         if (locked) return
-        if (!menu) put(index, null)
-        else if (index in slots.indices && (slots.size > 1 || slots[index] is MenuEntry.Addon)) {
-            updateMenu(slots.filterNotNull().toMutableList().apply { removeAt(index) })
+        if (board == null) put(index, null)
+        else slots.getOrNull(index)?.let { item ->
+            place(board, board.copy(top = board.top - item, grid = board.grid - item))
         }
     }
     val pick: (Int) -> Unit = { index ->
         if (!locked) {
             val tool = incoming
-            if (tool != null && cells.getOrNull(index)?.command == tool) incoming = null
+            if (board != null) {
+                when {
+                    picked == index -> picked = -1
+                    picked >= 0 -> drag.insert(picked, index) { from, to -> move(from, to, false) }
+                    index > board.end -> place(board, board.move(index, board.end))
+                    slots[index] != null -> picked = index
+                }
+            } else if (tool != null && cells.getOrNull(index)?.command == tool) incoming = null
             else if (tool != null && cells.getOrNull(index)?.command !in Toolbar.anchors) put(index, tool)
             else {
                 incoming = null
@@ -163,13 +185,10 @@ internal fun ToolbarEditor(
     }
     val editor = ToolEditing(drag, columns, menu, picked, empty, !saving, arrival,
         { if (arrival === it) arrival = null }, pick, { remove(it) }, { from, to, keyboard -> move(from, to, keyboard) })
-    val available = if (menu) {
-        MenuPins(MenuPins.choices).visible(home, commands.mode, state.canBack, state.canForward, commands.privateVisibility) - draft.pins.items.toSet() - draft.menuHeader.mapNotNull { it.command }.toSet()
-    } else Toolbar.choices - draft.buttons.toSet()
+    val available = if (menu) emptyList() else Toolbar.choices - draft.buttons.toSet()
     val add: (BrowserCommand) -> Unit = add@{ tool ->
         if (locked) return@add
         when {
-            menu -> updateMenu(slots.filterNotNull() + MenuEntry.Tool(tool))
             target >= 0 -> put(target, tool)
             room -> commit(draft.withSlots(draft.slots + tool))
             else -> {
@@ -180,11 +199,6 @@ internal fun ToolbarEditor(
     }
     val reset = if (menu) draft.copy(menuHeader = MenuShortcut.defaults, pins = MenuPins(), menuPositions = emptyList(),
         menuExtensions = emptyList(), hiddenMenuExtensions = emptySet()) else draft.resetButtons()
-    if (headerDialog) MenuHeaderEditor(draft.menuHeader, { headerDialog = false }) {
-        headerDialog = false
-        picked = -1
-        commit(draft.copy(menuHeader = it))
-    }
     fun back() {
         when {
             incoming != null -> incoming = null
@@ -199,7 +213,6 @@ internal fun ToolbarEditor(
     val colors = MaterialTheme.colorScheme
     val customizable = commands.mode == BrowsingMode.REGULAR && (choices.isNotEmpty() ||
         draft.extensions.isNotEmpty() || draft.menuExtensions.isNotEmpty())
-    val showExtensionPlacement = menu && !home && customizable
     val selection = @Composable {
         BarEditorActions(chosen, target >= 0 && chosen == null, incoming, locked,
             bringIn = if (!dock && picked >= rail.cells.size && chosen != null &&
@@ -231,36 +244,17 @@ internal fun ToolbarEditor(
             header(locked)
             if (!menu && !phone) selection()
             if (menu) {
-                MenuEditorHeader(home, selected?.label(byId), locked, selected is MenuEntry.Addon || slots.size > 1,
+                MenuEditorHeader(home, selected?.label(byId), locked, true,
                     { picked = -1 }, { remove(picked) }, { home = it; picked = -1 })
             }
             Column(Modifier.fillMaxWidth().weight(1f).reorderViewport(viewport).padding(bottom = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (menu) {
-                    Surface(Modifier.width(menuWidth(!phone, widthDp.dp)), shape = RoundedCornerShape(24.dp),
-                        color = colors.surface) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                                .clickable(enabled = !locked, onClickLabel = "编辑菜单顶部") { headerDialog = true }
-                                .padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("菜单顶部", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                                draft.menuHeader.forEach { item ->
-                                    Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { MenuHeaderGlyph(item) }
-                                }
-                                Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                                    "编辑菜单顶部", tint = colors.onSurfaceVariant)
-                            }
-                            BrowserMenuGrid(slots.filterNotNull(), columns, byId, commands, actions, editor,
-                                currentContext = state.home == home)
-                            if (slots.isEmpty()) Text("菜单为空时保留此入口", Modifier.padding(12.dp),
-                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-                Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp),
+                if (board != null) {
+                    MenuWorkspace(board, editor, columns, menuWidth(!phone, widthDp.dp),
+                        byId, commands, actions, state.home == home)
+                } else Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (available.isNotEmpty()) SettingsGroup(when {
-                        menu -> "添加到菜单"
                         chosen != null && chosen !in Toolbar.anchors -> "替换为"
                         target >= 0 -> "填入空位"
                         room -> "添加按钮"
@@ -268,7 +262,6 @@ internal fun ToolbarEditor(
                     }) { AvailableCommands(available, !locked, incoming, add) }
                     if (!menu && rail.hidden.isNotEmpty()) HiddenCommands(rail, picked, locked, pick)
                     if (!menu && customizable) FixedExtensions(draft, rail, locked) { pinDialog = true }
-                    if (showExtensionPlacement) ExtensionPlacement(draft, choices, actions, locked, inToolbar = false) { commit(it) }
                 }
             }
             if (!menu && phone) {
@@ -279,7 +272,7 @@ internal fun ToolbarEditor(
     }
     if (pinDialog) BrowserDialog({ pinDialog = false }, title = { Text("固定到地址栏") }, bodyScrolls = true,
         text = { Column(Modifier.browserVerticalScroll(rememberScrollState())) {
-            ExtensionPlacement(draft, choices, actions, locked, inToolbar = true) { commit(it) }
+            ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
         } }, confirmButton = { Action({ pinDialog = false }) { Text("返回") } })
     shortcut?.let { (button, gesture) ->
         val swipe = gesture == ButtonGesture.SWIPE
@@ -313,18 +306,16 @@ internal fun ToolbarEditor(
 
 @Composable
 private fun ExtensionPlacement(draft: Toolbar, choices: List<ExtensionShortcut>, actions: BrowserActions,
-    saving: Boolean, inToolbar: Boolean, commit: (Toolbar) -> Unit) {
-    val saved = if (inToolbar) draft.extensions else draft.menuExtensions
+    saving: Boolean, commit: (Toolbar) -> Unit) {
+    val saved = draft.extensions
     val ids = (choices.map { it.id } + saved).distinct()
     if (ids.isEmpty()) return
     val phone = draft.kind == ToolbarKind.PHONE
-    if (!inToolbar) Text("网页菜单中的扩展", Modifier.padding(8.dp), style = MaterialTheme.typography.titleMedium)
     Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
             for (id in ids) key(id) {
                 val extension = choices.firstOrNull { it.id == id }
                 val pinned = id in draft.extensions
-                val inMenu = id in draft.menuExtensions || (extension != null && id !in draft.hiddenMenuExtensions)
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.Top) {
                     Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                         if (extension != null) ExtensionIcon(actions, extension) else ToolbarGlyph(BrowserCommand.EXTENSIONS)
@@ -333,17 +324,10 @@ private fun ExtensionPlacement(draft: Toolbar, choices: List<ExtensionShortcut>,
                         Text(extension?.title ?: "暂不可用的扩展", Modifier.padding(vertical = 6.dp),
                             style = MaterialTheme.typography.titleSmall, maxLines = 2,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        if (inToolbar) {
-                            CategoryChip(if (pinned) "已固定" else "固定到地址栏", pinned,
-                                enabled = !saving && (pinned || (extension != null &&
-                                    (phone || draft.extensions.size < draft.kind.extensionLimit)))) {
-                                commit(draft.toggleExtension(id))
-                            }
-                        } else {
-                            CategoryChip(if (inMenu) "已显示" else "显示在菜单", inMenu,
-                                enabled = !saving && (inMenu || extension != null)) {
-                                commit(draft.withDefaultActions(choices.mapTo(linkedSetOf()) { it.id }).toggleMenuExtension(id))
-                            }
+                        CategoryChip(if (pinned) "已固定" else "固定到地址栏", pinned,
+                            enabled = !saving && (pinned || (extension != null &&
+                                (phone || draft.extensions.size < draft.kind.extensionLimit)))) {
+                            commit(draft.toggleExtension(id))
                         }
                     }
                 }
@@ -357,47 +341,57 @@ internal fun MenuEntry.label(byId: Map<String, ExtensionShortcut>) = when (this)
     is MenuEntry.Addon -> byId[id]?.label ?: "暂不可用"
 }
 
+/** No clipped Surface between the drag source and the destination. The same
+ * viewport and measured slots cover the header, menu and available actions. */
 @Composable
-private fun MenuHeaderEditor(initial: List<MenuShortcut>, cancel: () -> Unit, save: (List<MenuShortcut>) -> Unit) {
-    var selected by remember(initial) { mutableStateOf(initial) }
-    fun shift(index: Int, by: Int) {
-        selected = selected.toMutableList().apply { add(index + by, removeAt(index)) }
-    }
-    BrowserDialog(onDismissRequest = cancel, title = { Text("菜单顶部") }, bodyScrolls = true, text = {
-        Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState())) {
-            selected.forEachIndexed { index, item ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MenuHeaderGlyph(item)
-                    Text(item.label, Modifier.padding(start = 10.dp).weight(1f))
-                    IconButton(enabled = index > 0, onClick = { shift(index, -1) }) {
-                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "向左移动")
-                    }
-                    IconButton(enabled = index < selected.lastIndex, onClick = { shift(index, 1) }) {
-                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.KeyboardArrowRight, "向右移动")
-                    }
-                    IconButton(onClick = { selected = selected - item }) {
-                        Icon(androidx.compose.material.icons.Icons.Outlined.RemoveCircleOutline, "从顶部移除")
-                    }
-                }
-            }
-            if (MenuShortcut.PREFERENCES !in selected) Text("点菜单标题可以打开设置。",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HorizontalDivider(Modifier.padding(vertical = 10.dp))
-            Text("可添加 · 最多 ${MenuShortcut.LIMIT} 个", style = MaterialTheme.typography.labelLarge)
-            MenuShortcut.entries.filterNot(selected::contains).forEach { item ->
-                val enabled = selected.size < MenuShortcut.LIMIT
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .clickable(enabled = enabled) { selected = selected + item },
-                    verticalAlignment = Alignment.CenterVertically) {
-                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface.copy(
-                        alpha = if (enabled) 1f else .38f)) {
-                        MenuHeaderGlyph(item)
-                        Text(item.label, Modifier.padding(start = 10.dp).weight(1f))
-                        Icon(androidx.compose.material.icons.Icons.Outlined.Add, "添加到顶部")
+private fun MenuWorkspace(board: MenuBoard, editor: ToolEditing, columns: Int,
+    width: androidx.compose.ui.unit.Dp, byId: Map<String, ExtensionShortcut>,
+    commands: CommandContext, actions: BrowserActions, current: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val source = editor.drag.source
+    val section = Modifier.width(width).background(colors.surface, RoundedCornerShape(24.dp))
+        .padding(horizontal = 14.dp, vertical = 10.dp)
+    Column(section.zIndex(if (source in 0..board.end) 1f else 0f)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).zIndex(if (source in 0 until board.capacity) 1f else 0f),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("菜单", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            for (i in 0 until board.capacity) {
+                val item = board.slots[i]
+                val cell = Modifier.size(48.dp).draggableTool(editor, i, 24.dp)
+                if (item != null) {
+                    Box(cell.clip(CircleShape).selectableTool(editor, i, item.label(byId), true),
+                        contentAlignment = Alignment.Center) { MenuGlyph(item, actions, byId) }
+                } else {
+                    val active = editor.drag.target == i || editor.selected >= 0
+                    Box(cell.clip(CircleShape).clickable(enabled = editor.selected >= 0,
+                        role = Role.Button, onClickLabel = "移到菜单顶部") { editor.tap(i) },
+                        contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(32.dp).background(if (active) colors.secondaryContainer
+                            else colors.surfaceContainer, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(androidx.compose.material.icons.Icons.Outlined.Add, "顶部空位",
+                                Modifier.size(17.dp), tint = if (active) colors.primary else colors.onSurfaceVariant)
+                        }
                     }
                 }
             }
         }
-    }, confirmButton = { TextButton({ save(selected) }) { Text("完成") } },
-        dismissButton = { TextButton(cancel) { Text("取消") } })
+        BrowserMenuGrid(board.grid, columns, byId, commands, actions, editor,
+            currentContext = current, start = board.capacity)
+        Box(Modifier.fillMaxWidth().height(if (board.grid.isEmpty()) 58.dp else 12.dp)
+            .draggableTool(editor, board.end, 6.dp)
+            .clickable(enabled = editor.selected >= 0, onClickLabel = "移到菜单末尾") { editor.tap(board.end) },
+            contentAlignment = Alignment.Center) {
+            if (board.grid.isEmpty()) Text("拖到这里添加", style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant)
+        }
+    }
+    if (board.available.isNotEmpty()) {
+        Text("添加到菜单", Modifier.width(width).padding(start = 18.dp),
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+        Column(section.zIndex(if (source > board.end) 1f else 0f)) {
+            BrowserMenuGrid(board.available, columns, byId, commands, actions, editor,
+                currentContext = false, start = board.end + 1, palette = true)
+        }
+    }
 }

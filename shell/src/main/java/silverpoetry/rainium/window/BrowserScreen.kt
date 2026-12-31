@@ -693,7 +693,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 imeVisible -> null
                 denied != null && denied.site == commands.siteKey && denied.document == state.documentEpoch ->
                     BottomNotice.PERMISSION
-                mode == BrowsingMode.REGULAR && desktopHelp != null -> BottomNotice.DESKTOP_HELP
+                desktopHelp != null && (mode == BrowsingMode.REGULAR || desktopHelp.message != null) -> BottomNotice.DESKTOP_HELP
                 mode == BrowsingMode.REGULAR && actions.pendingUndo != null -> BottomNotice.UNDO
                 mode == BrowsingMode.REGULAR && actions.hasDownloadResult -> BottomNotice.DOWNLOAD
                 online && !preparing && !webIme && network == null && state.storeNotice() ->
@@ -1314,15 +1314,11 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             }
         }
         ADDRESS -> if (!online) AddressDialog(state, catalog, browser, InputSource.ADDRESS_BAR, actions, actions::dismiss)
-        SHARE -> {
+        SHARE, SHARE_QR -> {
             val target = actions.shareTarget
             if (target != null && commands.enabled(SHARE) && target.first == state.selected && target.second == state.address) {
-                ShareLink(actions.sharedLink ?: target.second,
-                    if (actions.sharedLink == null) state.title else "",
-                    mode == BrowsingMode.PRIVATE, actions::dismiss,
-                    if (actions.sharedLink == null && commands.enabled(PIN_DESKTOP)) {
-                        { actions.run(PIN_DESKTOP) }
-                    } else null)
+                LaunchShare(actions.sharedLink ?: target.second,
+                    if (actions.sharedLink == null) state.title else "", actions.panel == SHARE_QR, actions)
             } else LaunchedEffect(Unit) { actions.dismiss() }
         }
         SITE -> {

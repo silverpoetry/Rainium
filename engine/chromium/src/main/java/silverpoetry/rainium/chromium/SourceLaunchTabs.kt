@@ -76,6 +76,7 @@ class SourceLaunchTabs : SourceTabs {
     override fun defaultDesktop(enabled: Boolean) { desktop = enabled; live?.defaultDesktop(enabled) }
     override fun darkPages(automatic: Boolean) { dark = automatic; live?.darkPages(automatic) }
     override fun setActive(active: Boolean) { this.active = active; live?.setActive(active) }
+    override fun isPageFlinging() = live?.isPageFlinging() == true
     override fun trackScroll(tracking: ScrollTracking) {
         this.tracking = tracking
         live?.trackScroll(tracking)

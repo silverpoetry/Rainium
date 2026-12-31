@@ -382,6 +382,8 @@ public final class ChromiumHost implements SourceTabs {
         mActive = active;
         if (active) {
             mRestoreSurface = true;
+            // The scroll subscription can survive a pause, the native listener cannot.
+            if (mTracking != ScrollTracking.OFF && mViewport != null) bindGestures(currentPage());
             schedule();
         } else {
             bindGestures(null);
@@ -1381,6 +1383,11 @@ public final class ChromiumHost implements SourceTabs {
         }
     }
 
+    @Override public boolean isPageFlinging() {
+        return mActive && mTracking == ScrollTracking.OFFSETS && mGestures != null
+                && mGestures.hasActiveFlingScroll();
+    }
+
     private void bindGestures(@Nullable WebContents page) {
         GestureListenerManager next = page == null ? null : GestureListenerManager.fromWebContents(page);
         if (mGestures == next) return;
@@ -1411,14 +1418,20 @@ public final class ChromiumHost implements SourceTabs {
             }
             mScrolling = true;
         }
-        @Override public void onFlingStartGesture(int y, int extent, boolean up) { mScrolling = true; }
+        @Override public void onFlingStartGesture(int y, int extent, boolean up) {
+            mScrolling = true;
+            // The ACK may arrive after the final touch-driven copy has finished.
+            if (mTracking == ScrollTracking.OFFSETS && mViewport != null) mViewport.scrolled(y, true);
+        }
         @Override public void onScrollEnded(int y, int extent) {
             mScrolling = false;
             if (mViewport != null) mViewport.pageFrame();
         }
         @Override public void onFlingEndGesture(int y, int extent) {
             mScrolling = false;
-            if (mViewport != null) mViewport.pageFrame();
+            if (mViewport == null) return;
+            if (mTracking == ScrollTracking.OFFSETS) mViewport.scrolled(y, false);
+            mViewport.pageFrame();
         }
         @Override public void onDestroyed() { mGestures = null; }
         @Override

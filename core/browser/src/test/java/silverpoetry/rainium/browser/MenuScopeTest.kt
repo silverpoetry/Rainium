@@ -8,7 +8,7 @@ import silverpoetry.rainium.browser.BrowsingMode.*
 class MenuScopeTest {
     @Test fun noPageOnlyCommandsOnHome() {
         val pins = MenuPins()
-        assertEquals(listOf(BOOKMARKS,HISTORY,DOWNLOADS,EXTENSIONS,NEW_TAB,NEW_PRIVATE,CLOSE_TAB,OPEN_FILE),
+        assertEquals(listOf(BOOKMARKS,HISTORY,DOWNLOADS,EXTENSIONS),
             pins.visible(true, REGULAR, false, false))
         assertTrue(FORWARD in pins.visible(true, REGULAR, false, true))
         assertEquals(pins.items, pins.visible(false, REGULAR, false, false))

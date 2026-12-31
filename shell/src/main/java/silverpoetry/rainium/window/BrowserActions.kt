@@ -461,11 +461,8 @@ class BrowserActions(
                 menu.open()
                 menu.showExtensions()
             } else showExtensionSettings = true
-            SHARE -> {
-                shareTarget = checkNotNull(ctx.state.selected) to ctx.state.address
-                panel = SHARE
-            }
-            PIN_DESKTOP -> {
+            MENU_SETTINGS, EDIT_MENU -> return false // Dispatched by the menu host.
+            SHARE, SHARE_QR, PIN_DESKTOP -> {
                 shareTarget = checkNotNull(ctx.state.selected) to ctx.state.address
                 panel = command
             }
