@@ -446,7 +446,13 @@ bool SelectionPopupController::ShowSelectionMenu(
         for callback in ("onTabUnregistered", "onContentChanged", "onDidFinishNavigationInPrimaryMainFrame"):
             self.assertIn("cancelDocumentRequests(tab);", host[host.index(callback):].split("sessionChanged();", 1)[0][:320])
         self.assertIn("mDeniedTab = Tab.INVALID_TAB_ID;", host[host.index("void didSelectTab"):][:235])
-        self.assertIn("mDeniedTab = Tab.INVALID_TAB_ID;", host[host.index("void setActive(boolean active)"):][:365])
+        # Check the deactivation branch itself, independent of how much work is
+        # required to reconnect the compositor on resume.
+        active = host.split("void setActive(boolean active) {", 1)[1].split("\n    }", 1)[0]
+        resume, pause = active.split("} else {", 1)
+        self.assertIn("bindGestures(currentPage());", resume)
+        self.assertIn("bindGestures(null);", pause)
+        self.assertIn("mDeniedTab = Tab.INVALID_TAB_ID;", pause)
 
     def test_local_network_denial_is_only_observed_on_a_real_block(self):
         changed = apply_source.patch_network_denial(
