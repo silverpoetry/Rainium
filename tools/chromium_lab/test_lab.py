@@ -121,6 +121,8 @@ class LabTests(unittest.TestCase):
                     "toolbar-dark": ("#23313c",),
                     "theme-edge": ("position:fixed", "data-darkreader-mode", "prefers-color-scheme",
                                    "barPulse", "toggleBar", "setInterval"),
+                    "canvas-edge": ("height:100vh", "height:200vh", "overflow:hidden", "will-change:transform",
+                                    "classList.remove('lit')", "classList.add('lit')"),
                     "window-edge": ("linear-gradient", "position:sticky", "id=first", "id=last", "innerHeight"),
                     "inputs": ("<optgroup", "disabled", "multiple", "type=date", "type=time",
                                "type=color", "method=post", "requestDevice", "prompt("),
@@ -144,7 +146,7 @@ class LabTests(unittest.TestCase):
         with serve(18765) as (site, port):
             conn = HTTPConnection("127.0.0.1", port, timeout=3)
             try:
-                for kind in ("apk", "txt"):
+                for kind in ("apk", "txt", "dex", "jar", "sh", "dng"):
                     conn.request("GET", "/lab/sample." + kind)
                     response = conn.getresponse()
                     self.assertEqual(response.status, 200)

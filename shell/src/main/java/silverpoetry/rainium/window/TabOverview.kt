@@ -138,6 +138,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
     var ready by remember { mutableStateOf(false) }
     var gridBounds by remember { mutableStateOf(Rect.Zero) }
     val list = actions.options[Option.TAB_LIST]
+    val fromBottom = actions.options[Option.TABS_FROM_BOTTOM]
     val targets = remember { mutableMapOf<TabId, TabCardGeometry>() }
     val closed = remember(browser, mode, state.tabs, recent, actions.pendingUndo) {
         if (mode == BrowsingMode.REGULAR) browser.recentlyClosed() else emptyList()
@@ -388,7 +389,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                             val cols = if (list) 1 else sizing.columns
                             if (entries.isEmpty()) Text(if (query.isBlank()) "暂无标签页" else "没有匹配的标签页",
                                 Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
-                            key(mode, list, cols, query) {
+                            key(mode, list, cols, query, fromBottom) {
                                 val cell: @Composable (TabInfo, Modifier) -> Unit = { tab, item ->
                                     val name = state.titles[tab.id].orEmpty().ifBlank { "新标签页" }
                                     val current = if (selecting) tab.id in chosen else tab == state.selected || tab.id in state.highlighted
@@ -415,13 +416,17 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                                 val field = Modifier.fillMaxSize().onGloballyPositioned { gridBounds = it.boundsInRoot() }
                                 val padding = PaddingValues(start = TabGridSize.edge.dp, end = TabGridSize.edge.dp,
                                     top = topSpace, bottom = bottomSpace)
+                                // Anchor rows, never reorder the model. The single-card shortcut must
+                                // use the same edge as the grid for the shared preview transition.
+                                val edge = if (fromBottom) Alignment.Bottom else Alignment.Top
                                 // The first window normally has just one card. Avoid bootstrapping
                                 // lazy layout and its prefetch/scroll machinery for a single fixed row.
                                 // Keep the full grid when a gesture removes a card from a larger group.
                                 val singleCard = remember { entries.size == 1 }
                                 if (singleCard && !list && entries.size == 1 &&
                                     maxHeight >= topSpace + bottomSpace + 308.dp && scale <= 1.25f) {
-                                    Row(field.padding(padding), horizontalArrangement = Arrangement.spacedBy(TabGridSize.spacing.dp)) {
+                                    Row(field.padding(padding), verticalAlignment = edge,
+                                        horizontalArrangement = Arrangement.spacedBy(TabGridSize.spacing.dp)) {
                                         repeat(cols) { i ->
                                             val tab = entries.getOrNull(i)
                                             if (tab == null) Spacer(Modifier.weight(1f))
@@ -431,10 +436,10 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                                 } else {
                                     val index = entries.indexOf(state.selected).coerceAtLeast(0)
                                     val grid = rememberLazyGridState(index / cols * cols)
-                                    LazyVerticalGrid(GridCells.Fixed(cols), state = grid,
+                                    LazyVerticalGrid(GridCells.Fixed(cols), state = grid, reverseLayout = fromBottom,
                                         modifier = field.scrollSemantics(grid), contentPadding = padding,
                                         horizontalArrangement = Arrangement.spacedBy(TabGridSize.spacing.dp),
-                                        verticalArrangement = Arrangement.spacedBy(if (list) 4.dp else TabGridSize.edge.dp)) {
+                                        verticalArrangement = Arrangement.spacedBy(if (list) 4.dp else TabGridSize.edge.dp, edge)) {
                                         items(entries, key = { it.id.value }, contentType = { list }) { tab ->
                                             cell(tab, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null))
                                         }

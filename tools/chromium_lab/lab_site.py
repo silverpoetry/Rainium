@@ -82,6 +82,30 @@ window.addEventListener("resize", update);
 update();
 </script>""".encode("utf-8")
 
+# A canvas-only colour change must damage the part below the layout
+# viewport even while the GPU is swapping frames for an unrelated animation.
+CANVAS_EDGE = b"""<!doctype html><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Rainium | Root canvas</title>
+<style>
+html{background:black}
+html.lit{background:white}
+body{margin:0;height:100vh}
+html.long body{height:200vh}
+html.locked,html.locked body{height:100%;overflow:hidden}
+i{position:absolute;top:24%;left:42%;width:48px;height:48px;border:6px solid #1f93dd;
+  border-right-color:transparent;border-radius:50%;will-change:transform;animation:rotate .9s linear infinite}
+@keyframes rotate{to{transform:rotate(360deg)}}
+</style><i></i>
+<script>
+const root=document.documentElement;
+const layout=new URLSearchParams(location.search).get('layout');
+if(layout==='long'||layout==='locked')root.classList.add(layout);
+setTimeout(()=>root.classList.add('lit'),1000);
+setTimeout(()=>root.classList.remove('lit'),2650);
+setTimeout(()=>root.classList.add('lit'),2900);
+</script>"""
+
 THEME_EDGE = b"""<!doctype html><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <meta name=theme-color content="#fafafa"><title>Rainium | Web appearance</title>
@@ -289,7 +313,7 @@ class LabSite:
                 self.details = {}
                 if self.headers.get("Host") not in self.server.hosts:
                     return self._respond(400)
-                if not re.fullmatch(r"/lab/(index|next|edges|protected|post|ready|metrics|dnr-test|media|avc[.]mp4|playback|picture|toolbar|toolbar-dark|theme-edge|window-edge|selection|apps|only|inputs|login|links|land|redirect|file-review|sample[.](?:apk|txt)|rainium-tile[.]svg)", url.path):
+                if not re.fullmatch(r"/lab/(index|next|edges|protected|post|ready|metrics|dnr-test|media|avc[.]mp4|playback|picture|toolbar|toolbar-dark|theme-edge|canvas-edge|window-edge|selection|apps|only|inputs|login|links|land|redirect|file-review|sample[.](?:apk|txt|dex|jar|sh|dng)|rainium-tile[.]svg)", url.path):
                     return self._respond(404)
                 self.resource = url.path
                 is_post = self.command == "POST"
@@ -306,6 +330,8 @@ class LabSite:
                         return self._respond(400)
                     self.details = {"playback": data.decode("ascii")}
                     return self._respond(204)
+                if url.path == "/lab/canvas-edge":
+                    return self._respond(200, CANVAS_EDGE, "text/html; charset=utf-8")
                 if url.path == "/lab/theme-edge":
                     return self._respond(200, THEME_EDGE, "text/html; charset=utf-8")
                 if url.path == "/lab/media" and site.clip:
@@ -382,12 +408,18 @@ class LabSite:
                     return self._respond(200, b"""<!doctype html><meta name=viewport content="width=device-width">
                         <style>body{margin:0}a{display:block;padding:28px;font:22px sans-serif}</style>
                         <a href="/lab/sample.apk">File review</a>
-                        <a href="/lab/sample.txt">Plain attachment</a>""", "text/html; charset=utf-8")
-                if url.path in ("/lab/sample.apk", "/lab/sample.txt"):
+                        <a href="/lab/sample.txt">Plain attachment</a>
+                        <a href="/lab/sample.dex">DEX file</a>
+                        <a href="/lab/sample.jar">JAR file</a>
+                        <a href="/lab/sample.sh">Shell file</a>
+                        <a href="/lab/sample.dng">DNG file</a>""", "text/html; charset=utf-8")
+                if url.path.startswith("/lab/sample."):
                     # Inert test bytes. Only the disposition and MIME type differ.
                     suffix = url.path.rsplit(".", 1)[1]
                     name = f"rainium-hold-{site.token[:8]}.{suffix}"
-                    mime = "application/vnd.android.package-archive" if suffix == "apk" else "text/plain"
+                    mime = {"apk": "application/vnd.android.package-archive", "txt": "text/plain",
+                            "jar": "application/java-archive", "sh": "application/x-sh"}.get(
+                                suffix, "application/octet-stream")
                     return self._respond(200, FILE, mime, (
                         ("Content-Disposition", f'attachment; filename="{name}"'),
                     ))

@@ -6,7 +6,7 @@
 
 雨滴和中间的圆环是同一个标志，按统一比例缩放。背景由系统裁切，不在前景里预画圆角或阴影。
 
-- 按 [Android 自适应图标](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive) 的 108 dp 画布和 66 dp 安全区检查裁切。彩色和单色共用中心点 (54, 54)，等比缩至原路径的 96%，轮廓约 48.2 × 59.6 dp。原路径上尖下宽，保留原来的光学中心。
+- 按 [Android 自适应图标](https://developer.android.com/develop/ui/compose/system/icon_design_adaptive) 的 108 dp 画布和 66 dp 安全区检查裁切。彩色和单色共用中心点 (54, 54)，等比缩至原路径的 91%，轮廓约 45.7 × 56.5 dp。原路径上尖下宽，保留原来的光学中心。
 - 参考 [Apple 应用图标](https://developer.apple.com/design/human-interface-guidelines/app-icons/) 的留白和 [Google Play 图标](https://developer.android.com/distribute/google-play/resources/icon-design-specifications) 的对齐线。雨滴尖端和底部都要留出空间，圆形、圆角方形和主题色图标里的圆环保持清楚。
 - 调整比例时同时更新 Android 的彩色、单色资源和[品牌矢量稿](../design/brand/rainium.svg)。检查启动器、启动页和设置向导，避免在使用处重复缩放。
 

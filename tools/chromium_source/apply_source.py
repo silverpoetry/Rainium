@@ -32,6 +32,7 @@ DUPLICATE_TARGET = "chrome/android/java/src/org/chromium/chrome/browser/download
 OPEN_TARGET = "chrome/android/java/src/org/chromium/chrome/browser/download/OpenDownloadDialogBridge.java"
 DOWNLOAD_NOTICE = "chrome/android/java/src/org/chromium/chrome/browser/download/DownloadNotificationFactory.java"
 DOWNLOAD_COLLECTION = "components/download/internal/common/android/java/src/org/chromium/components/download/DownloadCollectionBridge.java"
+MEDIA_ROUTER = "components/media_router/browser/android/java/src/org/chromium/components/media_router/BrowserMediaRouter.java"
 MEDIA_PARAMS = "third_party/android_provider/java/src/org/chromium/third_party/android/provider/MediaStoreUtils.java"
 PERMISSION_RESULT = "components/permissions/permission_context_base.cc"
 NETWORK_PARTITION = "content/browser/storage_partition_impl.cc"
@@ -50,6 +51,7 @@ THIN_WINDOW = "components/thin_webview/internal/java/src/org/chromium/components
 DOWNLOAD_ITEM = "components/download/internal/common/download_item_impl.cc"
 PARALLEL_JOB = "components/download/internal/common/parallel_download_job.cc"
 DOWNLOAD_TARGET = "chrome/browser/download/chrome_download_manager_delegate.cc"
+FILE_TARGET = "chrome/browser/download/download_target_determiner.cc"
 REVIEW_NATIVE = "chrome/browser/download/android/dangerous_download_dialog_bridge.cc"
 REVIEW_JAVA = "chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DangerousDownloadDialogBridge.java"
 DOWNLOAD_MESSAGE = "chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiControllerImpl.java"
@@ -319,6 +321,19 @@ def patch_download_collection(text):
     return once(text, key, key + """
         String relative = downloadFolder.get();
         if (!"Download/".equals(relative)) pendingParams.setDownloadFolder(relative);""")
+
+
+def patch_media_router(text):
+    # Background sink discovery is optional. Leave the router empty when
+    # Google Cast is unavailable, with no unsolicited system notification.
+    return once(text, """        if (googleApiAvailabilityResult != ConnectionResult.SUCCESS) {
+            GoogleApiAvailability.getInstance()
+                    .showErrorNotification(
+                            ContextUtils.getApplicationContext(), googleApiAvailabilityResult);
+            return router;
+        }""", """        if (googleApiAvailabilityResult != ConnectionResult.SUCCESS) {
+            return router;
+        }""")
 
 
 def patch_media_params(text):
@@ -760,6 +775,10 @@ def patch_download_override(text):
 def patch_download_bridge(text):
     anchor = "  static DownloadController* GetInstance();"
     return once(text, anchor, anchor + """
+  static bool UseDirectFileSave(download::DownloadItem* item, const base::FilePath& name);
+  static void NoteFilePrompt(download::DownloadItem* item, const base::FilePath& name);
+  static bool ShouldRepeatFileConfirmation(download::DownloadItem* item);
+  static bool HasFileConsent(download::DownloadItem* item);
   static bool OfferLinkDownload(content::WebContents* contents, const GURL& url);""")
 
 
@@ -773,7 +792,88 @@ def patch_download_controller(text):
         raise ValueError("Unexpected external download route")
     text = text[:first] + text[end + 1:]
     anchor = "void DownloadController::OnDownloadStarted(DownloadItem* download_item) {"
-    return once(text, anchor, """bool DownloadController::OfferLinkDownload(WebContents* contents, const GURL& url) {
+    return once(text, anchor, """namespace {
+struct FilePromptConsent : base::SupportsUserData::Data {
+  static inline constexpr char kKey = 0;
+  explicit FilePromptConsent(const base::FilePath& name)
+      : extension(name.FinalExtension()) {}
+  const base::FilePath::StringType extension;
+};
+
+// The save dialog and the optional second confirmation use Chromium's
+// platform policy, including file types introduced by configuration updates.
+bool WarnForFileType(const base::FilePath& name) {
+#if BUILDFLAG(SAFE_BROWSING_AVAILABLE)
+  return safe_browsing::FileTypePolicies::GetInstance()->GetFileDangerLevel(
+             name, GURL(), nullptr) != safe_browsing::DownloadFileType::NOT_DANGEROUS;
+#else
+  return false;
+#endif
+}
+
+bool UserFileDownload(download::DownloadItem* item, const base::FilePath& name) {
+  // IsFromExternalApp describes the tab launch. A later link in that
+  // document can still have an explicit web initiator and a user gesture.
+  if (!item->HasUserGesture() || !item->GetURL().SchemeIsHTTPOrHTTPS() ||
+      item->IsTransient() || name.MatchesExtension(FILE_PATH_LITERAL(".crx")) ||
+      item->GetMimeType() == "application/x-chrome-extension" ||
+      (item->IsFromExternalApp() &&
+       (!item->GetRequestInitiator() ||
+        !item->GetRequestInitiator()->IsSameOriginWith(item->GetTabUrl())))) {
+    return false;
+  }
+  switch (item->GetDownloadSource()) {
+    case download::DownloadSource::NAVIGATION:
+    case download::DownloadSource::FROM_RENDERER:
+    case download::DownloadSource::CONTEXT_MENU:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool RepeatFileConfirmation() {
+  return Java_DownloadController_confirmFileTypes(base::android::AttachCurrentThread());
+}
+}  // namespace
+
+static bool JNI_DownloadController_WarnForFileType(const std::string& name) {
+  return WarnForFileType(base::FilePath::FromUTF8Unsafe(name).BaseName());
+}
+
+void DownloadController::NoteFilePrompt(download::DownloadItem* item,
+                                        const base::FilePath& name) {
+  item->RemoveUserData(&FilePromptConsent::kKey);
+  if (WarnForFileType(name) && UserFileDownload(item, name)) {
+    item->SetUserData(&FilePromptConsent::kKey, std::make_unique<FilePromptConsent>(name));
+  }
+}
+
+bool DownloadController::HasFileConsent(download::DownloadItem* item) {
+  const auto* consent = static_cast<const FilePromptConsent*>(
+      item->GetUserData(&FilePromptConsent::kKey));
+  const auto name = item->GetFileNameToReportUser();
+  return consent && !consent->extension.empty() &&
+         name.MatchesFinalExtension(consent->extension) &&
+         UseDirectFileSave(item, name);
+}
+
+bool DownloadController::UseDirectFileSave(download::DownloadItem* item,
+                                           const base::FilePath& name) {
+  return UserFileDownload(item, name) && !RepeatFileConfirmation();
+}
+
+bool DownloadController::ShouldRepeatFileConfirmation(download::DownloadItem* item) {
+  if (item->IsUserConfirmed() || item->IsDangerous() ||
+      item->GetDangerType() != download::DOWNLOAD_DANGER_TYPE_NOT_DANGEROUS ||
+      item->GetInsecureDownloadStatus() != download::DownloadItem::InsecureDownloadStatus::SAFE) {
+    return false;
+  }
+  const auto name = item->GetFileNameToReportUser();
+  return WarnForFileType(name) && UserFileDownload(item, name) && RepeatFileConfirmation();
+}
+
+bool DownloadController::OfferLinkDownload(WebContents* contents, const GURL& url) {
   TabAndroid* tab = TabAndroid::FromWebContents(contents);
   if (!tab || contents->GetBrowserContext()->IsOffTheRecord()) {
     return false;
@@ -786,8 +886,22 @@ def patch_download_controller(text):
 
 
 def patch_download_controller_java(text):
+    methods = "    interface Natives {"
+    text = once(text, methods, methods + """
+        boolean warnForFileType(@JniType("std::string") String name);
+""")
     anchor = "public class DownloadController {"
     return once(text, anchor, anchor + """
+    public static boolean warnForFileType(String name) {
+        return DownloadControllerJni.get().warnForFileType(name);
+    }
+
+    @CalledByNative
+    private static boolean confirmFileTypes() {
+        return new silverpoetry.rainium.platform.DownloadFolders(
+                org.chromium.base.ContextUtils.getApplicationContext()).getConfirmFileTypes();
+    }
+
     @CalledByNative
     private static boolean offerLinkDownload(
             @Nullable Tab tab, @JniType("std::string") String url) {
@@ -803,15 +917,6 @@ def patch_download_controller_java(text):
 """)
 
 
-def patch_document_target(text):
-    # A provider has already reserved a fresh document. Follow Chromium's
-    # system-picker path instead of reserving it again as a filesystem name.
-    return once(text, "      std::move(callback).Run(DownloadConfirmationResult::CONFIRMED_WITH_DIALOG,",
-                """      std::move(callback).Run(result.file_path.IsContentUri()
-                                  ? DownloadConfirmationResult::CONFIRMED
-                                  : DownloadConfirmationResult::CONFIRMED_WITH_DIALOG,""")
-
-
 def patch_download_route(text):
     anchor = "bool ChromeDownloadManagerDelegate::InterceptDownloadIfApplicable("
     return once(text, anchor, """bool ChromeDownloadManagerDelegate::OfferLinkDownload(
@@ -823,7 +928,77 @@ def patch_download_route(text):
 """ + anchor)
 
 
+def patch_file_type_confirmation(text):
+    # Apply the user's preference only where Chromium already accepts a user
+    # gesture for this file type. A scan result is never a user confirmation.
+    include = '#include "base/android/content_uri_utils.h"'
+    text = once(text, include, include + '\n#include "chrome/browser/download/android/download_controller.h"')
+    anchor = "  if (result == DownloadConfirmationResult::CONFIRMED_WITH_DIALOG) {"
+    # USER_CONFIRMED retains its meaning even when a document provider
+    # already reserved the target. Never reserve a content URI as a filename.
+    text = once(text, anchor, """  if (result == DownloadConfirmationResult::CONFIRMED_WITH_DIALOG ||
+      (result == DownloadConfirmationResult::CONFIRMED &&
+       confirmation_reason_ == DownloadConfirmationReason::TARGET_CONFLICT)) {
+    DownloadController::NoteFilePrompt(download_, GetFileDisplayName());
+  }
+  if (result == DownloadConfirmationResult::CONFIRMED_WITH_DIALOG &&
+      !virtual_path_.IsContentUri()) {""")
+    anchor = "  // A danger level of ALLOW_ON_USER_GESTURE is used to label potentially"
+    return once(text, anchor, """#if BUILDFLAG(IS_ANDROID)
+  if (danger_level == DownloadFileType::ALLOW_ON_USER_GESTURE &&
+      insecure_download_status_ == download::DownloadItem::InsecureDownloadStatus::SAFE &&
+      download_restriction == policy::DownloadRestriction::NONE &&
+      DownloadController::UseDirectFileSave(download_, file_display_name)) {
+    return DownloadFileType::NOT_DANGEROUS;
+  }
+#endif
+
+""" + anchor)
+
+
 def patch_download_target(text):
+    # Android repeats the generic APK prompt if a check returns UNKNOWN.
+    # Honour an explicit APK prompt for this item only. Preserve all scans,
+    # enterprise restrictions, file type warnings and positive verdicts.
+    anchor = """            IsApkFile(item)) {
+          danger_type = download::DOWNLOAD_DANGER_TYPE_DANGEROUS_FILE;"""
+    text = once(text, anchor, """            IsApkFile(item)) {
+          if ((item->GetDangerType() == download::DOWNLOAD_DANGER_TYPE_MAYBE_DANGEROUS_CONTENT ||
+               item->GetDangerType() == download::DOWNLOAD_DANGER_TYPE_NOT_DANGEROUS) &&
+              DownloadItemModel(item).GetDangerLevel() == DownloadFileType::NOT_DANGEROUS &&
+              item->GetInsecureDownloadStatus() == download::DownloadItem::InsecureDownloadStatus::SAFE &&
+              download_prefs_->download_restriction() == policy::DownloadRestriction::NONE &&
+              DownloadController::HasFileConsent(item)) {
+            break;
+          }
+          danger_type = download::DOWNLOAD_DANGER_TYPE_DANGEROUS_FILE;""")
+    # Android can also prompt after an explicitly non-dangerous result.
+    anchor = "  // Suppress the confirmation dialog when enterprise policy only restricts"
+    text = once(text, anchor, """  if (item->GetDangerType() == download::DOWNLOAD_DANGER_TYPE_NOT_DANGEROUS &&
+      item->GetInsecureDownloadStatus() == download::DownloadItem::InsecureDownloadStatus::SAFE &&
+      download_prefs_->download_restriction() == policy::DownloadRestriction::NONE &&
+      DownloadController::UseDirectFileSave(item, item->GetFileNameToReportUser())) {
+    return false;
+  }
+
+""" + anchor)
+    # An opt-in reminder must also work for non-APK types after a location
+    # prompt. Reach this only after pending checks and the upstream APK path.
+    anchor = """#endif  // BUILDFLAG(SAFE_BROWSING_DOWNLOAD_PROTECTION)
+  return true;
+}
+
+#if BUILDFLAG(IS_ANDROID) && BUILDFLAG(SAFE_BROWSING_DOWNLOAD_PROTECTION)
+bool ChromeDownloadManagerDelegate::
+    ShouldShowNonDangerousApkSafeBrowsingWarning("""
+    text = once(text, anchor, """#if BUILDFLAG(IS_ANDROID)
+  if (download_prefs_->download_restriction() == policy::DownloadRestriction::NONE &&
+      DownloadController::ShouldRepeatFileConfirmation(item) &&
+      DownloadController::GetInstance()->ShowDangerousDownloadDialog(item)) {
+    return false;
+  }
+#endif
+""" + anchor)
     # Reserve a distinct path up front. Never overwrite an existing file or
     # change an explicit picker, extension conflict action, or managed policy.
     anchor = """  if (base::android::device_info::is_desktop()) {
@@ -1918,16 +2093,18 @@ def patch_origin_change(text):
     # Blink's ordinary resize invalidation cannot see a same-size opt-in/out.
     anchor = "  GetBrowserControls().SetParams(params);"
     return once(text, anchor, """  const float old_top = GetBrowserControls().TopMinHeight();
+  const float old_bottom = GetBrowserControls().BottomMinHeight();
   GetBrowserControls().SetParams(params);
+  const bool bottom_changed =
+      old_bottom != GetBrowserControls().BottomMinHeight();
   const float new_top = GetBrowserControls().TopMinHeight();
   auto& visual = GetPage()->GetVisualViewport();
-  if (old_top != new_top && visual.IsActiveViewport()) {
+  if ((old_top != new_top || bottom_changed) && visual.IsActiveViewport()) {
     visual.SetNeedsPaintPropertyUpdate();
     if (auto* view = MainFrameImpl()->GetFrameView()) {
       view->SetNeedsPaintPropertyUpdate();
-      // Invalidate cached header backgrounds only on entering/leaving
-      // edge-to-edge. The collapsing rail uses normal viewport resize.
-      if ((old_top > 0) != (new_top > 0)) {
+      // The canvas and paint clip can change without a layout resize.
+      if (bottom_changed || (old_top > 0) != (new_top > 0)) {
         if (auto* layout = view->GetLayoutView()) {
           layout->SetSubtreeShouldDoFullPaintInvalidation();
         }
@@ -1973,6 +2150,14 @@ def patch_canvas_background(text):
           LayoutUnit::FromFloatCeil(controls.TopMinHeight() / minimum);
       background_rect.offset.top -= top;
       background_rect.size.height += top;
+    }
+    // A short document has no scrolling content beyond the layout viewport.
+    // Include the exposed part of its canvas in the background display item
+    // before uniting it with the document. Do not extend the scroll range.
+    if (controls.ShrinkViewport() && controls.BottomMinHeight() > 0 &&
+        controls.BottomMinHeight() == controls.BottomHeight() && minimum > 0) {
+      background_rect.size.height +=
+          LayoutUnit::FromFloatCeil(controls.BottomMinHeight() / minimum);
     }
   }""")
 
@@ -2046,10 +2231,17 @@ def patch_scroll_visibility(text):
     const auto* parent = scroll->Parent();
     if (clip && parent && parent->Parent() == &ScrollPaintPropertyNode::Root() &&
         scroll->ContainerRect().y() == 0 && visible.y() == 0) {
-      const float y = clip->PaintClipRect().Rect().y();
+      const auto& paint_clip = clip->PaintClipRect().Rect();
+      const float y = paint_clip.y();
       if (y < 0) {
         visible.set_y(y);
         visible.set_height(visible.height() - y);
+      }
+      // Preserve the main canvas extension on short pages. This is a
+      // visual limit, not a change to the scroll node's contents.
+      if (paint_clip.bottom() > scroll->ContainerRect().bottom() &&
+          paint_clip.bottom() > visible.bottom()) {
+        visible.set_height(paint_clip.bottom() - visible.y());
       }
     }
     return visible;""")
@@ -3583,6 +3775,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[OPEN_TARGET] = "8ddcc7e616959e8c26d23364aa20a532368092eba4fa8f9e304fb2d58b347808"
     lab.PINS[DOWNLOAD_NOTICE] = "2e20e4139d18a9f8f332eac822ed4798037dbede9db20a70f43cb838dfc87c51"
     lab.PINS[DOWNLOAD_COLLECTION] = "d507bf06e0b19f70661207e12353ff09f0d2046ba60e49ca181f1f0e65bdbe97"
+    lab.PINS[MEDIA_ROUTER] = "794522334d07940d4ab70d2436018282c739821e2def6c26f7dd8e7b99362b71"
     lab.PINS[MEDIA_PARAMS] = "bb2a92f6180beded1172c8c2374f7eb83c7ec87560a6892f6b5a205432d8aadb"
     lab.PINS[NETWORK_PARTITION] = "80cfebf815e1b8e5498242a5a1c2d8f79afa9520367482c23f4e2270266c8e74"
     lab.PINS[PERMISSION_RESULT] = "caa9f873ca3b929f99ce0d19302ea5418a1c3467b62dafcec5bafc6f34136aa6"
@@ -3599,6 +3792,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[THIN_WINDOW] = "113e31071af55d5fe14dc01e2275c3defc625465649d44a966f1a216f1bf5e7a"
     lab.PINS[DOWNLOAD_ITEM] = "64bfce0e2ca77ee46be9e247e8c9105bbe9aeba368381a645506e706e1c3df25"
     lab.PINS[PARALLEL_JOB] = "5931b05df94c52850e7af72f22fbceb29b4797dcb13bd74b1aaa175c6a5c2c09"
+    lab.PINS[FILE_TARGET] = "1daa73a441aff3a9a4166c53ff5c33c843a461dac07e06e34da7878b44fd44d6"
     lab.PINS[DOWNLOAD_TARGET] = "e6b4201fb980d4bb5e35321fd8f4657c01e5434a022635cc39d93ddf7bf6d993"
     lab.PINS[REVIEW_NATIVE] = "a4449fff718a341d055e563896f287d16a8dd54d03141a28394812ba7d3dcbc3"
     lab.PINS[REVIEW_JAVA] = "f456154eb4764ebeaaca49cb468729286ad9791f790d6cb4bd44d3bb7051636e"
@@ -3762,7 +3956,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         Path(FIRST_RUN): patch_first_run(base[FIRST_RUN]).encode(),
         Path(NATIVE_PAGE): patch_native_page(base[NATIVE_PAGE]).encode(),
         Path(NOTIFICATIONS): patch_notifications(base[NOTIFICATIONS]).encode(),
-        Path(DOWNLOAD_TARGET): (patch_download_route(patch_document_target(patch_download_target(base[DOWNLOAD_TARGET]))) if embedded else base[DOWNLOAD_TARGET]).encode(),
+        Path(DOWNLOAD_TARGET): (patch_download_route(patch_download_target(base[DOWNLOAD_TARGET])) if embedded else base[DOWNLOAD_TARGET]).encode(),
         Path(REVIEW_JAVA): patch_review_java(base[REVIEW_JAVA]).encode(),
         Path(REVIEW_NATIVE): (patch_review_native(base[REVIEW_NATIVE]) if embedded else base[REVIEW_NATIVE]).encode(),
         Path(DOWNLOAD_MESSAGE): patch_download_message(base[DOWNLOAD_MESSAGE]).encode(),
@@ -3875,6 +4069,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         for path, source in zip(entries, window_contracts(*(base[p] for p in entries)), strict=True):
             changes[Path(path)] = source.encode()
     for path, patch in (
+        (MEDIA_ROUTER, patch_media_router),
         (NETWORK_PARTITION, patch_network_denial),
         (PERMISSION_RESULT, patch_permission_result),
         (PERMISSION_EVENT_HEADER, patch_permission_event_header),
@@ -3889,6 +4084,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         (THIN_OPTIONS, patch_thin_options),
         (THIN_WINDOW, patch_thin_window),
         (DOWNLOAD_ITEM, patch_download_item),
+        (FILE_TARGET, patch_file_type_confirmation),
         (PARALLEL_JOB, patch_parallel_job),
         (SAVE_TARGET, patch_save_target),
         (DUPLICATE_TARGET, patch_duplicate_target),

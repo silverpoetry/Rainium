@@ -289,9 +289,9 @@ class BrowserActions(
     internal val savePrompt get() = targets.firstOrNull()
 
     fun requestDownloadTarget(kind: String, name: String, bytes: Long, locations: List<String>,
-                              selected: Int, privateMode: Boolean,
+                              selected: Int, privateMode: Boolean, warnForFileType: Boolean,
                               reply: java.util.function.BiConsumer<Int, String>): Runnable {
-        val prompt = SavePrompt(kind, name, bytes, locations, selected, privateMode, reply)
+        val prompt = SavePrompt(kind, name, bytes, locations, selected, privateMode, warnForFileType, reply)
         val mode = if (privateMode) BrowsingMode.PRIVATE else BrowsingMode.REGULAR
         if (targets.size >= 8 || current().selected?.mode != mode) reply.accept(-1, "")
         else targets.add(prompt)

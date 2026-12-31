@@ -41,6 +41,17 @@ class BrowserOptionSnapshotTest {
         assertFalse(BrowserOption.snapshot(old, includeDefaults = false).containsKey(top))
     }
 
+    @Test fun bottomUpTabsAreOptInAndIndependentOfListStyle() {
+        val bottom = BrowserOption.TABS_FROM_BOTTOM
+        for (list in listOf(false, true)) {
+            val old = mapOf(BrowserOption.TAB_LIST.key to list)
+            assertFalse(BrowserOption.snapshot(old).getValue(bottom))
+            val enabled = BrowserOption.snapshot(old + (bottom.key to true))
+            assertTrue(enabled.getValue(bottom))
+            assertEquals(list, enabled.getValue(BrowserOption.TAB_LIST))
+        }
+    }
+
     @Test fun resetKeysAreUniqueAndBelongToOnlyOneGroup() {
         val options = BrowserOption.entries
         assertEquals(options.size, options.map { it.key }.distinct().size)
@@ -48,7 +59,7 @@ class BrowserOptionSnapshotTest {
         assertFalse(BrowserOption.snapshot(mapOf("web_vibration" to "true")).getValue(BrowserOption.WEB_VIBRATION))
         assertTrue(BrowserOption.AUTO_DARK.initial)
         assertEquals(setOf(BrowserOption.MIUIX, BrowserOption.DOCK_BLUR, BrowserOption.COMPACT_TOP,
-            BrowserOption.WIDE_BOTTOM, BrowserOption.TAB_LIST, BrowserOption.LIQUID_BAR, BrowserOption.SWIPE_UP,
+            BrowserOption.WIDE_BOTTOM, BrowserOption.TAB_LIST, BrowserOption.TABS_FROM_BOTTOM, BrowserOption.LIQUID_BAR, BrowserOption.SWIPE_UP,
             BrowserOption.HOME_EDIT, BrowserOption.HOME_EDIT_LEFT),
             options.filter { it.resetGroup == ResetGroup.APPEARANCE }.toSet())
         assertEquals(setOf(BrowserOption.PRIVATE_BOOKMARKS, BrowserOption.PRIVATE_HISTORY, BrowserOption.PRIVATE_SITES,

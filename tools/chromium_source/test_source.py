@@ -22,7 +22,7 @@ class SourceTests(unittest.TestCase):
                       "!info.url_chain.front().has_password()", "!info.url_chain.front().has_username()"):
             self.assertIn(token, updated)
         self.assertIn("delegate_->OfferLinkDownload(web_contents, info.url_chain.front())) {", updated)
-        bridge = apply_source.patch_download_controller_java("public class DownloadController {")
+        bridge = apply_source.patch_download_controller_java("public class DownloadController {\n    interface Natives {")
         self.assertIn("tab.isOffTheRecord()", bridge)
         self.assertIn("host.offerLinkDownload(page, url, false)", bridge)
 
@@ -441,6 +441,71 @@ bool SelectionPopupController::ShowSelectionMenu(
         self.assertEqual(changed.count("std::move(callback).Run("), 1)
         self.assertNotIn("RequestPermissionFromCurrentDocument", changed)
 
+    FILE_TARGET = ('#include "base/android/content_uri_utils.h"\n'
+                   '  if (result == DownloadConfirmationResult::CONFIRMED_WITH_DIALOG) {\n'
+                   '  // A danger level of ALLOW_ON_USER_GESTURE is used to label potentially')
+    DELEGATE = """            IsApkFile(item)) {
+          danger_type = download::DOWNLOAD_DANGER_TYPE_DANGEROUS_FILE;
+  // Suppress the confirmation dialog when enterprise policy only restricts
+#endif  // BUILDFLAG(SAFE_BROWSING_DOWNLOAD_PROTECTION)
+  return true;
+}
+
+#if BUILDFLAG(IS_ANDROID) && BUILDFLAG(SAFE_BROWSING_DOWNLOAD_PROTECTION)
+bool ChromeDownloadManagerDelegate::
+    ShouldShowNonDangerousApkSafeBrowsingWarning(
+  if (base::android::device_info::is_desktop()) {
+    action = DownloadPathReservationTracker::UNIQUIFY;
+  }"""
+
+    def test_file_type_policy_applies_to_all_eligible_user_downloads(self):
+        target = apply_source.patch_file_type_confirmation(self.FILE_TARGET)
+        self.assertIn('NoteFilePrompt(download_, GetFileDisplayName())', target)
+        for guard in ("danger_level == DownloadFileType::ALLOW_ON_USER_GESTURE",
+                      "InsecureDownloadStatus::SAFE", "policy::DownloadRestriction::NONE"):
+            self.assertLess(target.index(guard), target.index("UseDirectFileSave(download_"))
+        controller = apply_source.patch_download_controller(
+            "  if (download->IsFromExternalApp()) {\n    open(DownloadOpenSource::kExternalApp);\n  }\n"
+            "  web_contents->Close();\n}\n"
+            "void DownloadController::OnDownloadStarted(DownloadItem* download_item) {")
+        policy = controller[controller.index("bool UserFileDownload"):controller.index("::OfferLinkDownload")]
+        for guard in ("!item->HasUserGesture()", "item->IsFromExternalApp()", "SchemeIsHTTPOrHTTPS()",
+                      "IsSameOriginWith(item->GetTabUrl())", "IsTransient()", "application/x-chrome-extension",
+                      'FILE_PATH_LITERAL(".crx")', "DownloadSource::NAVIGATION", "DownloadSource::FROM_RENDERER",
+                      "DownloadSource::CONTEXT_MENU", "Java_DownloadController_confirmFileTypes",
+                      "GetUserData(&FilePromptConsent::kKey)", "MatchesFinalExtension(consent->extension)"):
+            self.assertIn(guard, policy)
+        self.assertNotIn("EXTENSION_API", policy)
+        self.assertIn("GetFileDangerLevel(", controller)
+        self.assertIn("JNI_DownloadController_WarnForFileType", controller)
+        self.assertNotIn('".apk"', target + controller)
+        repeat = policy[policy.index("::ShouldRepeatFileConfirmation"):]
+        for guard in ("item->IsUserConfirmed()", "item->IsDangerous()", "InsecureDownloadStatus::SAFE",
+                      "!= download::DOWNLOAD_DANGER_TYPE_NOT_DANGEROUS", "WarnForFileType(name)"):
+            self.assertIn(guard, repeat)
+        delegate = apply_source.patch_download_target(self.DELEGATE)
+        self.assertLess(delegate.index("== download::DOWNLOAD_DANGER_TYPE_NOT_DANGEROUS"),
+                        delegate.index("UseDirectFileSave(item,"))
+        unknown = delegate.split("danger_type = download::DOWNLOAD_DANGER_TYPE_DANGEROUS_FILE;")[0]
+        for guard in ("HasFileConsent(item)", "GetDangerLevel() == DownloadFileType::NOT_DANGEROUS",
+                      "InsecureDownloadStatus::SAFE", "DownloadRestriction::NONE", "IsApkFile(item)"):
+            self.assertIn(guard, unknown)
+        self.assertNotIn("DOWNLOAD_DANGER_TYPE_ASYNC_SCANNING", unknown)
+        for code in (target, controller, delegate):
+            self.assertNotIn("ValidateDangerousDownload", code)
+            self.assertNotIn("ConfirmNonDangerousDownload", code)
+
+    def test_file_prompt_uses_engine_policy_and_excludes_external_open(self):
+        activity = Path(__file__).with_name("RainiumActivity.java").read_text(encoding="utf-8")
+        self.assertIn('!"open".equals(kind) && DownloadController.warnForFileType(filename)', activity)
+        bridge = apply_source.patch_download_controller_java("public class DownloadController {\n    interface Natives {")
+        self.assertIn("getConfirmFileTypes()", bridge)
+        self.assertIn("DownloadControllerJni.get().warnForFileType(name)", bridge)
+        ui = (Path(__file__).resolve().parents[2] /
+              "shell/src/main/java/silverpoetry/rainium/window/DownloadPrompts.kt").read_text(encoding="utf-8")
+        self.assertIn("!open && request.warnForFileType", ui)
+        self.assertNotIn('endsWith(".apk"', ui)
+
     def test_external_download_no_longer_opens_a_second_activity(self):
         patched = apply_source.patch_download_controller(
             "  if (download->IsFromExternalApp()) {\n    open(DownloadOpenSource::kExternalApp);\n  }\n"
@@ -466,10 +531,10 @@ bool SelectionPopupController::ShowSelectionMenu(
         self.assertIn("&& !is_paused()", parallel)
 
     def test_document_grant_is_not_re_reserved_as_a_filename(self):
-        target = apply_source.patch_document_target(
-            "      std::move(callback).Run(DownloadConfirmationResult::CONFIRMED_WITH_DIALOG,")
-        self.assertIn("result.file_path.IsContentUri()", target)
-        self.assertIn(": DownloadConfirmationResult::CONFIRMED_WITH_DIALOG", target)
+        target = apply_source.patch_file_type_confirmation(self.FILE_TARGET)
+        self.assertLess(target.index("NoteFilePrompt("), target.index("!virtual_path_.IsContentUri()"))
+        self.assertIn("CONFIRMED_WITH_DIALOG &&\n      !virtual_path_.IsContentUri()", target)
+        self.assertNotIn("CONTINUE_WITHOUT_CONFIRMATION", target)
 
     def test_dialog_owners_and_download_content_intent(self):
         target = apply_source.patch_save_target(
@@ -540,9 +605,7 @@ bool SelectionPopupController::ShowSelectionMenu(
         self.assertIn("GetDocument().ColorSchemeChanged()", marker)
 
     def test_download_conflict_keeps_picker_and_only_reserves_a_new_name(self):
-        site = """  if (base::android::device_info::is_desktop()) {
-    action = DownloadPathReservationTracker::UNIQUIFY;
-  }"""
+        site = self.DELEGATE
         patch = apply_source.patch_download_target(site)
         self.assertIn("HasUserGesture()", patch)
         self.assertIn("!download_prefs_->PromptForDownload()", patch)
@@ -555,8 +618,8 @@ bool SelectionPopupController::ShowSelectionMenu(
     def test_independent_entry_points_reject_unknown_sources(self):
         for name in ("link_selection", "handle_menu", "extension_menu", "selection_header", "selection_native",
                      "selection_api", "selection_impl", "first_run", "native_page", "notifications", "startup", "promo", "toolbar",
-                     "download_target", "review_native", "review_java", "download_message", "js_dialog", "js_tab", "context_menu", "hub_layout", "phone_layout",
-                     "status", "navigation", "lifecycle", "embedded_manifest", "page_actions", "media_save"):
+                     "download_target", "file_type_confirmation", "review_native", "review_java", "download_message", "js_dialog", "js_tab", "context_menu", "hub_layout", "phone_layout",
+                     "status", "navigation", "lifecycle", "embedded_manifest", "page_actions", "media_save", "media_router"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 getattr(apply_source, "patch_" + name)("unsupported")
 
@@ -777,7 +840,7 @@ bool SelectionPopupController::ShowSelectionMenu(
 
     def test_web_origin_updates_even_when_inner_height_is_constant(self):
         changed = apply_source.patch_origin_change("  GetBrowserControls().SetParams(params);")
-        self.assertIn("old_top != new_top && visual.IsActiveViewport()", changed)
+        self.assertIn("(old_top != new_top || bottom_changed) && visual.IsActiveViewport()", changed)
         self.assertIn("visual.SetNeedsPaintPropertyUpdate()", changed)
         self.assertIn("view->SetNeedsPaintPropertyUpdate()", changed)
         self.assertIn("(old_top > 0) != (new_top > 0)", changed)
@@ -791,6 +854,14 @@ bool SelectionPopupController::ShowSelectionMenu(
         clip = apply_source.patch_scroll_visibility("    return gfx::RectF(scroll->ContentsRect());")
         self.assertIn("parent->Parent() == &ScrollPaintPropertyNode::Root()", clip)
         self.assertIn("if (y < 0)", clip)
+        self.assertIn("paint_clip.bottom() > visible.bottom()", clip)
+        self.assertIn("paint_clip.bottom() - visible.y()", clip)
+        canvas = apply_source.patch_canvas_background(
+            '#include "third_party/blink/renderer/core/frame/local_frame.h"\n'
+            '  PhysicalRect background_rect(BackgroundRect());')
+        self.assertIn("controls.BottomMinHeight() == controls.BottomHeight()", canvas)
+        self.assertIn("LayoutUnit::FromFloatCeil(controls.BottomMinHeight() / minimum)", canvas)
+        self.assertNotIn("SetScrollOffset", canvas)
         layer = apply_source.patch_layer_tree("    outer_clip_node->clip.set_height(adjusted_container_height);")
         self.assertIn("outer_clip_node->clip.set_y(-top)", layer)
         self.assertIn("bottom_content_offset / min_page_scale_factor()", layer)
@@ -883,6 +954,23 @@ bool SelectionPopupController::ShowSelectionMenu(
                        "setContentIntent(mResumeTab)", "mResumeTab.getPendingIntent()",
                        "mMediaSession.setSessionActivity(null)"):
             self.assertIn(marker, controller)
+
+    def test_optional_cast_does_not_post_a_play_services_notification(self):
+        original = """        if (googleApiAvailabilityResult != ConnectionResult.SUCCESS) {
+            GoogleApiAvailability.getInstance()
+                    .showErrorNotification(
+                            ContextUtils.getApplicationContext(), googleApiAvailabilityResult);
+            return router;
+        }
+        router.addMediaRouteProvider(CafMediaRouteProvider.create(router));
+        router.addMediaRouteProvider(CafRemotingMediaRouteProvider.create(router));"""
+        patched = apply_source.patch_media_router(original)
+        self.assertNotIn("showErrorNotification", patched)
+        self.assertIn("googleApiAvailabilityResult != ConnectionResult.SUCCESS", patched)
+        self.assertLess(patched.index("return router;"), patched.index("router.addMediaRouteProvider"))
+        self.assertEqual(patched.count("router.addMediaRouteProvider"), 2)
+        with self.assertRaises(ValueError):
+            apply_source.patch_media_router(original + original)
 
     def test_only_the_player_source_yields_its_media_card(self):
         patched = apply_source.patch_player_ownership("""
@@ -998,7 +1086,9 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
         icon = bundle["ui/res/mipmap-anydpi-v26/rainium_launcher.xml"]
         for mark in ("ic_rainium_mark", "ic_rainium_mark_mono"):
             self.assertIn(f'@drawable/{mark}"'.encode(), icon)
-            self.assertIn(f"ui/res/drawable/{mark}.xml", bundle)
+            drawable = bundle[f"ui/res/drawable/{mark}.xml"]
+            self.assertIn(b'android:pivotX="54" android:pivotY="54"', drawable)
+            self.assertIn(b'android:scaleX="0.91" android:scaleY="0.91"', drawable)
         self.assertNotIn(b"TabbedMode", launch)
         data = archive(bundle)
         self.assertEqual(data, archive(dict(reversed(list(bundle.items())))))

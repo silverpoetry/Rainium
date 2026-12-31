@@ -17,7 +17,7 @@ import silverpoetry.rainium.browser.*
 import silverpoetry.rainium.design.BrowserDialog
 
 private val ResetGroup.description get() = when (this) {
-    ResetGroup.APPEARANCE -> "界面与标签页" to "恢复 Material、分屏布局和卡片视图，保留按钮顺序"
+    ResetGroup.APPEARANCE -> "界面与标签页" to "恢复界面风格和布局，标签页从顶部按卡片排列，保留按钮顺序"
     ResetGroup.WEB -> "网页与浏览偏好" to "恢复网页显示、历史记录、输入建议和无痕显示偏好"
     ResetGroup.VIDEO -> "播放器与媒体" to "恢复播放、手势、后台播放和媒体卡片选项"
     ResetGroup.PHONE -> "手机工具栏与菜单" to "恢复按钮和布局，取消该布局中固定的扩展"
@@ -26,7 +26,7 @@ private val ResetGroup.description get() = when (this) {
     ResetGroup.CLOCK -> "时钟" to "恢复时钟字体和大小"
     ResetGroup.WALLPAPER -> "壁纸" to "恢复普通和无痕主页的默认壁纸，保留相册原图"
     ResetGroup.SEARCH -> "搜索选项" to "恢复 Google 和默认顺序，关闭在线联想，保留自定义引擎"
-    ResetGroup.DOWNLOAD -> "下载设置" to "恢复 Rainium 下载和 Download 目录，清除已记住的文件夹路径，保留下载文件"
+    ResetGroup.DOWNLOAD -> "下载设置" to "恢复默认下载器、目录和安装包确认设置，清除已记住的路径，保留文件"
 }
 
 @Composable

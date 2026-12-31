@@ -8,6 +8,19 @@ class DownloadFolders(context: Context) {
     private val app = context.applicationContext
     private val prefs by lazy { app.getSharedPreferences("download-folders", Context.MODE_PRIVATE) }
 
+    var confirmFileTypes: Boolean
+        get() = try {
+            // Preserve the choice made in the APK-only development build.
+            prefs.getBoolean(if (prefs.contains(CONFIRM_TYPES)) CONFIRM_TYPES else "confirm-apk", false)
+        } catch (_: ClassCastException) {
+            true
+        } catch (_: IllegalStateException) {
+            true
+        } catch (_: SecurityException) {
+            true
+        }
+        set(value) { prefs.edit().putBoolean(CONFIRM_TYPES, value).remove("confirm-apk").apply() }
+
     data class Choices(val selected: DownloadFolder, val entries: List<DownloadFolder>)
 
     fun read(): Choices {
@@ -35,13 +48,16 @@ class DownloadFolders(context: Context) {
         read()
     }
 
-    /** Reset the picker only. Never open or modify anything in the selected folder. */
+    /** Reset local download preferences. Never open or modify anything in the selected folder. */
     fun reset() = synchronized(DownloadFolders::class.java) {
-        check(prefs.edit().remove("locations").remove("selected").remove(DownloadTarget.KEY).commit())
+        check(prefs.edit().remove("locations").remove("selected").remove(DownloadTarget.KEY)
+            .remove(CONFIRM_TYPES).remove("confirm-apk").commit())
         check(read() == Choices(DownloadFolder.ROOT, listOf(DownloadFolder.ROOT)))
     }
 
     companion object {
+        private const val CONFIRM_TYPES = "confirm-file-types"
+
         /** Never send a download to a directory the picker cannot show. Use the same
          * atomic snapshot for both lookups without sorting folders in Chromium callbacks. */
         private fun selected(values: Map<String, *>): DownloadFolder {

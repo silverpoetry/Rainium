@@ -190,9 +190,9 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
             accuracy, guard, filtered, answer)
 
     fun requestDownloadTarget(kind: String, name: String, bytes: Long, locations: List<String>,
-                              selected: Int, privateMode: Boolean,
+                              selected: Int, privateMode: Boolean, warnForFileType: Boolean,
                               reply: java.util.function.BiConsumer<Int, String>): Runnable =
-        commands.requestDownloadTarget(kind, name, bytes, locations, selected, privateMode, reply)
+        commands.requestDownloadTarget(kind, name, bytes, locations, selected, privateMode, warnForFileType, reply)
 
 
     private fun leaveExternal(): Boolean {

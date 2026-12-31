@@ -1,5 +1,6 @@
 package silverpoetry.rainium.source;
 
+import org.chromium.chrome.browser.download.DownloadController;
 import org.chromium.chrome.browser.download.DownloadDialogBridge;
 import org.chromium.chrome.browser.download.DownloadPromptStatus;
 import org.chromium.components.download.DownloadCollectionBridge;
@@ -162,8 +163,9 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
             answer.accept(-1, "");
             return () -> {};
         }
+        boolean warnForFileType = !"open".equals(kind) && DownloadController.warnForFileType(filename);
         return mHost.shell().requestDownloadTarget(kind, filename, bytes, locations, selected,
-                incognito, answer);
+                incognito, warnForFileType, answer);
     }
 
     @Override public @Nullable Boolean askBeforeSaving() {

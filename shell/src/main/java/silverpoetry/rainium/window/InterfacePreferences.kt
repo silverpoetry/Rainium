@@ -30,7 +30,12 @@ internal fun InterfacePreferences(
 ) {
     SettingsGroup("外观") {
         SettingPair("界面风格", "Material", "MIUIX", options[Option.MIUIX]) { options.set(Option.MIUIX, it) }
+    }
+    SettingsGroup("标签页") {
         SettingPair("标签页视图", "卡片", "列表", options[Option.TAB_LIST]) { options.set(Option.TAB_LIST, it) }
+        SettingsToggle("从底部排列标签页", "第一行靠近屏幕底部，后面的标签页往上排", options[Option.TABS_FROM_BOTTOM]) {
+            options.set(Option.TABS_FROM_BOTTOM, it)
+        }
     }
     val top = window.tablet
     SettingsGroup("主页") {

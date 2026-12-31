@@ -55,6 +55,13 @@ internal fun DownloadPreferences() {
         host.setAskBeforeSaving(it)
         ask = host.askBeforeSaving()
     }
+    if (target == DownloadTarget.Rainium) {
+        var confirmFileTypes by remember(folders) { mutableStateOf(folders.confirmFileTypes) }
+        SettingsToggle("下载后再次确认", "安装包等需要提醒的文件下载完成后，需在下载页点「确认保存」", confirmFileTypes) {
+            folders.confirmFileTypes = it
+            confirmFileTypes = folders.confirmFileTypes
+        }
+    }
     DownloadNotificationStatus(preference = true)
 }
 
