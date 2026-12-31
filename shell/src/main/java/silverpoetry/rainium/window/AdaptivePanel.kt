@@ -1,6 +1,9 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.BrowserModal
+import silverpoetry.rainium.design.BrowserPanelHeader
 import silverpoetry.rainium.design.BrowserSearchField
+import silverpoetry.rainium.design.rememberDialogClose
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -32,8 +35,14 @@ internal val LocalPanelClose = compositionLocalOf<(() -> Unit)?> { null }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AdaptivePanel(title: String, dismiss: () -> Unit, collection: Boolean = false,
-    gestures: Boolean = true, wideWidth: androidx.compose.ui.unit.Dp = 412.dp,
+    gestures: Boolean = true, wideWidth: androidx.compose.ui.unit.Dp = 412.dp, showClose: Boolean = false,
     content: @Composable ColumnScope.() -> Unit) {
+    val panelContent: @Composable ColumnScope.(() -> Unit) -> Unit = { close ->
+        CompositionLocalProvider(LocalPanelClose provides close) {
+            if (showClose) BrowserPanelHeader(onClose = close) { Text(title) }
+            content()
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 640.dp && maxHeight >= 480.dp
         val width = if (collection) (maxWidth * .46f).coerceIn(420.dp, 560.dp) else wideWidth
@@ -44,9 +53,7 @@ internal fun AdaptivePanel(title: String, dismiss: () -> Unit, collection: Boole
             if (LocalMiuix.current) {
                 MiuixPanel(title, gestures, (height - 46.dp).coerceAtLeast(0.dp), dismiss,
                     wideWidth = width.takeIf { wide }) { close ->
-                    CompositionLocalProvider(LocalPanelClose provides close) {
-                        Column(Modifier.fillMaxWidth(), content = content)
-                    }
+                    Column(Modifier.fillMaxWidth()) { panelContent(close) }
                 }
                 return@BoxWithConstraints
             }
@@ -75,8 +82,15 @@ internal fun AdaptivePanel(title: String, dismiss: () -> Unit, collection: Boole
                         .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .46f),
                             RoundedCornerShape(2.dp)))
                 }
-                CompositionLocalProvider(LocalPanelClose provides ::hide) {
-                    Column(Modifier.fillMaxWidth().heightIn(max = (height - 40.dp).coerceAtLeast(0.dp)), content = content)
+                Column(Modifier.fillMaxWidth().heightIn(max = (height - 40.dp).coerceAtLeast(0.dp))) {
+                    panelContent(::hide)
+                }
+            }
+        } else if (showClose) {
+            BrowserModal(dismiss, maxBodyWidth = width, blur = false) { _, _, height ->
+                val close = rememberDialogClose(dismiss)
+                Column(Modifier.fillMaxWidth().heightIn(max = (height - 40.dp).coerceAtLeast(0.dp))) {
+                    panelContent(close)
                 }
             }
         } else {

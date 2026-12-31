@@ -186,11 +186,11 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
                             val source = if (item.store == "edge") "Edge 加载项" else "Chrome 应用商店"
                             BrowserDialog(onDismissRequest = { confirm = null }, title = { Text("更新扩展？") },
                                 text = { Text("${item.name}\n$source · ${item.version} → ${store.available[item]}\n${item.id}") },
-                                dismissButton = { TextButton({ confirm = null }) { Text("取消") } },
-                                confirmButton = { TextButton({
+                                dismissButton = { Action({ confirm = null }) { Text("取消") } },
+                                confirmButton = { Action(onClick = {
                                     confirm = null
                                     scope.launch { store.install(item) }
-                                }) { Text("更新") } })
+                                }, closeOnClick = true) { Text("更新") } })
                         }
                     }
                     Text("纸间随 Rainium 一起更新。本地加载且没有商店更新地址的扩展需要手动更新。",
@@ -491,12 +491,11 @@ private fun PasswordSettings(actions: BrowserActions) {
                 Text(if (provider != null) "普通网页的密码匹配、身份验证、保存和回填由当前系统服务处理。"
                     else "选择系统密码管理器后，浏览器将通过 Android 自动填充服务保存和填写账号。")
                 if (launcher != null) BrowserButton(style = ActionStyle.Outlined, onClick = { launch(launcher) }) { Text("打开系统密码管理器") }
+                TextButton(onClick = {
+                    launch(android.content.Intent(if (Build.VERSION.SDK_INT >= 34) "android.settings.CREDENTIAL_PROVIDER"
+                        else android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                        android.net.Uri.fromParts("package", context.packageName, null)))
+                }) { Text("系统设置") }
             }
-        },
-        dismissButton = { Action({
-            launch(android.content.Intent(if (Build.VERSION.SDK_INT >= 34) "android.settings.CREDENTIAL_PROVIDER"
-                else android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
-                android.net.Uri.fromParts("package", context.packageName, null)))
-        }) { Text("系统设置") } },
-        confirmButton = { Action({ open = false }) { Text("关闭") } })
+        })
 }

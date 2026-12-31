@@ -3,6 +3,7 @@ package silverpoetry.rainium.window
 import silverpoetry.rainium.design.browserVerticalScroll
 import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.BrowserDialog
+import silverpoetry.rainium.design.rememberDialogClose
 import android.view.View
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -143,10 +144,9 @@ private fun WarningDetails(
                 }
                 Text("请向网站管理员核对地址和证书。继续访问不会将证书安装到系统。",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = rememberDialogClose(original)) { Text("查看原始警告") }
             }
         },
-        confirmButton = { Action(onClick = close) { Text("关闭") } },
-        dismissButton = { Action(onClick = original) { Text("原始警告") } },
     )
 }
 

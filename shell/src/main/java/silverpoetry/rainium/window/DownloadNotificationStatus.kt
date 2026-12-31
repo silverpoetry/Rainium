@@ -131,7 +131,7 @@ internal fun DownloadNotificationStatus(preference: Boolean = false, open: Boole
             }
             if (error) Text("请在系统的应用信息中打开通知管理", color = MaterialTheme.colorScheme.error)
         }
-    }, confirmButton = { Action(::close) { Text("完成") } })
+    })
 }
 
 private fun Context.openNotificationSettings(channel: String?): Boolean {

@@ -1,6 +1,14 @@
 package silverpoetry.rainium.design
 
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
@@ -37,7 +45,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 @Composable
 fun BrowserDialog(
     onDismissRequest: () -> Unit,
-    confirmButton: @Composable DialogActionScope.() -> Unit,
+    confirmButton: (@Composable DialogActionScope.() -> Unit)? = null,
     dismissButton: (@Composable DialogActionScope.() -> Unit)? = null,
     icon: (@Composable () -> Unit)? = null,
     title: @Composable () -> Unit,
@@ -56,8 +64,15 @@ fun BrowserDialog(
         }
         val cap = (height * .24f).coerceIn(44.dp, 116.dp)
         val columns = if (miuix && width / LocalDensity.current.fontScale < 308.dp) 1 else 2
+        val hasActions = confirmButton != null || dismissButton != null
         Column(Modifier.fillMaxWidth().padding(top = if (compact) 12.dp else 22.dp, bottom = if (compact) 8.dp else if (miuix) 20.dp else 14.dp)) {
-            Row(
+            if (!hasActions) {
+                BrowserPanelHeader(onClose = rememberDialogClose(onDismissRequest)) {
+                    if (icon == null) title()
+                    else Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) { icon(); title() }
+                }
+            } else Row(
                 Modifier.fillMaxWidth().padding(horizontal = pad).heightIn(max = cap)
                     .browserVerticalScroll(rememberScrollState()).semantics { heading() },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp, if (miuix) Alignment.CenterHorizontally else Alignment.Start),
@@ -76,6 +91,7 @@ fun BrowserDialog(
                     }
                 }
             }
+            if (!hasActions) return@Column
             Spacer(Modifier.height(if (compact) 6.dp else if (miuix) 22.dp else 16.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = if (miuix) 18.dp else pad - 6.dp),
@@ -86,8 +102,24 @@ fun BrowserDialog(
             ) {
                 val width = if (miuix) Modifier.weight(1f) else Modifier
                 dismissButton?.invoke(DialogActionScope(width, false))
-                confirmButton(DialogActionScope(width, true))
+                confirmButton?.invoke(DialogActionScope(width, true))
             }
+        }
+    }
+}
+
+@Composable
+fun BrowserPanelHeader(onClose: () -> Unit, title: @Composable () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = 52.dp).semantics { heading() }) {
+            ProvideTextStyle(MaterialTheme.typography.titleLarge.copy(
+                color = ink, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+            ), content = title)
+        }
+        IconButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
+            Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = ink)
         }
     }
 }
@@ -104,8 +136,19 @@ fun BrowserModal(
         GlassModal(onDismissRequest, maxBodyWidth, blur, content)
         return
     }
+    val miuix = LocalMiuix.current
+    val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
+    var finishing by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val close = remember(visibility) {
+        { action: () -> Unit ->
+            if (finishing == null) {
+                finishing = action
+                visibility.targetState = false
+            }
+        }
+    }
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (miuix) outside() else close { outside() } },
         properties = DialogProperties(
             usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
             securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
@@ -122,17 +165,44 @@ fun BrowserModal(
             }
             BrowserOverlayHost(blur = false) { GlassModal(onDismissRequest, maxBodyWidth, false, content) }
         } else {
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
-                Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { outside() } })
-                val compact = maxHeight < 380.dp
-                val gutter = if (maxWidth < 360.dp) 16.dp else 22.dp
-                Surface(
-                    modifier = Modifier.padding(horizontal = gutter, vertical = if (compact) 8.dp else 20.dp)
-                        .widthIn(max = maxBodyWidth).fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = MaterialTheme.shapes.extraLarge,
-                ) {
-                    content(compact, maxWidth.coerceAtMost(maxBodyWidth), maxHeight)
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            DisposableEffect(window) {
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window?.setWindowAnimations(0)
+                onDispose { }
+            }
+            val progress by rememberTransition(visibility, label = "Dialog").animateFloat(
+                transitionSpec = { tween(200) }, label = "Dialog visibility",
+            ) { if (it) 1f else 0f }
+            LaunchedEffect(visibility.isIdle, finishing) {
+                if (visibility.isIdle && !visibility.currentState) {
+                    finishing?.let { action ->
+                        action()
+                        finishing = null
+                        visibility.targetState = true
+                    }
+                }
+            }
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.matchParentSize().graphicsLayer { alpha = .32f * progress }
+                    .background(MaterialTheme.colorScheme.scrim)
+                    .pointerInput(Unit) { detectTapGestures { close { outside() } } })
+                BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+                    val compact = maxHeight < 380.dp
+                    val gutter = if (maxWidth < 360.dp) 16.dp else 22.dp
+                    Surface(
+                        modifier = Modifier.padding(horizontal = gutter, vertical = if (compact) 8.dp else 20.dp)
+                            .widthIn(max = maxBodyWidth).fillMaxWidth().graphicsLayer {
+                                alpha = progress
+                                translationY = 16.dp.toPx() * (1f - progress)
+                            },
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.extraLarge,
+                    ) {
+                        CompositionLocalProvider(LocalModalClose provides close) {
+                            content(compact, maxWidth.coerceAtMost(maxBodyWidth), maxHeight)
+                        }
+                    }
                 }
             }
         }
@@ -146,6 +216,13 @@ internal fun modalSurfaceColor() = with(MaterialTheme.colorScheme) {
 }
 
 private val LocalModalClose = compositionLocalOf<((() -> Unit) -> Unit)?> { null }
+
+@Composable
+fun rememberDialogClose(onClose: () -> Unit): () -> Unit {
+    val close = LocalModalClose.current
+    val latest by rememberUpdatedState(onClose)
+    return remember(close) { { if (close == null) latest() else close { latest() } } }
+}
 
 @Composable
 private fun GlassModal(
@@ -191,11 +268,12 @@ class DialogActionScope internal constructor(private val width: Modifier, privat
         content: @Composable () -> Unit,
     ) {
         val theme = MaterialTheme.colorScheme
+        val submit = if (!positive || closeOnClick) rememberDialogClose(onClick) else onClick
         if (!LocalMiuix.current) {
-            if (prominent) Button(onClick, enabled = enabled) { content() }
-            else TextButton(onClick, enabled = enabled) {
-                if (destructive) CompositionLocalProvider(LocalContentColor provides theme.error, content = content)
-                else content()
+            if (prominent) Button(submit, enabled = enabled) { content() }
+            else TextButton(submit, enabled = enabled,
+                colors = ButtonDefaults.textButtonColors(contentColor = if (destructive) theme.error else theme.onSurface)) {
+                content()
             }
             return
         }
@@ -205,10 +283,9 @@ class DialogActionScope internal constructor(private val width: Modifier, privat
             else -> GlassDialogButtonRole.Normal
         }
         val colors = GlassDialogButtonDefaults.buttonColors(role)
-        val close = LocalModalClose.current
         GlassDialogButton(
             // Confirmation may validate fields or start async work without dismissing.
-            onClick = { if ((!positive || closeOnClick) && close != null) close(onClick) else onClick() },
+            onClick = submit,
             enabled = enabled, modifier = width,
             role = role, colors = colors, insideMargin = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         ) {

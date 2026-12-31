@@ -69,10 +69,8 @@ internal fun shareTitle(pageTitle: String, url: String, host: String): String {
 
 @Composable
 internal fun DesktopPanel(dismiss: () -> Unit, add: (Boolean) -> Unit) {
-    AdaptivePanel("添加到桌面", dismiss) {
+    AdaptivePanel("添加到桌面", dismiss, showClose = true) {
         Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Text("添加到桌面", Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                style = MaterialTheme.typography.titleLarge)
             DesktopOption(BrowserCommand.PIN_DESKTOP, "创建快捷方式", "用浏览器打开这个网页") { add(false) }
             DesktopOption(BrowserCommand.DESKTOP, "安装网页应用", "在独立窗口中打开网站") { add(true) }
         }

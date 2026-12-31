@@ -54,7 +54,7 @@ internal fun SiteGrid(
                         }
                     }
                 }
-            }, confirmButton = { Action(onClick = { folder = null }) { Text("关闭") } })
+            })
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val density = LocalDensity.current

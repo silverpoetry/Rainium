@@ -237,7 +237,7 @@ private fun BookmarkCategories(pane: BookPane, folders: List<String>) {
                         }
                     }
                 }
-            }, confirmButton = { Action({ choosing = false }) { Text("取消") } })
+            })
     }
 }
 
@@ -313,8 +313,7 @@ internal fun SavePage(store: Bookmarks, page: Bookmark, dismiss: () -> Unit) {
             ready = true
         } catch (_: SQLException) { failed = true }
     }
-    if (failed) BrowserDialog(onDismissRequest = dismiss, title = { Text("无法读取书签") },
-        confirmButton = { Action(onClick = dismiss) { Text("关闭") } })
+    if (failed) BrowserDialog(onDismissRequest = dismiss, title = { Text("无法读取书签") })
     if (ready) BookmarkEditor(store, found, found?.value ?: page, dismiss, dismiss)
 }
 

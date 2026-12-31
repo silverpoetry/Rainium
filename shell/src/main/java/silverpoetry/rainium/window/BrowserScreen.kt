@@ -1268,8 +1268,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     }
     if (editError && homeStore != null && state.home && mode == BrowsingMode.REGULAR) {
         if (readFailed) BrowserDialog(onDismissRequest = { editError = false },
-            title = { Text("无法读取主页设置") }, text = { Text("原有设置已保留，请重新打开浏览器后再试。") },
-            confirmButton = { Action(onClick = { editError = false }) { Text("知道了") } })
+            title = { Text("无法读取主页设置") }, text = { Text("原有设置已保留，请重新打开浏览器后再试。") })
     }
     if (document != null) {
         OpenLocalDocument(mode == BrowsingMode.PRIVATE, actions::dismiss, document)

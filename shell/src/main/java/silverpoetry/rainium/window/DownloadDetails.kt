@@ -100,8 +100,7 @@ internal fun DownloadDetails(
         LaunchedEffect(Unit) { kotlinx.coroutines.delay(240); waiting = true }
         androidx.activity.compose.BackHandler { close() }
         if (waiting) BrowserDialog(close, title = { Text("正在读取下载信息") },
-            text = { BrowserProgress(Modifier.fillMaxWidth()) },
-            confirmButton = { Action(close) { Text("取消") } })
+            text = { BrowserProgress(Modifier.fillMaxWidth()) })
         return
     }
 
@@ -198,7 +197,7 @@ internal fun DownloadDetails(
                 DialogLink("打开来源网页", Icons.AutoMirrored.Outlined.OpenInNew) { close(); visit(source.value) }
             }
         }
-    }, confirmButton = { Action(close) { Text("关闭详情") } })
+    })
 }
 
 @Composable

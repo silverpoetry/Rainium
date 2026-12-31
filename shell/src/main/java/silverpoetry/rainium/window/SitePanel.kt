@@ -8,7 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import silverpoetry.rainium.design.browserVerticalScroll
-import silverpoetry.rainium.design.BrowserButton
+import silverpoetry.rainium.design.rememberDialogClose
 import silverpoetry.rainium.design.BrowserSwitch
 import silverpoetry.rainium.design.DialogChoice
 import silverpoetry.rainium.design.BrowserDialog
@@ -111,12 +111,16 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
         LaunchedEffect(Unit) { dismiss() }
         return
     }
-    if (focus == null || failed || denied || systemDenied) AdaptivePanel("网站设置", dismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 12.dp)) {
+    var reloadAfterClose by remember(initial) { mutableStateOf(false) }
+    fun closePanel() {
+        dismiss()
+        if (reloadAfterClose && browser.siteControls(initial.key) != null) browser.reloadOrStop()
+    }
+    val title = if (privateMode) "无痕网站设置" else "网站设置"
+    if (focus == null || failed || denied || systemDenied) AdaptivePanel(title, ::closePanel, showClose = true) {
+        val close = LocalPanelClose.current ?: ::closePanel
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 4.dp, bottom = 12.dp)) {
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).browserVerticalScroll(rememberScrollState())) {
-                Text(if (privateMode) "无痕网站设置" else "网站设置",
-                    style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
                 val origin = initial.key.origin
                 val connectionInfo = initial.failure?.description ?: when (initial.connection) {
                     Connection.ENCRYPTED -> "连接已加密，证书有效。"
@@ -146,6 +150,9 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
                             .clickable(role = Role.Button) { run(tool) })
                 }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                if (reload) TextButton(onClick = { reloadAfterClose = true; close() }) {
+                    Text("重新加载网页", color = MaterialTheme.colorScheme.onSurface)
+                }
                 val uncommon = secondaryPermissions
                 for ((feature, value) in current.values) {
                     if (feature in uncommon) continue
@@ -190,13 +197,6 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
             if (denied) Text(if (current.connection == Connection.ENCRYPTED) "无法允许此项访问，请检查系统权限。"
                 else "请通过 HTTPS 访问后再授权。", color = MaterialTheme.colorScheme.error)
             if (failed) Text("网页已变化或操作失败，请重新打开网站设置。", color = MaterialTheme.colorScheme.error)
-            Spacer(Modifier.height(8.dp))
-            BrowserButton(onClick = {
-                if (reload && browser.siteControls(initial.key) != null) browser.reloadOrStop()
-                dismiss()
-            }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(if (reload) "重新加载网页" else "完成")
-            }
         }
     }
     chosen?.let { feature ->
@@ -225,13 +225,14 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
                         current.connection == Connection.ENCRYPTED || value.rule == SiteRule.ALLOW
                     })
                     for ((rule, label) in choices) {
-                        DialogChoice(label, value.rule == rule) {
+                        val select = rememberDialogClose {
                             chosen = null
                             if (value.rule != rule || !value.systemGranted) chooseRule(feature, rule)
                         }
+                        DialogChoice(label, value.rule == rule, onClick = select)
                     }
                 }
-            }, confirmButton = { Action(onClick = ::closeChoice) { Text("取消") } })
+            })
     }
     if (clearConfirm) {
         BrowserDialog(onDismissRequest = { clearConfirm = false },
@@ -343,5 +344,5 @@ private fun WebsiteDetails(address: String, site: SiteControls, connection: Stri
                 }
             }
         }
-    }, confirmButton = { TextButton(dismiss) { Text("完成") } })
+    })
 }

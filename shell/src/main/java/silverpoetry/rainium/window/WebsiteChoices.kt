@@ -260,7 +260,7 @@ private fun WebsiteRecords(apps: Boolean, profile: BrowsingData, actions: Browse
                         }
                     }
                 }
-            }, confirmButton = { Action(onClick = { editing = null }) { Text("取消") } })
+            })
     }
     confirmation?.let { change ->
         val selected = change.values

@@ -273,7 +273,7 @@ internal fun ToolbarEditor(
     if (pinDialog) BrowserDialog({ pinDialog = false }, title = { Text("固定到地址栏") }, bodyScrolls = true,
         text = { Column(Modifier.browserVerticalScroll(rememberScrollState())) {
             ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
-        } }, confirmButton = { Action({ pinDialog = false }) { Text("返回") } })
+        } })
     shortcut?.let { (button, gesture) ->
         val swipe = gesture == ButtonGesture.SWIPE
         val current = when {
@@ -300,7 +300,7 @@ internal fun ToolbarEditor(
                 }
                 AvailableCommands(Toolbar.shortcuts - button, !saving, current, ::choose)
             }
-        }, confirmButton = { Action({ shortcut = null }) { Text("返回") } })
+        })
     }
 }
 

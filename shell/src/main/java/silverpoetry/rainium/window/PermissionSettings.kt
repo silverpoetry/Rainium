@@ -150,6 +150,6 @@ internal fun PermissionSettings(profile: BrowsingData, modifier: Modifier) {
                         }
                     }
                 }
-            }, confirmButton = { Action(onClick = { chosen = null }) { Text("取消") } })
+            })
     }
 }

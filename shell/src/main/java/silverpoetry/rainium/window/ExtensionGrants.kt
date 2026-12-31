@@ -132,7 +132,7 @@ internal fun ExtensionGrants(manager: ExtensionManager, entry: ManagedExtension)
                         }
                     }
                 }
-            }, confirmButton = { TextButton(::dismiss) { Text("取消") } })
+            })
         "add" -> {
             var url by remember { mutableStateOf("") }
             val change = ExtensionChange.grant(url)
@@ -143,7 +143,7 @@ internal fun ExtensionGrants(manager: ExtensionManager, entry: ManagedExtension)
                     Text("填写域名或完整来源，例如 https://example.com。只允许扩展申请范围内的网站。",
                         style = MaterialTheme.typography.bodySmall)
                 } },
-                dismissButton = { TextButton(::dismiss) { Text("取消") } },
+                dismissButton = { Action(::dismiss) { Text("取消") } },
                 confirmButton = { Action(onClick = {
                     if (change != null) { dismiss(); update(change) }
                 }, enabled = change != null, prominent = true) { Text("允许访问") } })
@@ -152,7 +152,7 @@ internal fun ExtensionGrants(manager: ExtensionManager, entry: ManagedExtension)
             val host = mode == "forget"
             BrowserDialog(onDismissRequest = ::dismiss, title = { Text(if (host) "移除网站？" else "撤销权限？") },
                 text = { Text(if (host) target else permissionSummary(target)) },
-                dismissButton = { TextButton(::dismiss) { Text("取消") } },
+                dismissButton = { Action(::dismiss) { Text("取消") } },
                 confirmButton = { Action(onClick = {
                     dismiss()
                     update(if (host) ExtensionChange.forget(target) else ExtensionChange.revoke(target))

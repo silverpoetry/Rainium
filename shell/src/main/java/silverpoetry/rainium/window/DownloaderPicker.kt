@@ -91,5 +91,5 @@ internal fun DownloaderPicker(
                     }
                 }
             }
-        }, confirmButton = { Action(dismiss) { Text("取消") } })
+        })
 }

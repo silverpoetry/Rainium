@@ -3,6 +3,7 @@
 ## [v0.1.0-preview.12](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.12)
 
 - 修复「扫一扫」取景画面横竖方向颠倒和拉伸的问题。预览随屏幕方向旋转并等比铺满。
+- 网站设置、网站和证书详情、下载详情等窗口统一用标题旁的关闭按钮。窗口退场动画播完后再移除，保留需要确认的操作按钮。
 
 ## [v0.1.0-preview.11+6](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11)
 

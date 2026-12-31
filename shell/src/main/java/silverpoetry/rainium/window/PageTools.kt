@@ -5,7 +5,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import silverpoetry.rainium.design.PreferenceSlider
 import silverpoetry.rainium.design.BrowserListItem
 import silverpoetry.rainium.design.BrowserProgress
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,9 +22,7 @@ import silverpoetry.rainium.browser.*
 @Composable
 internal fun PageTools(command: BrowserCommand, browser: BrowserWindow, onChoose: (PageVideo) -> Unit,
     dismiss: () -> Unit) {
-    BackHandler(onBack = dismiss)
-    AdaptivePanel(command.label, dismiss) {
-        Text(command.label, Modifier.padding(horizontal = 22.dp, vertical = 12.dp), style = MaterialTheme.typography.titleLarge)
+    AdaptivePanel(command.label, dismiss, showClose = true) {
         if (command == BrowserCommand.TEXT_SIZE) {
             var percent by remember(browser) { mutableIntStateOf(100) }
             var available by remember(browser) { mutableStateOf<Boolean?>(null) }

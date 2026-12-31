@@ -157,7 +157,7 @@ internal fun ExtensionSuggestions(manager: ExtensionManager, open: (String) -> U
                     choice = null
                     open(extension.url)
                 }
-            } }, confirmButton = { TextButton({ choice = null }) { Text("取消") } })
+            } })
     }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -419,7 +419,7 @@ private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension,
                     }
                 }
             }
-        }, confirmButton = { Action(onClick = { choose = false }) { Text("取消") } })
+        })
     SettingsGroup("关于") {
         SettingLink("安装来源", entry.sourceLabel, R.drawable.ic_info, enabled = false, arrow = false) {}
         val listing = when (entry.origin) {
@@ -463,11 +463,11 @@ private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension,
     }
     if (confirm) BrowserDialog(onDismissRequest = { confirm = false },
         title = { Text("移除“${item.name}”？") }, text = { Text("同时删除此扩展在本机保存的数据。") },
-        dismissButton = { TextButton({ confirm = false }) { Text("取消") } },
-        confirmButton = { TextButton({
+        dismissButton = { Action({ confirm = false }) { Text("取消") } },
+        confirmButton = { Action(onClick = {
             confirm = false
             manager.perform { manager.actions.changeExtension(item, ExtensionChange.REMOVE).also { if (it) removed() } }
-        }) { Text("移除", color = MaterialTheme.colorScheme.error) } })
+        }, destructive = true, closeOnClick = true) { Text("移除") } })
 }
 
 @Composable
