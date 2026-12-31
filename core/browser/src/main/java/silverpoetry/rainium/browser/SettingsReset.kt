@@ -4,7 +4,7 @@ package silverpoetry.rainium.browser
  * history, extensions, files and site shortcuts) are never a reset group. */
 enum class ResetGroup(val updates: BackupSection?) {
     APPEARANCE(BackupSection.OPTIONS), WEB(BackupSection.OPTIONS), VIDEO(BackupSection.OPTIONS),
-    PHONE(BackupSection.TOOLBARS), TABLET(BackupSection.TOOLBARS),
+    TOOLBAR(BackupSection.TOOLBARS),
     HOME(BackupSection.HOME), CLOCK(BackupSection.HOME), WALLPAPER(BackupSection.HOME),
     SEARCH(BackupSection.SEARCH), DOWNLOAD(null),
 }

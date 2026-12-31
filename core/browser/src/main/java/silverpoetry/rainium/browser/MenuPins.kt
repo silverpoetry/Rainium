@@ -35,14 +35,17 @@ data class MenuPins(val items: List<BrowserCommand> = defaults) {
     companion object {
         private val global = setOf(BOOKMARKS, HISTORY, DOWNLOADS, EXTENSIONS, NEW_TAB, NEW_PRIVATE,
             CLOSE_TAB, OPEN_FILE, TABS, SEARCH_SETTINGS)
-        const val LIMIT = 23
+        const val LIMIT = 24
         val legacy = listOf(NEW_TAB, NEW_PRIVATE, HISTORY, REFRESH)
         private val beforePrint = listOf(BOOKMARKS, HISTORY, DOWNLOADS, EXTENSIONS, SAVE_BOOKMARK, REFRESH,
             DESKTOP, SHARE, FIND, TEXT_SIZE, SITE, VIDEOS, NEW_TAB, NEW_PRIVATE, HOME, CLOSE_TAB,
             PIN_HOME, FORWARD)
-        val defaults = beforePrint + listOf(PRINT, OPEN_FILE)
-        fun migrate(items: List<BrowserCommand>) = if (items == beforePrint || items == beforePrint + PRINT)
-            MenuPins() else MenuPins(items)
+        private val beforeDesktop = beforePrint + listOf(PRINT, OPEN_FILE)
+        val defaults = beforePrint.dropLast(1) + PIN_DESKTOP + listOf(FORWARD, PRINT, OPEN_FILE)
+        fun migrate(items: List<BrowserCommand>) = when (items) {
+            beforePrint, beforePrint + PRINT, beforeDesktop -> MenuPins()
+            else -> MenuPins(items)
+        }
         val choices = defaults + listOf(SEARCH_SETTINGS, TABS, BACK)
     }
 }

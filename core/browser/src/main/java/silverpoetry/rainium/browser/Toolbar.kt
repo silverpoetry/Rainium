@@ -31,9 +31,13 @@ data class Toolbar(
     val hiddenMenuExtensions: Set<String> = emptySet(),
     // An absent key in the file means legacy defaults. An empty map is a deliberate opt-out.
     val swipes: Map<BrowserCommand, BrowserCommand> = defaultSwipes(kind),
+    /** Custom button positions survive a change of placement, including when
+     * they happen to match the defaults of the other placement. */
+    val customized: Boolean = false,
 ) {
     init {
-        require(extensions.size <= kind.extensionLimit && extensions.distinct().size == extensions.size)
+        val limit = if (customized) DockLayout.LIMIT else kind.limit
+        require(extensions.size <= ToolbarKind.TABLET.extensionLimit && extensions.distinct().size == extensions.size)
         require(extensions.all { id -> id.length == 32 && id.all { it in 'a'..'p' } })
         require(menuPositions.isEmpty() || menuPositions.size == menuExtensions.size &&
             menuPositions.zipWithNext().all { (left, right) -> left < right } &&
@@ -41,11 +45,11 @@ data class Toolbar(
         require(menuExtensions.distinct() == menuExtensions && menuExtensions.none { it in hiddenMenuExtensions })
         require(hiddenMenuExtensions.all { it.length == 32 && it.all { c -> c in 'a'..'p' } })
         require(menuExtensions.all { it.length == 32 && it.all { c -> c in 'a'..'p' } })
-        require(buttons.size + gaps.size <= kind.limit && gaps.all { it in 0 until buttons.size + gaps.size })
+        require(buttons.size + gaps.size <= limit && gaps.all { it in 0 until buttons.size + gaps.size })
         require(overflow.all { it in 0 until buttons.size + gaps.size })
-        require(buttons.size <= kind.limit && buttons.distinct().size == buttons.size)
-        require(buttons.containsAll(anchors) && choices.containsAll(buttons))
-        require(pageButtons.isEmpty() || kind == ToolbarKind.TABLET && ADDRESS !in pageButtons && buttons.containsAll(pageButtons))
+        require(buttons.size <= limit && buttons.distinct().size == buttons.size)
+        require(buttons.containsAll(anchors) && (if (customized) DockLayout.choices else choices).containsAll(buttons))
+        require(pageButtons.isEmpty() || (customized || kind == ToolbarKind.TABLET) && ADDRESS !in pageButtons && buttons.containsAll(pageButtons))
         require(holds.all { (key, action) -> key in buttons && action in shortcuts && action != key })
         require(swipes.all { (button, action) -> button in DockLayout.choices && action in shortcuts && action != button })
     }
@@ -172,7 +176,7 @@ data class Toolbar(
 
     fun toggleExtension(id: String): Toolbar = copy(extensions = when {
         id in extensions -> extensions - id
-        kind == ToolbarKind.PHONE -> listOf(id)
+        kind == ToolbarKind.PHONE -> listOf(id) + extensions.drop(1)
         else -> extensions + id
     })
 
@@ -181,7 +185,7 @@ data class Toolbar(
         // Removing Back must not make a pin consume the new empty cell.
         val reserved = anchors.size - 1 + if (buttons.size + gaps.size > anchors.size) 1 else 0
         val room = ((availableDp - 88) / 48 - reserved).coerceAtLeast(0)
-        return extensions.mapNotNull { id -> enabled.firstOrNull { it.id == id } }.take(room)
+        return extensions.mapNotNull { id -> enabled.firstOrNull { it.id == id } }.take(minOf(room, kind.extensionLimit))
     }
 
     /** Keep at least 88dp for the address where possible. Hide extras only for this viewport. */
@@ -191,7 +195,7 @@ data class Toolbar(
     companion object {
         val anchors = setOf(MENU, ADDRESS, TABS)
         val choices = listOf(BACK, FORWARD, MENU, ADDRESS, TABS, HOME, REFRESH, NEW_TAB, HISTORY,
-            BOOKMARKS, SAVE_BOOKMARK, SHARE, SITE, EXTENSIONS, SEARCH_SETTINGS)
+            BOOKMARKS, SAVE_BOOKMARK, SHARE, SITE, EXTENSIONS, SEARCH_SETTINGS, PIN_DESKTOP)
         val shortcuts = choices + listOf(NEW_PRIVATE, CLOSE_TAB, NEXT_TAB, PREVIOUS_TAB, DOWNLOADS, FIND)
 
         fun defaultSwipes(kind: ToolbarKind) =
@@ -200,6 +204,15 @@ data class Toolbar(
         fun initial(kind: ToolbarKind) = defaults(kind).let { base ->
             base.copy(buttons = if (kind == ToolbarKind.PHONE) listOf(BACK, MENU, ADDRESS, TABS, HOME)
                 else listOf(BACK, FORWARD, ADDRESS, HOME, TABS, MENU))
+        }
+
+        /** First launch and Reset share exactly the same defaults. */
+        fun standard(kind: ToolbarKind): Toolbar {
+            val bar = initial(kind)
+            if (kind == ToolbarKind.TABLET) return bar
+            return bar.copy(dock = bar.dock.copy(slots = bar.dock.slots.map {
+                if (it.command == REFRESH) it.copy(command = HOME) else it
+            }))
         }
 
         fun defaults(kind: ToolbarKind): Toolbar {

@@ -14,6 +14,7 @@ import sys
 from zipfile import ZipFile
 
 ACTIVITY2 = "chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity2.java"
+SHORTCUT_HELPER = "chrome/android/java/src/org/chromium/chrome/browser/ShortcutHelper.java"
 CHROME_LAUNCHER = "chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java"
 PRELOAD_APP = "chrome/android/java/src/org/chromium/chrome/browser/base/SplitChromeApplication.java"
 INTENT_HANDLER = "chrome/android/java/src/org/chromium/chrome/browser/IntentHandler.java"
@@ -3677,11 +3678,33 @@ def patch_window_entries(text):
     text = once(text, activity(search), f'''<activity-alias android:name="{search}"
             android:targetActivity="{host}" android:exported="true">
             <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
                 <action android:name="android.intent.action.WEB_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>''')
     return text
+
+
+def patch_shortcut_requests(text):
+    # Both URL links and standalone Webapps use this delegate, after confirmation.
+    # Notify only about an actual launcher request. Keep Chromium's intents, MAC,
+    # registry, icons and user confirmation unchanged.
+    text = once(text, "    private static Delegate sDelegate = new Delegate();", '''    private static Delegate sDelegate = new Delegate();
+    private static volatile java.util.function.@Nullable Consumer<String> sPinObserver;
+
+    public static void observeNextPin(java.util.function.Consumer<String> observer) {
+        sPinObserver = observer;
+    }''')
+    request = "            WebappsUtils.addShortcutToHomescreen(id, title, icon, isIconAdaptive, shortcutIntent);"
+    return once(text, request, request + '''
+            var observer = sPinObserver;
+            sPinObserver = null;
+            if (observer != null) observer.accept(id);''')
 
 
 def patch_embedded_manifest(text, extract=True):
@@ -3971,6 +3994,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[ENGINE_JAVA] = "1e8b1832a06501c2a2cf3e709ca1ab96c0bf3473483663ed2440aa3c55bc167f"
     lab.PINS["chrome/VERSION"] = "6997f8b8c040ba10376f534d95ce9f7cad47c2abf4da75e7131df9a5d537db18"
     lab.PINS[ACTIVITY2] = "6152b6f505c3e817451a48c81f596641f498516984e20e8fd43f2e96ecaff295"
+    lab.PINS[SHORTCUT_HELPER] = "2167d367bf9170032c8d370987d73fb4de81874469a048f96d583db8be8feccd"
     lab.PINS[CHROME_LAUNCHER] = "d2b6812f5d5703b293fcc0d5c9ec5cffc2b8af8c655294d46832354934d42aab"
     lab.PINS[PRELOAD_APP] = "8e8e95624f119e3308d430fe825abee5393590a4e31bbf79bc7afcb5d44fc5a1"
     lab.PINS[INTENT_HANDLER] = "20a957483455db9a7f65f11ebce64463380c0eb30ac9fde39a1bde2a57c382ec"
@@ -4121,6 +4145,8 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
             "{% block application_label %}Rainium 预览{% endblock %}").encode()
     for path in (ACTIVITY2, CHROME_LAUNCHER, PRELOAD_APP, INTENT_HANDLER, MEDIA_TAB):
         changes[Path(path)] = base[path].encode()
+    changes[Path(SHORTCUT_HELPER)] = (patch_shortcut_requests(base[SHORTCUT_HELPER])
+                                      if embedded else base[SHORTCUT_HELPER]).encode()
     changes[Path(MEDIA_CARD)] = base[MEDIA_CARD].encode()
     if embedded:
         changes[Path(INTENT_HANDLER)] = patch_resume_intents(base[INTENT_HANDLER]).encode()

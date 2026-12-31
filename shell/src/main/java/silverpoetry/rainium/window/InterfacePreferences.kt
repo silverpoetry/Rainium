@@ -47,12 +47,12 @@ internal fun InterfacePreferences(
         }
     }
     SettingsGroup("布局") {
-        SettingsToggle("平板模式",
-            if (window.expanded) "宽窗口在顶部显示标签页和地址栏" else "窄窗口在顶部显示标签页和地址栏",
+        SettingsToggle("顶栏模式",
+            "把地址栏和标签页放在屏幕顶部",
             top, !writing) { options.set(window.switch, window.overrideForTablet(it)) }
         if (window.floating || window.floatingTop) {
-            SettingsToggle(if (top) "背景模糊" else "底栏背景模糊",
-                if (top) "主页工具栏、搜索建议和菜单" else null, options[Option.DOCK_BLUR], !writing) {
+            SettingsToggle("背景模糊",
+                "用于工具栏、搜索建议和菜单", options[Option.DOCK_BLUR], !writing) {
                 options.set(Option.DOCK_BLUR, it)
             }
             val glassReady = silverpoetry.rainium.design.supportsGlass()
@@ -87,19 +87,12 @@ internal fun InterfacePreferences(
         if (bar == null) {
             Text("无法读取布局，原有设置已保留", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
         } else {
-            val name = when {
-                top -> "编辑平板顶栏"
-                window.floating -> "编辑悬浮底栏"
-                else -> "编辑手机底栏"
-            }
-            SettingLink(name, "添加前进、后退、刷新等按钮，设置长按和上滑操作",
+            SettingLink("编辑工具栏", "调整按钮和扩展的位置，设置长按和上滑操作",
                 R.drawable.ic_toolbar, enabled = !writing) { edit(bar, ToolbarSection.BUTTONS) }
             SettingsToggle("上滑快捷方式", "从按钮向上滑动执行，滑回原位取消", options[Option.SWIPE_UP], !writing) {
                 options.set(Option.SWIPE_UP, it)
             }
-            SettingLink("扩展按钮", "选择在地址栏和菜单里显示哪些扩展", R.drawable.ic_extensions,
-                enabled = !writing) { edit(bar, ToolbarSection.EXTENSIONS) }
-            SettingLink("编辑菜单", "排列常用功能和扩展", R.drawable.ic_grid, enabled = !writing) {
+            SettingLink("编辑菜单", "选择菜单里的功能和扩展，调整顺序", R.drawable.ic_grid, enabled = !writing) {
                 edit(bar, ToolbarSection.MENU)
             }
         }

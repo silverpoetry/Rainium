@@ -19,6 +19,7 @@ import org.chromium.base.Callback;
 import org.chromium.build.annotations.Nullable;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+import org.chromium.content_public.browser.Visibility;
 import org.chromium.content_public.browser.WebContents;
 import org.chromium.content_public.browser.SelectionPopupController;
 import org.chromium.ui.base.ActivityWindowAndroid;
@@ -319,6 +320,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         };
         Profile original = ProfileManager.getLastUsedRegularProfile();
         SourceSettings.initializePermissions(this, original);
+        refreshLauncherShortcuts(original);
         // Keep Chromium's automatic translate message and language prompt out of this window.
         // This preference is independent of explicitly installed translation extensions.
         var prefs = org.chromium.components.user_prefs.UserPrefs.get(original);
@@ -360,7 +362,9 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         // The launcher and Home always open Rainium. Only a user-created
         // normal tab may be claimed by an enabled new-tab extension.
         if (initial == null) createTab(false, homeUrl());
-        else if (Intent.ACTION_VIEW.equals(intent.getAction())) mLaunch.expectDocument(initial.getId());
+        else if (Intent.ACTION_VIEW.equals(intent.getAction()) && !isTabShortcut(intent)) {
+            mLaunch.expectDocument(initial.getId());
+        }
         mLifecycle.dispatchNativeInitializationFinished();
         if (mStarted) mLifecycle.dispatchOnStartWithNative();
         if (mResumed) mLifecycle.dispatchOnResumeWithNative();
@@ -375,8 +379,94 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
 
     ChromeTabCreator creator(boolean incognito) { return incognito ? mPrivate : mRegular; }
 
+    private static boolean isTabShortcut(Intent intent) {
+        return Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getComponent() != null
+                && "org.chromium.chrome.browser.document.ChromeLauncherActivity"
+                        .equals(intent.getComponent().getClassName())
+                && IntentHandler.wasIntentSenderChrome(intent)
+                && intent.getBooleanExtra(IntentHandler.EXTRA_INVOKED_FROM_SHORTCUT, false);
+    }
+
+    private static final String PRIVATE_SHORTCUT = "dynamic-new-incognito-tab-shortcut";
+    private static final String REGULAR_SHORTCUT = "dynamic-new-tab-shortcut";
+    private static @Nullable Boolean sShortcutPolicy;
+
+    // ChromeTabbedActivity does not own this window. Update the existing ids so that
+    // pinned actions survive upgrades. Keep icon drawing and binder calls off the UI thread.
+    private void refreshLauncherShortcuts(Profile profile) {
+        boolean allowed = org.chromium.chrome.browser.incognito.IncognitoUtils.isIncognitoModeEnabled(profile);
+        if (Boolean.valueOf(allowed).equals(sShortcutPolicy)) return;
+        sShortcutPolicy = allowed;
+        var app = getApplicationContext();
+        org.chromium.base.task.PostTask.postTask(org.chromium.base.task.TaskTraits.USER_VISIBLE_MAY_BLOCK, () -> {
+            var service = app.getSystemService(android.content.pm.ShortcutManager.class);
+            if (service == null) return;
+            try {
+                var entries = new java.util.ArrayList<android.content.pm.ShortcutInfo>();
+                int size = Math.max(48, Math.min(256, service.getIconMaxWidth()));
+                entries.add(tabShortcut(app, size, false));
+                if (allowed) {
+                    entries.add(tabShortcut(app, size, true));
+                } else {
+                    service.removeDynamicShortcuts(java.util.List.of(PRIVATE_SHORTCUT));
+                }
+                service.addDynamicShortcuts(entries);
+            } catch (IllegalArgumentException | IllegalStateException | SecurityException ignored) {
+                // Some launchers do not provide shortcuts while the profile is locked.
+            }
+        });
+    }
+
+    private static android.content.pm.ShortcutInfo tabShortcut(
+            android.content.Context app, int size, boolean incognito) {
+        // Some launchers cannot resolve the themed Chromium resource outside the app.
+        var bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888);
+        var canvas = new android.graphics.Canvas(bitmap);
+        canvas.scale(size / 48f, size / 48f);
+        var paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(incognito ? 0xff383f56 : 0xff356be0);
+        canvas.drawCircle(24, 24, 23, paint);
+        paint.setColor(0xffffffff);
+        paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        paint.setStrokeWidth(incognito ? 2.6f : 3.6f);
+        if (incognito) {
+            var hat = new android.graphics.Path();
+            hat.moveTo(13, 21);
+            hat.lineTo(17, 10);
+            hat.lineTo(24, 12);
+            hat.lineTo(31, 10);
+            hat.lineTo(35, 21);
+            hat.close();
+            canvas.drawPath(hat, paint);
+            canvas.drawLine(9, 21, 39, 21, paint);
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            canvas.drawCircle(16.5f, 31, 5, paint);
+            canvas.drawCircle(31.5f, 31, 5, paint);
+            canvas.drawLine(21.5f, 30, 26.5f, 30, paint);
+        } else {
+            canvas.drawLine(13, 24, 35, 24, paint);
+            canvas.drawLine(24, 13, 24, 35, paint);
+        }
+        var intent = new Intent(app, org.chromium.chrome.browser.LauncherShortcutActivity.class);
+        intent.setAction(incognito
+                ? org.chromium.chrome.browser.LauncherShortcutActivity.ACTION_OPEN_NEW_INCOGNITO_TAB
+                : org.chromium.chrome.browser.LauncherShortcutActivity.ACTION_OPEN_NEW_TAB);
+        return new android.content.pm.ShortcutInfo.Builder(app, incognito ? PRIVATE_SHORTCUT : REGULAR_SHORTCUT)
+                .setActivity(new android.content.ComponentName(app.getPackageName(), "com.google.android.apps.chrome.Main"))
+                .setShortLabel(incognito ? "新建无痕标签页" : "新建标签页")
+                .setIcon(android.graphics.drawable.Icon.createWithBitmap(bitmap))
+                .setRank(incognito ? 1 : 0).setIntent(intent).build();
+    }
+
     private @Nullable Tab receive(Intent intent) {
         if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null;
+        if (isTabShortcut(intent)) {
+            boolean incognito = intent.getBooleanExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB, false);
+            if (incognito && !org.chromium.chrome.browser.incognito.IncognitoUtils
+                    .isIncognitoModeEnabled(ProfileManager.getLastUsedRegularProfile())) return null;
+            return creator(incognito).createNewTab(new LoadUrlParams(homeUrl()),
+                    TabLaunchType.FROM_CHROME_UI, null);
+        }
         if ((getPackageName() + ".SHOW_DOWNLOADS").equals(intent.getAction())) {
             if (IntentHandler.wasIntentSenderChrome(intent)) {
                 boolean incognito = intent.getBooleanExtra("private", false);
@@ -403,11 +493,13 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
             return null;
         }
         boolean search = Intent.ACTION_WEB_SEARCH.equals(intent.getAction());
-        if (search || (Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType()))) {
+        boolean selectedText = Intent.ACTION_PROCESS_TEXT.equals(intent.getAction());
+        if (search || ((selectedText || Intent.ACTION_SEND.equals(intent.getAction()))
+                && "text/plain".equals(intent.getType()))) {
             String text;
             try {
                 var value = intent.getCharSequenceExtra(
-                        search ? android.app.SearchManager.QUERY : Intent.EXTRA_TEXT);
+                        search ? android.app.SearchManager.QUERY : selectedText ? Intent.EXTRA_PROCESS_TEXT : Intent.EXTRA_TEXT);
                 if (value == null || value.length() > 8192) return null;
                 text = silverpoetry.rainium.SourceWindow.Companion.sharedText(value.toString());
             } catch (android.os.BadParcelableException | ClassCastException e) {
@@ -538,7 +630,13 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
     }
 
     @Override public void presentFrame(WebContents page) {
-        if (page == mAttached && mPane.isShown()) mWindow.onVisibilityChanged(true);
+        if (page != mAttached || !mPane.isShown() || page.isDestroyed()) return;
+        // A retained ThinWebView does not re-run attachWebContents on return.
+        // Restore the document as well as the Android compositor window.
+        if (page.getVisibility() != Visibility.VISIBLE) {
+            page.updateWebContentsVisibility(Visibility.VISIBLE);
+        }
+        mWindow.onVisibilityChanged(true);
     }
 
     @Override public @Nullable Runnable chooseOptions(Object document, String[] labels, boolean[] headings,
@@ -687,6 +785,11 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         if (mHost != null) {
             mHost.visible(false);
             if (!isChangingConfigurations() && !isInPictureInPictureMode()) mHost.stopped();
+            // onPause alone can leave a split-screen pane or PiP visible.
+            if (!isInPictureInPictureMode() && mAttached != null && !mAttached.isDestroyed()
+                    && mAttached.getVisibility() == Visibility.VISIBLE) {
+                mAttached.updateWebContentsVisibility(Visibility.HIDDEN);
+            }
             mLifecycle.dispatchOnStopWithNative();
         }
         super.onStop();

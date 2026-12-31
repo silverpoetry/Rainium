@@ -132,6 +132,7 @@ class SourceLaunchTabs : SourceTabs {
     override fun finishFind() { live?.finishFind() }
     override fun zoom() = live?.zoom() ?: 0
     override fun zoomTo(percent: Int) = live?.zoomTo(percent) ?: false
+    override fun addToDesktop(install: Boolean) = live?.addToDesktop(install) ?: false
     override fun printDocument() = live?.printDocument() ?: false
     override fun pin(key: Int, pinned: Boolean) = live?.pin(key, pinned) ?: false
     override fun evaluatePage(address: String, script: String, done: Consumer<String?>) =

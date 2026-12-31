@@ -88,13 +88,15 @@ internal object LayoutCodec {
     fun toolbar(json: JSONObject, kind: ToolbarKind): Toolbar {
         require(json.getInt("version") == 1)
         val entries = json.getJSONArray("buttons")
-        require(entries.length() <= kind.limit)
+        val custom = json.optBoolean("customized", false)
+        val limit = if (custom) DockLayout.LIMIT else kind.limit
+        require(entries.length() <= limit)
         val holds = mutableMapOf<BrowserCommand, BrowserCommand>()
         val pageButtons = mutableSetOf<BrowserCommand>()
         val buttons = List(entries.length()) {
             val row = entries.getJSONObject(it)
             val button = requireNotNull(BrowserCommand.fromKey(row.getString("tap")))
-            if (kind == ToolbarKind.TABLET && row.optBoolean("page", false)) pageButtons.add(button)
+            if ((custom || kind == ToolbarKind.TABLET) && row.optBoolean("page", false)) pageButtons.add(button)
             if (row.has("hold")) holds[button] = requireNotNull(BrowserCommand.fromKey(row.getString("hold")))
             button
         }
@@ -102,10 +104,10 @@ internal object LayoutCodec {
             val array = json.getJSONArray("menu")
             require(array.length() <= MenuPins.LIMIT)
             val tools = List(array.length()) { requireNotNull(BrowserCommand.fromKey(array.getString(it))) }
-            if (json.has("menuPositions")) MenuPins(tools) else MenuPins.migrate(tools)
+            if (json.has("customized")) MenuPins(tools) else MenuPins.migrate(tools)
         } else MenuPins()
         val extensions = json.optJSONArray("extensions")?.let { values ->
-            require(values.length() <= kind.extensionLimit)
+            require(values.length() <= ToolbarKind.TABLET.extensionLimit)
             List(values.length()) { values.getString(it) }
         }.orEmpty()
         val gaps = json.optJSONArray("gaps")?.let { a -> List(a.length()) { a.getInt(it) }.toSet() }.orEmpty()
@@ -115,7 +117,7 @@ internal object LayoutCodec {
             List(a.length()) { a.getInt(it) }
         }.orEmpty()
         val overflow = json.optJSONArray("overflow")?.let { a ->
-            require(a.length() <= kind.limit)
+            require(a.length() <= limit)
             List(a.length()) { a.getInt(it) }.toSet()
         }.orEmpty()
         val swipes = if (!json.has("swipeUp")) Toolbar.defaultSwipes(kind) else {
@@ -128,11 +130,11 @@ internal object LayoutCodec {
         }
         val base = Toolbar(kind, buttons, holds, json.optBoolean("autoHide", true),
             pins, extensions, gaps, shortcuts, positions, overflow,
-            dock = if (kind == ToolbarKind.PHONE && json.has("dock")) dock(json.getJSONObject("dock")) else DockLayout(),
+            dock = if ((kind == ToolbarKind.PHONE || custom) && json.has("dock")) dock(json.getJSONObject("dock")) else DockLayout(),
             hiddenMenuExtensions = json.optJSONArray("hiddenMenuExtensions")?.let { a ->
                 List(a.length()) { a.getString(it) }.toSet()
-            }.orEmpty(), pageButtons = pageButtons, swipes = swipes).compactTablet()
-        return if (!json.has("order27")) {
+            }.orEmpty(), pageButtons = pageButtons, swipes = swipes, customized = custom).compactTablet()
+        val decoded = if (!json.has("order27")) {
             val order = if (pins.items == MenuPins.legacy) MenuPins()
                 else MenuPins((pins.items + MenuPins.defaults).distinct())
             val previous = Toolbar.defaults(kind)
@@ -141,6 +143,7 @@ internal object LayoutCodec {
                 base.copy(buttons = initial.buttons, holds = initial.holds, pins = order, overflow = emptySet(), pageButtons = emptySet())
             } else base.copy(pins = order)
         } else base
+        return if (json.has("customized")) decoded else decoded.fromLegacyLayout()
     }
 
     private fun dock(json: JSONObject): DockLayout {
@@ -190,7 +193,8 @@ internal object LayoutCodec {
         }
         return JSONObject().put("version", 1).put("buttons", JSONArray(rows))
             .put("order27", true).put("gaps", JSONArray(toolbar.gaps))
-            .apply { if (toolbar.kind == ToolbarKind.PHONE) put("dock", dock(toolbar.dock)) }
+            .put("customized", toolbar.customized)
+            .apply { if (toolbar.kind == ToolbarKind.PHONE || toolbar.customized) put("dock", dock(toolbar.dock)) }
             .put("menuExtensions", JSONArray(toolbar.menuExtensions))
             .put("hiddenMenuExtensions", JSONArray(toolbar.hiddenMenuExtensions.toList()))
             .put("menuPositions", JSONArray(toolbar.menuPositions))

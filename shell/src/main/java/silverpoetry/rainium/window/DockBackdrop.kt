@@ -18,6 +18,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.round
 import androidx.core.graphics.createBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -126,11 +130,18 @@ internal fun rememberDockBackdrop(
         }
         // Same-document navigations can repeatedly update the URL without
         // replacing the surface. Keep its material while refreshing the strip.
-        LaunchedEffect(backdrop, coverWindow, state.showProgress, state.address) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(lifecycle, backdrop, coverWindow, state.showProgress, state.address) {
             if (state.showProgress) return@LaunchedEffect
             suspend fun refresh(): Boolean {
-                withFrameNanos { }
-                val frame = pageBand(browser, density, bottomInset, siteInset, coverWindow, topInset) ?: return false
+                // Coalesce pointer events and native scroll notifications at
+                // vsync. Keep events received during a copy for the next frame.
+                withFrameNanos { backdrop.updates.tryReceive() }
+                // A destroyed Surface may never complete an outstanding copy.
+                // Do not strand the sole consumer or accept a late result on return.
+                val frame = withTimeoutOrNull(450) {
+                    pageBand(browser, density, bottomInset, siteInset, coverWindow, topInset)
+                } ?: return false
                 // Settled scroll and load callbacks can describe the same frame.
                 // Recycle only unpresented copies. RenderThread owns any published pixels.
                 if (band?.matches(frame) == true) frame.pixels.recycle() else {
@@ -139,20 +150,20 @@ internal fun rememberDockBackdrop(
                 }
                 return true
             }
-            // The window owns this conflated channel for the current document.
-            // Ignore stale events queued while a popup or the page was hidden.
-            backdrop.updates.tryReceive()
-            for (attempt in 0..3) {
-                if (refresh()) break
-                if (attempt < 3) delay(48)
-            }
-            // At most one copy and one trailing request. No timer while idle.
-            for (event in backdrop.updates) {
-                delay(22)
-                backdrop.updates.tryReceive()
-                if (!refresh()) {
-                    delay(64)
-                    refresh()
+            // A pause/resume can fit between two compositions and leave all
+            // keys unchanged. Cancel the outstanding copy on pause and start
+            // with a fresh one even if the URL and layout did not change.
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                for (attempt in 0..3) {
+                    if (refresh()) break
+                    if (attempt < 3) delay(48)
+                }
+                // At most one copy and one trailing request. No timer while idle.
+                for (event in backdrop.updates) {
+                    if (!refresh()) {
+                        delay(64)
+                        refresh()
+                    }
                 }
             }
         }

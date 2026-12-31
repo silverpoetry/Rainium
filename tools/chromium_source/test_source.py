@@ -282,6 +282,16 @@ bool SelectionPopupController::ShowSelectionMenu(
             self.assertEqual(new.read_bytes(), icon)
             apply_source.move_renamed_drawables(folder, expected, current)
 
+    def test_desktop_feedback_follows_the_real_launcher_request(self):
+        request = "            WebappsUtils.addShortcutToHomescreen(id, title, icon, isIconAdaptive, shortcutIntent);"
+        delegate = "    private static Delegate sDelegate = new Delegate();"
+        result = apply_source.patch_shortcut_requests(delegate + "\n" + request)
+        self.assertEqual(1, result.count(request))
+        self.assertLess(result.index(request), result.index("sPinObserver = null;"))
+        self.assertLess(result.index("sPinObserver = null;"), result.index("observer.accept(id)"))
+        with self.assertRaises(ValueError):
+            apply_source.patch_shortcut_requests(delegate)
+
     def test_unrecognized_impress_archive_never_reaches_objcopy(self):
         with self.assertRaisesRegex(ValueError, "Unexpected Impress SDK"):
             apply_source.slim_impress(b"unverified", lambda _: self.fail("unexpected strip"))

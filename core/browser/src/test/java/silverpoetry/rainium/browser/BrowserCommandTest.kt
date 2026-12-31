@@ -29,6 +29,18 @@ class BrowserCommandTest {
         assertTrue(SHARE in Toolbar.choices)
     }
 
+    @Test fun desktopShortcutsRequireAReadyPublicPageAndRespectCustomMenus() {
+        assertTrue(context(window).enabled(PIN_DESKTOP))
+        for (blocked in listOf(window.copy(home = true), window.copy(selected = secret), window.copy(loading = true),
+            window.copy(awaitingFirstFrame = true), window.copy(address = "chrome://extensions/"))) {
+            assertFalse(context(blocked).enabled(PIN_DESKTOP))
+        }
+        assertFalse(PIN_DESKTOP in MenuPins().visible(false, BrowsingMode.PRIVATE, true, true))
+        assertEquals(MenuPins(), MenuPins.migrate(MenuPins.defaults - PIN_DESKTOP))
+        val custom = MenuPins.defaults - PIN_DESKTOP - SHARE
+        assertEquals(custom, MenuPins.migrate(custom).items)
+    }
+
     @Test fun printingRequiresReadyContentAndNeverOverwritesCustomMenus() {
         assertTrue(context(window).enabled(PRINT))
         assertTrue(context(window.copy(selected = secret)).enabled(PRINT))
@@ -36,8 +48,8 @@ class BrowserCommandTest {
             window.copy(awaitingFirstFrame = true), window.copy(address = "chrome://extensions/"))) {
             assertFalse(context(blocked).enabled(PRINT))
         }
-        assertTrue(PRINT in MenuPins.migrate(MenuPins.defaults - PRINT - OPEN_FILE).items)
-        assertTrue(OPEN_FILE in MenuPins.migrate(MenuPins.defaults - OPEN_FILE).items)
+        assertTrue(PRINT in MenuPins.migrate(MenuPins.defaults - PIN_DESKTOP - PRINT - OPEN_FILE).items)
+        assertTrue(OPEN_FILE in MenuPins.migrate(MenuPins.defaults - PIN_DESKTOP - OPEN_FILE).items)
         assertTrue(context(window.copy(home = true)).enabled(OPEN_FILE))
         assertEquals(listOf(SITE, DOWNLOADS), MenuPins.migrate(listOf(SITE, DOWNLOADS)).items)
     }

@@ -22,13 +22,14 @@ import top.yukonga.miuix.kmp.blur.progressiveBlur
 import top.yukonga.miuix.kmp.blur.runtimeShaderEffect
 import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
 
-/** Only native scrolling content uses this band. Never capture the web surface a second time. */
+/** Reuse the current scroll layer or the existing webpage strip. Never recapture the window. */
 @Composable
 @OptIn(InternalGraphicsResourceApi::class)
-fun LiquidEdge(source: GlassSource, paper: Color, modifier: Modifier, bottom: Boolean = false) {
+fun LiquidEdge(source: GlassSource, paper: Color, modifier: Modifier, bottom: Boolean = false,
+    webRail: Boolean = false) {
     val strong = LocalStrongGlassBlur.current
     val gradient = if (bottom) BottomRamp else TopRamp
-    val tint = if (bottom) .2f else .32f
+    val tint = if (webRail) .1f else if (bottom) .2f else .32f
     Spacer(modifier.drawBackdrop(
         backdrop = source.layer,
         shape = { RectangleShape },
@@ -39,7 +40,7 @@ fun LiquidEdge(source: GlassSource, paper: Color, modifier: Modifier, bottom: Bo
             // The fade length is independent of status and gesture insets. Keep full
             // coverage behind the title, even on a display with a large cutout.
             val height = size.height.coerceAtLeast(1f)
-            val fade = (if (bottom) 74.dp else 48.dp).toPx().coerceIn(1f, height)
+            val fade = (if (webRail) 24.dp else if (bottom) 74.dp else 48.dp).toPx().coerceIn(1f, height)
             val slope = (if (bottom) -1f else 1f) * downscaleFactor.coerceAtLeast(1f) / fade
             val offset = (if (bottom) 1f else 1f - height / fade) - backdropTextureOrigin.y * slope
             runtimeShaderEffect("RainiumEdgeFade", EdgeFade, "content") {

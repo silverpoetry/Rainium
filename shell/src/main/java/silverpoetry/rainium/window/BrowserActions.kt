@@ -190,6 +190,15 @@ class BrowserActions(
         if (browser.reopen(key)) dismiss()
     }
 
+    internal class DesktopHelp(val settings: Boolean)
+    internal var desktopHelp by mutableStateOf<DesktopHelp?>(null)
+        private set
+
+    fun showDesktopHelp(settings: Boolean) { desktopHelp = DesktopHelp(settings) }
+    internal fun finishDesktopHelp(event: DesktopHelp) {
+        if (desktopHelp === event) desktopHelp = null
+    }
+
     internal class AppFailure(val website: String?, val resolve: (Boolean) -> Unit)
     internal var appFailure by mutableStateOf<AppFailure?>(null)
         private set
@@ -211,6 +220,7 @@ class BrowserActions(
         private set
     private val lastDenied = mutableMapOf<SiteFeature, Long>()
     fun resetSiteNotices() {
+        desktopHelp = null
         appFailure = null
         lastDenied.clear()
         denial = null
@@ -451,6 +461,10 @@ class BrowserActions(
             SHARE -> {
                 shareTarget = checkNotNull(ctx.state.selected) to ctx.state.address
                 panel = SHARE
+            }
+            PIN_DESKTOP -> {
+                shareTarget = checkNotNull(ctx.state.selected) to ctx.state.address
+                panel = command
             }
             PRINT -> return browser.printPage(checkNotNull(ctx.siteKey))
             SITE -> {

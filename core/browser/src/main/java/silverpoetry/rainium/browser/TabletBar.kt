@@ -27,7 +27,7 @@ data class TabletBar(
             // Never displace a saved tool or shrink the host to add a second
             // shortcut. Long-pressing the tab counter also opens a new tab.
             val add = cells.none { it.command == BrowserCommand.NEW_TAB } &&
-                width - leading - actions - 2 * GAP >= minimum + 48
+                width - leading - actions - 2 * GAP >= 160 + tools + 48
             val trailing = actions + if (add) 48 else 0
             val left = leading + if (leading > 0) GAP else 0
             val right = trailing + if (trailing > 0) GAP else 0

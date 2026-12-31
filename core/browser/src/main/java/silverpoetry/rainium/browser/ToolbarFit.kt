@@ -97,7 +97,7 @@ data class ToolbarFit private constructor(
             }
             val gap = if (width < 280) 4 else GAP_DP
             val inner = width - 2 * (side + gap)
-            val pin = choices.firstOrNull { it.id in bar.extensions }
+            val pin = bar.extensions.firstNotNullOfOrNull { id -> choices.firstOrNull { it.id == id } }
             val layout = if (pin == null) bar.dock else bar.dock.withPin()
             val minHost = if (width < 360) 88 else 102
             val capacity = (1 + (inner - minHost) / 48).coerceIn(DockLayout.anchors.size, DockLayout.LIMIT)
@@ -129,7 +129,8 @@ data class ToolbarFit private constructor(
             val capacity = capacity(buttonSpaceDp)
             val slots = bar.slots.mapIndexed { i, entry -> Cell(i, entry, layout?.slots?.get(i)?.zone) }
             return if (slots.size <= capacity) slots to emptyList() else {
-                val priority = listOf(BACK, null, HOME, REFRESH, FORWARD)
+                val priority = if (bar.kind == ToolbarKind.TABLET && !bar.customized)
+                    listOf(BACK, FORWARD, HOME, REFRESH, null) else listOf(BACK, null, HOME, REFRESH, FORWARD)
                 val indices = slots.sortedBy { cell ->
                     val rank = priority.indexOf(cell.command).takeIf { it >= 0 } ?: priority.size
                     when {

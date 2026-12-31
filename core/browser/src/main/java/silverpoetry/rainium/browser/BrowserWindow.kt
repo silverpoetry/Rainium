@@ -124,6 +124,7 @@ interface BrowserWindow : AutoCloseable {
     fun showHome()
     fun transfers(): WebTransfers?
     fun manualDownloads(owner: TabInfo): DownloadSource?
+    fun addToDesktop(key: SiteKey, install: Boolean): Boolean = false
     fun printPage(key: SiteKey): Boolean
     fun siteAction(key: SiteKey, action: SiteAction, result: (SiteActionResult) -> Unit)
     fun siteControls(key: SiteKey, change: Pair<SiteFeature, SiteRule>? = null): SiteControls?

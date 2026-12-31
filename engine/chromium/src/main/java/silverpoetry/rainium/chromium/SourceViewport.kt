@@ -70,6 +70,7 @@ interface SourceTabs {
     fun finishFind()
     fun zoom(): Int
     fun zoomTo(percent: Int): Boolean
+    fun addToDesktop(install: Boolean): Boolean = false
     fun printDocument(): Boolean
     fun pin(key: Int, pinned: Boolean): Boolean
     fun evaluatePage(address: String, script: String, done: Consumer<String?>)
@@ -644,6 +645,9 @@ class SourceViewport(
             override fun close() { finished = true }
         }
     }
+    override fun addToDesktop(key: SiteKey, install: Boolean) = regular() &&
+        SiteKey.from(state.selected, state.address, policy) == key && tabs.addToDesktop(install)
+
     override fun printPage(key: SiteKey) =
         SiteKey.from(state.selected, state.address, policy) == key && tabs.printDocument()
     private fun matchesSite(key: SiteKey) = active && !closed && !state.home &&

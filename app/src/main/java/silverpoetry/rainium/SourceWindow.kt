@@ -23,8 +23,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import silverpoetry.rainium.browser.BrowsingMode
 import silverpoetry.rainium.browser.WindowState
-import silverpoetry.rainium.browser.BrowserCommand
-import silverpoetry.rainium.browser.Toolbar
 import silverpoetry.rainium.browser.ToolbarKind
 import silverpoetry.rainium.chromium.SourceTabs
 import silverpoetry.rainium.chromium.SourceViewport
@@ -46,15 +44,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     private var privateRecents: Boolean? = null
     private val root = host.noBackupFilesDir
     private val home = FileHome(root)
-    // Keep an explicit home action next to the URL. Long-pressing the address
-    // still refreshes. The live Forward animation only expands the history pair.
-    private val toolbar = FileToolbar(root) { kind ->
-        val bar = Toolbar.initial(kind)
-        if (kind != ToolbarKind.PHONE) bar else bar.copy(dock = bar.dock.copy(
-            slots = bar.dock.slots.map {
-                if (it.command == BrowserCommand.REFRESH) it.copy(command = BrowserCommand.HOME) else it
-            }))
-    }
+    private val toolbar = FileToolbar(root)
     @Volatile private var initial: FirstLayout? = null
     init {
         // Overlap disk reads with composing the window. An unreadable / slow store
@@ -173,6 +163,8 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
 
     fun editSharedText(text: String) = commands.editSharedText(text)
     fun dismissOverlays() = commands.dismiss()
+
+    fun showDesktopHelp(settings: Boolean) = commands.showDesktopHelp(settings)
 
     fun showDownloads(privateMode: Boolean) {
         if ((state.selected?.mode == BrowsingMode.PRIVATE) == privateMode) commands.showDownloads()

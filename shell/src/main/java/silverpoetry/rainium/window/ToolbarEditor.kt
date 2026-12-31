@@ -26,7 +26,7 @@ import java.io.IOException
 
 internal enum class ButtonGesture(val label: String) { HOLD("长按"), SWIPE("上滑") }
 
-internal enum class ToolbarSection { BUTTONS, MENU, EXTENSIONS }
+internal enum class ToolbarSection { BUTTONS, MENU }
 
 /** The complete edit source is the persisted toolbar. Projections may be
  * narrower than this window or filtered by privacy context, never a new model. */
@@ -38,17 +38,10 @@ internal fun ToolbarEditor(
     saved: (Toolbar) -> Unit, cancel: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val menu = section != ToolbarSection.BUTTONS
-    val ext = section == ToolbarSection.EXTENSIONS
+    val menu = section == ToolbarSection.MENU
     val phone = initial.kind == ToolbarKind.PHONE
     val dock = !menu && window.floating
-    val title = when {
-        ext -> "固定扩展"
-        menu -> "编辑菜单"
-        dock -> "悬浮底栏"
-        phone -> "手机底栏"
-        else -> "平板顶栏"
-    }
+    val title = if (menu) "编辑菜单" else "编辑工具栏"
     val commands = actions.context()
     val state = commands.state
     val byId = remember(choices) { choices.associateBy { it.id } }
@@ -60,7 +53,7 @@ internal fun ToolbarEditor(
     var gap by remember { mutableIntStateOf(initialGap) }
     var shortcut by remember { mutableStateOf<Pair<BrowserCommand, ButtonGesture>?>(null) }
     var pinDialog by remember { mutableStateOf(false) }
-    var home by remember(section) { mutableStateOf(state.home && !ext) }
+    var home by remember(section) { mutableStateOf(state.home) }
     fun fit(toolbar: Toolbar) = ToolbarFit.measure(toolbar, widthDp, choices, window.floating, window.floatingTop)
     val rail = remember(draft, widthDp, choices, window.floating, window.floatingTop) { fit(draft) }
     fun entries(toolbar: Toolbar): List<MenuEntry?> = if (menu) toolbar.visibleMenu(
@@ -94,7 +87,8 @@ internal fun ToolbarEditor(
         drag.motion.settleNow()
         if (saving) leave = true else if (draft == initial) cancel() else saved(draft)
     }
-    fun commit(next: Toolbar, reverse: Boolean = false, focus: Int = -1) {
+    fun commit(proposed: Toolbar, reverse: Boolean = false, focus: Int = -1, restoring: Boolean = false) {
+        val next = if (restoring || reverse || menu) proposed else proposed.afterEdit(draft, dock)
         if (saving || next == draft) return
         val previous = draft
         arrival = null
@@ -116,7 +110,7 @@ internal fun ToolbarEditor(
                     val added = after.indexOfFirst { it != null && it !in before }
                     arrival = when {
                         focus in after.indices -> ToolArrival(focus, keyboard = true)
-                        added >= 0 && !ext -> ToolArrival(added)
+                        added >= 0 -> ToolArrival(added)
                         else -> null
                     }
                 }
@@ -131,7 +125,7 @@ internal fun ToolbarEditor(
         if (drag.motion.active || saving) return
         picked = -1
         incoming = null
-        if (grouped || !drag.rearrange(slots, entries(next)) { commit(next, reverse) }) commit(next, reverse)
+        if (grouped || !drag.rearrange(slots, entries(next)) { commit(next, reverse, restoring = true) }) commit(next, reverse, restoring = true)
     }
     fun updateMenu(order: List<MenuEntry>, focus: Int = -1) {
         commit(draft.withDisplayedMenu(slots.filterNotNull(), order), focus = focus)
@@ -183,14 +177,8 @@ internal fun ToolbarEditor(
             }
         }
     }
-    val base = Toolbar.initial(draft.kind)
-    val reset = when {
-        menu -> draft.copy(pins = base.pins, menuPositions = emptyList(), menuExtensions = emptyList(),
-            hiddenMenuExtensions = emptySet())
-        dock -> draft.copy(dock = DockLayout(), swipes = base.swipes)
-        else -> draft.copy(buttons = base.buttons, holds = base.holds, swipes = base.swipes, gaps = emptySet(), overflow = emptySet(),
-            pageButtons = emptySet())
-    }
+    val reset = if (menu) draft.copy(pins = MenuPins(), menuPositions = emptyList(),
+        menuExtensions = emptyList(), hiddenMenuExtensions = emptySet()) else draft.resetButtons()
     fun back() {
         when {
             incoming != null -> incoming = null
@@ -229,7 +217,7 @@ internal fun ToolbarEditor(
                 DockWorkspace(draft, rail, commands, actions, online, byId, saving, arrival,
                     { if (arrival === it) arrival = null }, ::fit,
                     commit = { toolbar, focus -> commit(toolbar, focus = focus) }, bind = { key, gesture -> shortcut = key to gesture },
-                    header = header, managePins = if (!phone && customizable) ({ pinDialog = true }) else null)
+                    header = header, managePins = if (customizable) ({ pinDialog = true }) else null)
                 return@Column
             }
             // The navigation row replaces the live top row at the same coordinates.
@@ -242,9 +230,6 @@ internal fun ToolbarEditor(
             }
             Column(Modifier.fillMaxWidth().weight(1f).reorderViewport(viewport).padding(bottom = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (showExtensionPlacement && ext) Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
-                    ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
-                }
                 if (menu) {
                     Surface(Modifier.width(menuWidth(!phone, widthDp.dp)), shape = RoundedCornerShape(24.dp),
                         color = colors.surface) {
@@ -267,7 +252,7 @@ internal fun ToolbarEditor(
                     }) { AvailableCommands(available, !locked, incoming, add) }
                     if (!menu && rail.hidden.isNotEmpty()) HiddenCommands(rail, picked, locked, pick)
                     if (!menu && customizable) FixedExtensions(draft, rail, locked) { pinDialog = true }
-                    if (showExtensionPlacement && !ext) ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
+                    if (showExtensionPlacement) ExtensionPlacement(draft, choices, actions, locked, inToolbar = false) { commit(it) }
                 }
             }
             if (!menu && phone) {
@@ -276,9 +261,9 @@ internal fun ToolbarEditor(
             }
         }
     }
-    if (pinDialog) BrowserDialog({ pinDialog = false }, title = { Text("固定与排序") }, bodyScrolls = true,
+    if (pinDialog) BrowserDialog({ pinDialog = false }, title = { Text("固定到地址栏") }, bodyScrolls = true,
         text = { Column(Modifier.browserVerticalScroll(rememberScrollState())) {
-            ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
+            ExtensionPlacement(draft, choices, actions, locked, inToolbar = true) { commit(it) }
         } }, confirmButton = { Action({ pinDialog = false }) { Text("返回") } })
     shortcut?.let { (button, gesture) ->
         val swipe = gesture == ButtonGesture.SWIPE
@@ -312,11 +297,12 @@ internal fun ToolbarEditor(
 
 @Composable
 private fun ExtensionPlacement(draft: Toolbar, choices: List<ExtensionShortcut>, actions: BrowserActions,
-    saving: Boolean, commit: (Toolbar) -> Unit) {
-    val ids = (choices.map { it.id } + draft.extensions + draft.menuExtensions).distinct()
+    saving: Boolean, inToolbar: Boolean, commit: (Toolbar) -> Unit) {
+    val saved = if (inToolbar) draft.extensions else draft.menuExtensions
+    val ids = (choices.map { it.id } + saved).distinct()
     if (ids.isEmpty()) return
     val phone = draft.kind == ToolbarKind.PHONE
-    Text("固定扩展", Modifier.padding(8.dp), style = MaterialTheme.typography.titleMedium)
+    if (!inToolbar) Text("网页菜单中的扩展", Modifier.padding(8.dp), style = MaterialTheme.typography.titleMedium)
     Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
             for (id in ids) key(id) {
@@ -331,10 +317,14 @@ private fun ExtensionPlacement(draft: Toolbar, choices: List<ExtensionShortcut>,
                         Text(extension?.title ?: "暂不可用的扩展", Modifier.padding(vertical = 6.dp),
                             style = MaterialTheme.typography.titleSmall, maxLines = 2,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CategoryChip("地址栏", pinned,
-                                enabled = !saving && (pinned || (extension != null && (phone || draft.extensions.size < draft.kind.extensionLimit)))) { commit(draft.toggleExtension(id)) }
-                            CategoryChip("网页菜单", inMenu,
+                        if (inToolbar) {
+                            CategoryChip(if (pinned) "已固定" else "固定到地址栏", pinned,
+                                enabled = !saving && (pinned || (extension != null &&
+                                    (phone || draft.extensions.size < draft.kind.extensionLimit)))) {
+                                commit(draft.toggleExtension(id))
+                            }
+                        } else {
+                            CategoryChip(if (inMenu) "已显示" else "显示在菜单", inMenu,
                                 enabled = !saving && (inMenu || extension != null)) {
                                 commit(draft.withDefaultActions(choices.mapTo(linkedSetOf()) { it.id }).toggleMenuExtension(id))
                             }

@@ -103,10 +103,16 @@ internal fun pageEdge(browser: BrowserViewport, state: WindowState, allowed: Boo
                 // A non-HTML document may never supply page edges. Release
                 // the transient backdrop after the bounded paint retries.
                 footer.interrupt()
+                // Bitmap readback remains valid for pages without DOM edges.
+                backdropUpdates.trySend(Unit)
                 if (!state.loading) exhausted = true
             }
             refresh()
             var trailing = 0
+            // Input, foreground and first paint often precede the site's
+            // response. One quiet trailing read catches delayed DOM updates.
+            // New signals share the same reader and restart this deadline.
+            var settle = true
             while (true) {
                 // Confirm a single lasting change even if the site stops painting.
                 // Bound trailing work so an idle page never starts a polling loop.
@@ -114,9 +120,14 @@ internal fun pageEdge(browser: BrowserViewport, state: WindowState, allowed: Boo
                     delay(52)
                     trailing = if (frames.tryReceive().isSuccess) 0 else trailing + 1
                 } else {
-                    frames.receive()
-                    delay(48)
-                    frames.tryReceive()
+                    if (settle && withTimeoutOrNull(560) { frames.receive() } == null) {
+                        settle = false
+                    } else {
+                        if (!settle) frames.receive()
+                        settle = true
+                        delay(48)
+                        frames.tryReceive()
+                    }
                     trailing = 0
                 }
                 refresh()

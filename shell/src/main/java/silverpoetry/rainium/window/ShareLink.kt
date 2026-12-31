@@ -3,8 +3,8 @@ package silverpoetry.rainium.window
 import silverpoetry.rainium.design.browserVerticalScroll
 import silverpoetry.rainium.design.ActionStyle
 import silverpoetry.rainium.design.BrowserButton
-import silverpoetry.rainium.design.BrowserField
-import silverpoetry.rainium.design.BrowserDialog
+import androidx.compose.foundation.clickable
+import silverpoetry.rainium.browser.BrowserCommand
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -20,7 +20,7 @@ import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
-import silverpoetry.rainium.platform.ShareTools
+import silverpoetry.rainium.scanner.ShareCode
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,12 +30,9 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ShareLink(url: String, privateMode: Boolean, dismiss: () -> Unit, title: String? = null) {
+internal fun ShareLink(url: String, privateMode: Boolean, dismiss: () -> Unit, desktop: (() -> Unit)? = null) {
     val context = LocalContext.current
-    val tools = context.applicationContext as? ShareTools
-    val desktop = remember(tools, privateMode) { !privateMode && tools?.canPin() == true }
     var showCode by remember(url) { mutableStateOf(false) }
-    var pin by remember(url) { mutableStateOf(false) }
     var error by remember(url) { mutableStateOf<String?>(null) }
     AdaptivePanel("分享链接", dismiss) {
         Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()).padding(horizontal = 24.dp)
@@ -46,7 +43,7 @@ internal fun ShareLink(url: String, privateMode: Boolean, dismiss: () -> Unit, t
                 Text(url, Modifier.fillMaxWidth().heightIn(max = 160.dp).browserVerticalScroll(rememberScrollState())
                     .padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             }
-            if (tools != null) {
+            Column(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TextButton(onClick = { showCode = !showCode }) {
@@ -54,7 +51,7 @@ internal fun ShareLink(url: String, privateMode: Boolean, dismiss: () -> Unit, t
                         Spacer(Modifier.width(6.dp))
                         Text(if (showCode) "收起二维码" else "二维码")
                     }
-                    if (desktop) TextButton(onClick = { pin = true }) {
+                    if (desktop != null) TextButton(onClick = desktop) {
                         Icon(Icons.Outlined.AddToHomeScreen, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("添加到桌面")
@@ -63,7 +60,7 @@ internal fun ShareLink(url: String, privateMode: Boolean, dismiss: () -> Unit, t
                 if (showCode) {
                     var ready by remember(url) { mutableStateOf(false) }
                     val image by produceState<android.graphics.Bitmap?>(null, url) {
-                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { tools.qrCode(url) }
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ShareCode.bitmap(url) }
                         ready = true
                     }
                     val code = image
@@ -71,25 +68,6 @@ internal fun ShareLink(url: String, privateMode: Boolean, dismiss: () -> Unit, t
                         Modifier.align(Alignment.CenterHorizontally).sizeIn(maxWidth = 300.dp, maxHeight = 300.dp)
                             .fillMaxWidth().aspectRatio(1f), filterQuality = FilterQuality.None)
                     else if (ready) Text("链接太长，无法生成可扫描的二维码。请复制链接。")
-                }
-                if (pin) {
-                    val host = silverpoetry.rainium.address.WebAddress.parse(url)?.authority.orEmpty()
-                    var label by remember { mutableStateOf(title.orEmpty().ifBlank { host }.take(48)) }
-                    BrowserDialog(onDismissRequest = { pin = false }, title = { Text("添加到系统桌面") },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("桌面会保存此链接，点击后会在普通标签打开 $host。")
-                                BrowserField(label, { label = it.take(48) }, Modifier.fillMaxWidth(), label = "名称", singleLine = true)
-                            }
-                        },
-                        confirmButton = {
-                            Action(enabled = label.isNotBlank(), onClick = {
-                                pin = false
-                                if (tools.requestPin(label, url, null)) dismiss()
-                                else error = "桌面未接受添加请求。"
-                            }) { Text("继续") }
-                        },
-                        dismissButton = { Action(onClick = { pin = false }) { Text("取消") } })
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -119,4 +97,43 @@ internal fun ShareLink(url: String, privateMode: Boolean, dismiss: () -> Unit, t
             }
         }
     }
+}
+
+@Composable
+internal fun DesktopPanel(dismiss: () -> Unit, add: (Boolean) -> Unit) {
+    AdaptivePanel("添加到桌面", dismiss) {
+        Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            Text("添加到桌面", Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.titleLarge)
+            DesktopOption(BrowserCommand.PIN_DESKTOP, "创建快捷方式", "用浏览器打开这个网页") { add(false) }
+            DesktopOption(BrowserCommand.DESKTOP, "安装网页应用", "在独立窗口中打开网站") { add(true) }
+        }
+    }
+}
+
+@Composable
+private fun DesktopOption(icon: BrowserCommand, title: String, hint: String, choose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = choose).padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        ToolbarGlyph(icon, modifier = Modifier.size(24.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+internal fun openShortcutSettings(context: android.content.Context) {
+    val permissions = Intent("miui.intent.action.APP_PERM_EDITOR").setPackage("com.miui.securitycenter")
+        .putExtra("extra_pkgname", context.packageName)
+    val details = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        android.net.Uri.fromParts("package", context.packageName, null))
+    for (intent in listOf(permissions, details)) {
+        try {
+            context.startActivity(intent)
+            return
+        } catch (_: ActivityNotFoundException) {
+        } catch (_: SecurityException) { }
+    }
+    Toast.makeText(context, "请在系统设置里查看应用权限", Toast.LENGTH_SHORT).show()
 }

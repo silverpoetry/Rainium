@@ -7,24 +7,21 @@ import silverpoetry.rainium.browser.*
 import java.io.File
 import java.io.IOException
 
-/** Separate files prevent a compact-window edit from overwriting the wide layout. */
-class FileToolbar(
-    private val root: File,
-    private val initial: (ToolbarKind) -> Toolbar = { Toolbar.initial(it) },
-) : ToolbarStore {
-    private fun file(kind: ToolbarKind) = AtomicFile(File(root, "toolbar-" + kind.name.lowercase() + ".json"))
+/** One atomic record. Legacy files remain intact until the first shared
+ * edit and are never consulted again once the new record exists. */
+class FileToolbar(private val root: File) : ToolbarStore {
+    private val target = AtomicFile(File(root, "toolbar.json"))
 
-    override fun read(kind: ToolbarKind): Toolbar = synchronized(lock) {
-        val target = file(kind)
+    private fun readFile(file: AtomicFile, legacy: ToolbarKind? = null): Toolbar? {
         try {
-            val json = target.openRead().use {
+            val json = file.openRead().use {
                 require(it.channel.size() in 1..8192L)
                 JSONObject(it.readBytes().toString(Charsets.UTF_8))
             }
-            LayoutCodec.toolbar(json, kind)
+            return LayoutCodec.toolbar(json, legacy ?: ToolbarKind.valueOf(json.getString("placement")))
         } catch (missing: java.io.FileNotFoundException) {
-            if (target.baseFile.exists()) throw missing
-            initial(kind)
+            if (file.baseFile.exists()) throw missing
+            return null
         } catch (invalid: JSONException) {
             throw IOException("Unreadable toolbar", invalid)
         } catch (invalid: IllegalArgumentException) {
@@ -32,11 +29,19 @@ class FileToolbar(
         }
     }
 
+    private fun current(): Toolbar = readFile(target) ?: sharedToolbar(
+        ToolbarKind.entries.mapNotNull { kind ->
+            val old = AtomicFile(File(root, "toolbar-" + kind.name.lowercase() + ".json"))
+            readFile(old, kind)?.let { old.baseFile.lastModified() to it }
+        }.sortedByDescending { it.first }.map { it.second }
+    )
+
+    override fun read(kind: ToolbarKind): Toolbar = synchronized(lock) { current().forPlacement(kind) }
+
     override fun write(toolbar: Toolbar) = synchronized(lock) {
-        if (file(toolbar.kind).baseFile.exists()) read(toolbar.kind)
-        val bytes = LayoutCodec.toolbar(toolbar).toString().toByteArray()
+        current() // Do not overwrite an unreadable layout.
+        val bytes = LayoutCodec.toolbar(toolbar).put("placement", toolbar.kind.name).toString().toByteArray()
         if (bytes.size > 8192) throw IOException("Toolbar settings are too large")
-        val target = file(toolbar.kind)
         val output = target.startWrite()
         try {
             output.write(bytes)

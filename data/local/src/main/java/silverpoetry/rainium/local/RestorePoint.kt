@@ -158,7 +158,7 @@ internal class RestorePoint(
         private val shortcut = Regex("shortcut-icons/[a-f0-9]{64}[.]png")
         private val photo = Regex("wallpapers/[a-f0-9]{32}[.]jpg")
         private val icon = Regex("engine-icons/[a-f0-9]{64}[.]png")
-        private val toolbars = setOf("toolbar-phone.json", "toolbar-tablet.json")
+        private val toolbars = setOf("toolbar.json", "toolbar-phone.json", "toolbar-tablet.json")
         fun pending(root: File) = File(root, NAME).exists() || File(root, "$NAME.bak").exists()
     }
 }

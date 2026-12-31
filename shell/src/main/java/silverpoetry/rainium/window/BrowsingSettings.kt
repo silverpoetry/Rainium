@@ -34,11 +34,14 @@ internal fun PlayerSettings(options: BrowserPreferences, close: () -> Unit, safe
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
         val miuix = LocalMiuix.current
         val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+        val corners = rememberWindowCorners()
         Surface(Modifier.fillMaxSize().then(if (miuix) Modifier else Modifier.graphicsLayer {
             alpha = .38f * motion.progress
         }).clickable(onClick = motion::close, indication = null, interactionSource = null),
             color = if (miuix) Color.Transparent else colors.scrim) {}
         Surface(Modifier.widthIn(max = 480.dp).fillMaxSize().graphicsLayer {
+            shape = corners
+            clip = motion.progress < 1f
             translationX = (1f - motion.progress) * size.width *
                 if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else -1f
         }.blockMovingTouches(motion.closing).semantics { paneTitle = title },

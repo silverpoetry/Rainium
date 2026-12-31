@@ -9,7 +9,7 @@ enum class BrowserCommand(val key: String) {
     BOOKMARKS("bookmarks"), SAVE_BOOKMARK("save-bookmark"),
     EXTENSIONS("extensions"), SHARE("share"), PRINT("print"), OPEN_FILE("open-file"),
     DOWNLOADS("downloads"), DESKTOP("desktop"), FIND("find"), TEXT_SIZE("text-size"),
-    VIDEOS("videos"), PIN_HOME("pin-home"),
+    VIDEOS("videos"), PIN_HOME("pin-home"), PIN_DESKTOP("pin-desktop"),
     SEARCH_SETTINGS("search-settings"), DIAGNOSTICS("diagnostics");
 
     companion object {
@@ -30,7 +30,7 @@ data class PrivateVisibility(
     fun permits(command: BrowserCommand) = when (command) {
         BrowserCommand.BOOKMARKS -> bookmarks
         BrowserCommand.HISTORY -> history
-        BrowserCommand.SAVE_BOOKMARK, BrowserCommand.PIN_HOME -> false
+        BrowserCommand.SAVE_BOOKMARK, BrowserCommand.PIN_HOME, BrowserCommand.PIN_DESKTOP -> false
         else -> true
     }
 
@@ -80,6 +80,8 @@ class CommandContext(
             BrowserCommand.DESKTOP -> selected != null && desktop != null && !home && !loading && !extensionManager
             BrowserCommand.FIND, BrowserCommand.TEXT_SIZE, BrowserCommand.VIDEOS ->
                 !home && failure == null && !extensionManager && selected != null && pageAllowed
+            BrowserCommand.PIN_DESKTOP -> mode == BrowsingMode.REGULAR && enabled(BrowserCommand.PRINT) &&
+                enabled(BrowserCommand.SHARE)
             BrowserCommand.PIN_HOME -> mode == BrowsingMode.REGULAR && enabled(BrowserCommand.SHARE)
             BrowserCommand.MENU -> policy != NavigationPolicy.OFFLINE
             BrowserCommand.NEW_TAB, BrowserCommand.NEW_PRIVATE, BrowserCommand.HOME,

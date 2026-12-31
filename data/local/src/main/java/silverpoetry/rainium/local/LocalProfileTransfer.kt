@@ -34,11 +34,9 @@ class LocalProfileTransfer(
                 keys.forEach { change.remove(it.key) }
                 if (!change.commit() || keys.any { options.contains(it.key) }) throw IOException("Options reset failed")
             }
-            ResetGroup.PHONE, ResetGroup.TABLET -> {
-                val kind = if (group == ResetGroup.PHONE) ToolbarKind.PHONE else ToolbarKind.TABLET
-                val initial = Toolbar.initial(kind)
-                bars.write(initial)
-                check(bars.read(kind) == initial)
+            ResetGroup.TOOLBAR -> {
+                bars.write(Toolbar.standard(ToolbarKind.PHONE))
+                ToolbarKind.entries.forEach { check(bars.read(it) == Toolbar.standard(it)) }
             }
             ResetGroup.HOME, ResetGroup.CLOCK, ResetGroup.WALLPAPER -> home.reset(group)
             ResetGroup.SEARCH -> {
@@ -144,9 +142,10 @@ class LocalProfileTransfer(
                                 home.write(layout, photos, snapshot.shortcuts)
                                 check(home.read() == layout)
                             }
-                            if (BackupSection.TOOLBARS in selected) requireNotNull(snapshot.bars).forEach {
-                                bars.write(it)
-                                check(bars.read(it.kind) == it)
+                            if (BackupSection.TOOLBARS in selected) {
+                                val shared = sharedToolbar(requireNotNull(snapshot.bars))
+                                bars.write(shared)
+                                check(bars.read(shared.kind) == shared)
                             }
                             if (BackupSection.SEARCH in selected) saveSearch(snapshot)
                             if (BackupSection.OPTIONS in selected) recovery.commitOptions(requireNotNull(snapshot.options))

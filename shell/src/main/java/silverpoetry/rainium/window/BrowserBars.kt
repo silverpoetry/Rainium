@@ -60,6 +60,7 @@ internal val BrowserCommand.label: String get() = when (this) {
     TEXT_SIZE -> "网页缩放"
     VIDEOS -> "本页视频"
     PIN_HOME -> "添加到主页"
+    PIN_DESKTOP -> "添加到桌面"
     DIAGNOSTICS -> "关于与诊断"
 }
 

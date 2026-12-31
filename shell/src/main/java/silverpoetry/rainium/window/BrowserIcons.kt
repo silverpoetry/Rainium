@@ -48,6 +48,7 @@ private val BrowserCommand.glyph: Int get() = when (this) {
     TEXT_SIZE -> R.drawable.ic_zoom_in
     VIDEOS -> R.drawable.ic_playback
     PIN_HOME -> R.drawable.ic_add_home
+    PIN_DESKTOP -> R.drawable.ic_add_desktop
     DIAGNOSTICS -> R.drawable.ic_info
 }
 

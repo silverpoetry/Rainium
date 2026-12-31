@@ -600,7 +600,11 @@ public final class ChromiumHost implements SourceTabs {
         WebContents page = currentPage();
         if (page != null && mActive) {
             mPort.presentFrame(page);
-            if (mViewport != null) mViewport.pageFrame();
+            // Returning to a retained surface can expose its old buffer until
+            // the renderer presents the first visible frame. Recheck then.
+            visual(ok -> {
+                if (ok && mViewport != null) mViewport.pageFrame();
+            });
         }
     }
 
@@ -947,6 +951,59 @@ public final class ChromiumHost implements SourceTabs {
         if (page == null) return false;
         HostZoomMap.setZoomLevel(page, Math.log(percent / 100.0) / Math.log(1.2));
         return true;
+    }
+
+    // HyperOS can silently refuse a request after Android returns true. Only
+    // check the confirmed id, once, and only offer help on the originating page.
+    private void watchDesktopPin(Tab tab) {
+        if (!"Xiaomi".equalsIgnoreCase(android.os.Build.MANUFACTURER)) return;
+        var owner = new java.lang.ref.WeakReference<>(this);
+        int key = tab.getId();
+        String address = tab.getUrl().getSpec();
+        org.chromium.chrome.browser.ShortcutHelper.observeNextPin(id -> {
+            ChromiumHost host = owner.get();
+            if (host == null) return;
+            host.mRoot.postDelayed(() -> org.chromium.base.task.PostTask.postTask(
+                    org.chromium.base.task.TaskTraits.USER_VISIBLE_MAY_BLOCK, () -> {
+                var app = host.mActivity.getApplicationContext();
+                var manager = app.getSystemService(android.content.pm.ShortcutManager.class);
+                if (manager == null) return;
+                try {
+                    for (var item : manager.getPinnedShortcuts()) {
+                        if (id.equals(item.getId())) return;
+                    }
+                } catch (IllegalStateException | SecurityException ignored) {
+                    return;
+                }
+                host.mRoot.post(() -> {
+                    Tab current = host.current();
+                    if (host.mActive && current != null && !current.isOffTheRecord()
+                            && current.getId() == key && address.equals(current.getUrl().getSpec())
+                            && host.mActivity.hasWindowFocus() && !host.mActivity.isDestroyed()) {
+                        host.mWindow.showDesktopHelp(true);
+                    }
+                });
+            }), 2600);
+        });
+    }
+
+    @Override public boolean addToDesktop(boolean install) {
+        Tab tab = current();
+        if (tab == null || tab.isOffTheRecord() || currentPage() == null || tab.isShowingErrorPage()) {
+            return false;
+        }
+        String scheme = tab.getUrl().getScheme();
+        if (!"https".equals(scheme) && !"http".equals(scheme)) return false;
+        var window = mPort.window();
+        var dialogs = window.getModalDialogManager();
+        if (dialogs == null || mActivity.isFinishing() || mActivity.isDestroyed()) return false;
+        if (!org.chromium.components.webapps.WebappsUtils.isAddToHomeIntentSupported()) return false;
+        watchDesktopPin(tab);
+        // Keep URL shortcuts distinct from Chromium's standalone install flow.
+        return org.chromium.chrome.browser.webapps.AppInstallMenuHandler.doAddToHomescreen(
+                mActivity, window, dialogs, tab,
+                install ? org.chromium.chrome.browser.banners.AppMenuVerbiage.APP_MENU_OPTION_INSTALL
+                        : org.chromium.chrome.browser.banners.AppMenuVerbiage.APP_MENU_OPTION_ADD_TO_HOMESCREEN);
     }
 
     @Override public boolean printDocument() {

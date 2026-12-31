@@ -74,7 +74,7 @@ import silverpoetry.rainium.feature.search.SearchModel
 import silverpoetry.rainium.feature.search.SearchSettings
 import silverpoetry.rainium.search.*
 
-private enum class BottomNotice { COPY, PERMISSION, APP_LINK, NETWORK, UNDO, DOWNLOAD, EXTENSION, SESSION, UPDATE, STORE_UPDATES }
+private enum class BottomNotice { COPY, PERMISSION, DESKTOP_HELP, APP_LINK, NETWORK, UNDO, DOWNLOAD, EXTENSION, SESSION, UPDATE, STORE_UPDATES }
 
 // Keep the exiting page bound to its own model. A second tap can open another editor
 // before the first exit finishes, even when both edit the same physical toolbar.
@@ -198,7 +198,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { toolbarStore.write(next) }
-                bars[next.kind] = next
+                bars.putAll(next.placements())
             } catch (_: IOException) {
                 barError = "保存失败，原设置已保留"
             } finally { writingBar = false }
@@ -496,7 +496,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val wide = window.tablet
             val menuAnchor = rememberToolbarPopupAnchor()
             val kind = window.kind
-            val defaultBar = remember(kind) { Toolbar.initial(kind) }
+            val defaultBar = remember(kind) { Toolbar.standard(kind) }
             val bar = bars[kind] ?: defaultBar
             val editor = homeEdit
             val homeCommands = if (editor != null && homeStore != null) {
@@ -672,6 +672,11 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 }
                 actions.finishDenial(denied, edit = false)
             }
+            val desktopHelp = actions.desktopHelp
+            if (desktopHelp != null) LaunchedEffect(desktopHelp) {
+                kotlinx.coroutines.delay(7500)
+                actions.finishDesktopHelp(desktopHelp)
+            }
             val failedApp = actions.appFailure
             if (failedApp != null) LaunchedEffect(failedApp, canOverlay, editing, state.webSelection) {
                 if (canOverlay && !editing && state.webSelection == null) {
@@ -688,6 +693,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 imeVisible -> null
                 denied != null && denied.site == commands.siteKey && denied.document == state.documentEpoch ->
                     BottomNotice.PERMISSION
+                mode == BrowsingMode.REGULAR && desktopHelp != null -> BottomNotice.DESKTOP_HELP
                 mode == BrowsingMode.REGULAR && actions.pendingUndo != null -> BottomNotice.UNDO
                 mode == BrowsingMode.REGULAR && actions.hasDownloadResult -> BottomNotice.DOWNLOAD
                 online && !preparing && !webIme && network == null && state.storeNotice() ->
@@ -789,6 +795,18 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             // Share one root-offset subscription with the glass. No DOM probes
             // or additional bitmaps are needed to identify the scroll owner.
             val glassUpdates = if (pageBackdrop && !state.showProgress) glass?.updates else null
+            // Nested scrollers, maps and JS-driven drags can repaint the page
+            // without changing Chromium's root scroll offset. Observe the input
+            // stream independently, including while auto-hide is disabled.
+            // A conflated signal never consumes a gesture or moves the toolbar.
+            val paintMotion = remember(glassUpdates) {
+                if (glassUpdates == null) Modifier else Modifier.motionEventSpy { event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                            glassUpdates.trySend(Unit)
+                    }
+                }
+            }
             val trackBar = !gestureDriven && collapsible
             val followRoot = dock && dockMotion != null && collapsible
             val observe = samplePage && (trackBar || followRoot || glassUpdates != null)
@@ -835,6 +853,19 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                             // web surface starts below it and the popup may sample a different area.
                             Spacer(Modifier.matchParentSize().glassSource(bandGlass).background(colors.surface))
                         } else if (topGlass && !enteringTab) {
+                            // Include the gaps between floating controls. Paint
+                            // through the real rail height, including tab rows
+                            // and cutouts, without moving or intercepting HTML.
+                            glass?.source?.let { source ->
+                                silverpoetry.rainium.design.LiquidEdge(source, edge?.top ?: colors.surface,
+                                    Modifier.matchParentSize().layout { measurable, constraints ->
+                                        val h = constraints.maxHeight
+                                        val w = constraints.maxWidth
+                                        val strip = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(
+                                            w, h + 10.dp.roundToPx()))
+                                        layout(w, h) { strip.place(0, 0) }
+                                    }, webRail = true)
+                            }
                             StatusLegibility(statusHeight, edge?.top, darkStatusIcons)
                         }
                         Column(Modifier.fillMaxWidth().windowInsetsPadding(statusInset.only(WindowInsetsSides.Top))) {
@@ -862,7 +893,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { previews.viewport = it.boundsInRoot() }, contentAlignment = Alignment.Center) {
-                    AndroidView(factory = { browser.view }, modifier = Modifier.fillMaxSize().then(drag)
+                    AndroidView(factory = { browser.view }, modifier = Modifier.fillMaxSize().then(paintMotion).then(drag)
                         // A SurfaceView punches through the window background.
                         // Keep its compositor running, but do not expose its old
                         // buffer through the home while waiting for the new frame.
@@ -958,6 +989,17 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                     }
                                 }
                             }
+                            BottomNotice.DESKTOP_HELP -> desktopHelp?.let { event -> key(event) {
+                                silverpoetry.rainium.design.MiuixActionMessage(
+                                    if (event.settings) "未添加到桌面，请检查快捷方式权限" else "暂时无法添加到桌面",
+                                    null, if (event.settings) "设置" else null, 6200, placement,
+                                    onAction = {
+                                        actions.finishDesktopHelp(event)
+                                        if (event.settings) openShortcutSettings(context)
+                                    },
+                                    onDismiss = { actions.finishDesktopHelp(event) },
+                                )
+                            } }
                             BottomNotice.APP_LINK -> failedApp?.let { event -> key(event) {
                                 val position = if (webIme) placement.imePadding() else placement
                                 silverpoetry.rainium.design.MiuixActionMessage(
@@ -1219,7 +1261,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
         key(page) {
             ToolbarEditor(page.initial, toolbarStore, page.section, choices, actions, page.gap,
                 window, toolbarWidth, online, {
-                if (barPage === page) bars[it.kind] = it
+                if (barPage === page) bars.putAll(it.placements())
                 page.visible = false
             }, { page.visible = false })
         }
@@ -1241,6 +1283,19 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     when (actions.panel) {
         DIAGNOSTICS -> AboutRainium(actions.chromiumVersion, actions::dismiss)
         TABS -> if (overview != null) TabOverview(browser, state, actions, previews, playerWindow, window.tablet, overview)
+        PIN_DESKTOP -> {
+            val target = actions.shareTarget
+            val site = commands.siteKey
+            if (site != null && target != null && commands.enabled(PIN_DESKTOP) &&
+                target.first == state.selected && target.second == state.address) {
+                DesktopPanel(actions::dismiss) { install ->
+                    if (actions.panel == PIN_DESKTOP) {
+                        actions.dismiss()
+                        if (!browser.addToDesktop(site, install)) actions.showDesktopHelp(false)
+                    }
+                }
+            } else LaunchedEffect(Unit) { actions.dismiss() }
+        }
         PIN_HOME -> LaunchedEffect(state.selected, state.address) {
             if (commands.enabled(PIN_HOME)) homePins?.add(state.title, state.address)
             actions.dismiss()
@@ -1263,7 +1318,9 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val target = actions.shareTarget
             if (target != null && commands.enabled(SHARE) && target.first == state.selected && target.second == state.address) {
                 ShareLink(actions.sharedLink ?: target.second, mode == BrowsingMode.PRIVATE, actions::dismiss,
-                    state.title.takeIf { actions.sharedLink == null })
+                    if (actions.sharedLink == null && commands.enabled(PIN_DESKTOP)) {
+                        { actions.run(PIN_DESKTOP) }
+                    } else null)
             } else LaunchedEffect(Unit) { actions.dismiss() }
         }
         SITE -> {

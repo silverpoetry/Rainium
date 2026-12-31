@@ -1,7 +1,14 @@
 package silverpoetry.rainium.window
 
 import androidx.compose.animation.core.*
+import android.os.Build
+import android.view.RoundedCorner
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,10 +98,31 @@ internal fun rememberPageMotion(visible: Boolean): PageMotion? {
     return motion
 }
 
+/** Read the display once per configuration. Only the moving sheet is
+ * clipped. A settled page still fills split windows and square corners. */
+@Composable
+internal fun rememberWindowCorners(): RoundedCornerShape {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val config = LocalConfiguration.current
+    return remember(view, density, config) {
+        val insets = view.rootWindowInsets
+        val radius = if (Build.VERSION.SDK_INT >= 31 && insets != null) {
+            maxOf(insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0,
+                insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0,
+                insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0,
+                insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0)
+        } else 0
+        // A uniform radius keeps the animation on the round-rect outline path.
+        RoundedCornerShape(if (radius > 0) radius.toFloat() else with(density) { 24.dp.toPx() })
+    }
+}
+
 @Composable
 internal fun PageSlide(motion: PageMotion, visible: Boolean, modifier: Modifier = Modifier,
                        content: @Composable () -> Unit) {
     val sign = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+    val corners = rememberWindowCorners()
     val hidden = !visible || !motion.entered
     Box(Modifier.fillMaxSize()) {
         // Only layer properties change on each frame. The scrim has a single opaque primitive.
@@ -105,6 +133,8 @@ internal fun PageSlide(motion: PageMotion, visible: Boolean, modifier: Modifier 
         }.background(Color.Black))
         Box(Modifier.fillMaxSize().graphicsLayer {
             translationX = (sign * size.width * (1f - motion.progress)).roundToInt().toFloat()
+            shape = corners
+            clip = translationX != 0f
         }.then(modifier).blockMovingTouches(!visible)
             .then(if (hidden) Modifier.clearAndSetSemantics {} else Modifier)) { content() }
     }
