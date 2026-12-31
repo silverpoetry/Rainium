@@ -1,6 +1,5 @@
 package silverpoetry.rainium.source;
 
-import org.chromium.chrome.browser.download.DownloadController;
 import org.chromium.chrome.browser.download.DownloadDialogBridge;
 import org.chromium.chrome.browser.download.DownloadPromptStatus;
 import org.chromium.components.download.DownloadCollectionBridge;
@@ -163,22 +162,32 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
             answer.accept(-1, "");
             return () -> {};
         }
-        boolean warnForFileType = !"open".equals(kind) && DownloadController.warnForFileType(filename);
         return mHost.shell().requestDownloadTarget(kind, filename, bytes, locations, selected,
-                incognito, warnForFileType, answer);
+                incognito, answer);
     }
 
-    @Override public @Nullable Boolean askBeforeSaving() {
+    @Override public @Nullable Boolean askBeforeSaving(boolean external) {
         if (mHost == null) return null;
         Profile profile = ProfileManager.getLastUsedRegularProfile();
         if (DownloadDialogBridge.isLocationDialogManaged(profile)) return null;
-        return DownloadDialogBridge.getPromptForDownloadAndroid(profile) != DownloadPromptStatus.DONT_SHOW;
+        int status = DownloadDialogBridge.getPromptForDownloadAndroid(profile);
+        // Existing users who never chose a preference must not start sending
+        // links to another app silently when direct local saving becomes default.
+        return external ? status != DownloadPromptStatus.DONT_SHOW
+                        : status == DownloadPromptStatus.SHOW_PREFERENCE;
     }
 
     @Override public void setAskBeforeSaving(boolean enabled) {
-        if (askBeforeSaving() == null) return;
-        DownloadDialogBridge.setPromptForDownloadAndroid(ProfileManager.getLastUsedRegularProfile(),
-                enabled ? DownloadPromptStatus.SHOW_PREFERENCE : DownloadPromptStatus.DONT_SHOW);
+        setDownloadPrompt(enabled ? DownloadPromptStatus.SHOW_PREFERENCE : DownloadPromptStatus.DONT_SHOW);
+    }
+
+    @Override public void resetDownloadPrompt() {
+        setDownloadPrompt(DownloadPromptStatus.SHOW_INITIAL);
+    }
+
+    private void setDownloadPrompt(@DownloadPromptStatus int status) {
+        if (askBeforeSaving(false) == null) return;
+        DownloadDialogBridge.setPromptForDownloadAndroid(ProfileManager.getLastUsedRegularProfile(), status);
     }
 
     private final WindowPicture mPicture = new WindowPicture(this);

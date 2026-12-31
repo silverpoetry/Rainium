@@ -42,22 +42,23 @@ internal fun DownloadPreferences() {
     SettingLink("下载位置", location.label, R.drawable.ic_folder) { choose = true }
     if (choose) DownloadLocations(folders, location, { location = it }, { choose = false })
     val host = context as? DownloadPromptHost
-    var ask by remember(host) { mutableStateOf(host?.askBeforeSaving()) }
+    val external = target is DownloadTarget.App
+    var ask by remember(host, target) { mutableStateOf(host?.askBeforeSaving(external)) }
     if (host != null) SettingsToggle("每次下载前询问",
         when {
             ask == null -> "由浏览器策略管理"
             target is DownloadTarget.App -> if (ask == true) "把下载链接发给第三方下载器前，先让你确认。"
                 else "点击下载会直接把完整链接发给第三方下载器。链接可能包含临时凭证。"
             target == DownloadTarget.System -> "仅适用于 Rainium 和第三方下载器。系统下载仍需确认。"
-            else -> "确认文件名和位置后继续下载。等待确认时可能会接收部分数据。"
+            else -> "每次下载时选择文件名和保存位置"
         },
         ask == true, enabled = ask != null) {
         host.setAskBeforeSaving(it)
-        ask = host.askBeforeSaving()
+        ask = host.askBeforeSaving(external)
     }
     if (target == DownloadTarget.Rainium) {
         var confirmFileTypes by remember(folders) { mutableStateOf(folders.confirmFileTypes) }
-        SettingsToggle("下载后再次确认", "安装包等需要提醒的文件下载完成后，需在下载页点「确认保存」", confirmFileTypes) {
+        SettingsToggle("保存前确认文件来源", "下载安装包、脚本等文件后，需在下载页点「确认保存」", confirmFileTypes) {
             folders.confirmFileTypes = it
             confirmFileTypes = folders.confirmFileTypes
         }

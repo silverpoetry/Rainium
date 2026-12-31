@@ -47,6 +47,7 @@ object DownloadNotifications {
 
 /** Backed directly by the active Chromium profile. Null means managed or unavailable. */
 interface DownloadPromptHost {
-    fun askBeforeSaving(): Boolean?
+    fun askBeforeSaving(external: Boolean): Boolean?
     fun setAskBeforeSaving(value: Boolean)
+    fun resetDownloadPrompt()
 }

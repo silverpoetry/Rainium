@@ -159,7 +159,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         val target = DownloadTarget.preferred(host)
         if (target == DownloadTarget.Rainium) return false
         return commands.offerLinkDownload(url) { address ->
-            target is DownloadTarget.App && (host as? DownloadPromptHost)?.askBeforeSaving() == false &&
+            target is DownloadTarget.App && (host as? DownloadPromptHost)?.askBeforeSaving(external = true) == false &&
                 host.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
                 !host.isFinishing && !host.isDestroyed && !(address.localNetwork && host is LocalNetworkHost) &&
                 target.send(host, address)
@@ -190,9 +190,9 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
             accuracy, guard, filtered, answer)
 
     fun requestDownloadTarget(kind: String, name: String, bytes: Long, locations: List<String>,
-                              selected: Int, privateMode: Boolean, warnForFileType: Boolean,
+                              selected: Int, privateMode: Boolean,
                               reply: java.util.function.BiConsumer<Int, String>): Runnable =
-        commands.requestDownloadTarget(kind, name, bytes, locations, selected, privateMode, warnForFileType, reply)
+        commands.requestDownloadTarget(kind, name, bytes, locations, selected, privateMode, reply)
 
 
     private fun leaveExternal(): Boolean {

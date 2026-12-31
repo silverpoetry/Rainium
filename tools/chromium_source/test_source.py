@@ -31,7 +31,7 @@ class SourceTests(unittest.TestCase):
         window = (root / "app/src/main/java/silverpoetry/rainium/SourceWindow.kt").read_text(encoding="utf-8")
         route = window[window.index("fun chooseDownloader("):window.index("fun bindLibrary(")]
         for guard in ("if (explicit) return commands.offerLinkDownload(url)", "target == DownloadTarget.Rainium",
-                      "target is DownloadTarget.App", "askBeforeSaving() == false", "State.RESUMED",
+                      "target is DownloadTarget.App", "askBeforeSaving(external = true) == false", "State.RESUMED",
                       "host is LocalNetworkHost"):
             self.assertLess(route.index(guard), route.index("target.send(host, address)"))
         shell = (root / "shell/src/main/java/silverpoetry/rainium/window/BrowserActions.kt").read_text(encoding="utf-8")
@@ -460,7 +460,7 @@ bool ChromeDownloadManagerDelegate::
 
     def test_file_type_policy_applies_to_all_eligible_user_downloads(self):
         target = apply_source.patch_file_type_confirmation(self.FILE_TARGET)
-        self.assertIn('NoteFilePrompt(download_, GetFileDisplayName())', target)
+        self.assertNotIn("NoteFilePrompt", target)
         for guard in ("danger_level == DownloadFileType::ALLOW_ON_USER_GESTURE",
                       "InsecureDownloadStatus::SAFE", "policy::DownloadRestriction::NONE"):
             self.assertLess(target.index(guard), target.index("UseDirectFileSave(download_"))
@@ -473,21 +473,23 @@ bool ChromeDownloadManagerDelegate::
                       "IsSameOriginWith(item->GetTabUrl())", "IsTransient()", "application/x-chrome-extension",
                       'FILE_PATH_LITERAL(".crx")', "DownloadSource::NAVIGATION", "DownloadSource::FROM_RENDERER",
                       "DownloadSource::CONTEXT_MENU", "Java_DownloadController_confirmFileTypes",
-                      "GetUserData(&FilePromptConsent::kKey)", "MatchesFinalExtension(consent->extension)"):
+                      "UserFileDownload(item, name) && !ConfirmFileTypes()"):
             self.assertIn(guard, policy)
         self.assertNotIn("EXTENSION_API", policy)
         self.assertIn("GetFileDangerLevel(", controller)
-        self.assertIn("JNI_DownloadController_WarnForFileType", controller)
+        self.assertNotIn("FilePromptConsent", controller)
+        self.assertNotIn("HasFileConsent", controller)
         self.assertNotIn('".apk"', target + controller)
-        repeat = policy[policy.index("::ShouldRepeatFileConfirmation"):]
+        repeat = policy[policy.index("::ShouldRequestFileConfirmation"):]
         for guard in ("item->IsUserConfirmed()", "item->IsDangerous()", "InsecureDownloadStatus::SAFE",
-                      "!= download::DOWNLOAD_DANGER_TYPE_NOT_DANGEROUS", "WarnForFileType(name)"):
+                      "!= download::DOWNLOAD_DANGER_TYPE_NOT_DANGEROUS", "UserFileDownload(item, name) && ConfirmFileTypes() && WarnForFileType(name)"):
             self.assertIn(guard, repeat)
         delegate = apply_source.patch_download_target(self.DELEGATE)
         self.assertLess(delegate.index("== download::DOWNLOAD_DANGER_TYPE_NOT_DANGEROUS"),
                         delegate.index("UseDirectFileSave(item,"))
         unknown = delegate.split("danger_type = download::DOWNLOAD_DANGER_TYPE_DANGEROUS_FILE;")[0]
-        for guard in ("HasFileConsent(item)", "GetDangerLevel() == DownloadFileType::NOT_DANGEROUS",
+        self.assertNotIn("HasFileConsent", delegate)
+        for guard in ("UseDirectFileSave(item, item->GetFileNameToReportUser())", "GetDangerLevel() == DownloadFileType::NOT_DANGEROUS",
                       "InsecureDownloadStatus::SAFE", "DownloadRestriction::NONE", "IsApkFile(item)"):
             self.assertIn(guard, unknown)
         self.assertNotIn("DOWNLOAD_DANGER_TYPE_ASYNC_SCANNING", unknown)
@@ -495,16 +497,31 @@ bool ChromeDownloadManagerDelegate::
             self.assertNotIn("ValidateDangerousDownload", code)
             self.assertNotIn("ConfirmNonDangerousDownload", code)
 
-    def test_file_prompt_uses_engine_policy_and_excludes_external_open(self):
+    def test_save_location_never_counts_as_file_confirmation(self):
         activity = Path(__file__).with_name("RainiumActivity.java").read_text(encoding="utf-8")
-        self.assertIn('!"open".equals(kind) && DownloadController.warnForFileType(filename)', activity)
-        bridge = apply_source.patch_download_controller_java("public class DownloadController {\n    interface Natives {")
+        bridge = apply_source.patch_download_controller_java("public class DownloadController {")
         self.assertIn("getConfirmFileTypes()", bridge)
-        self.assertIn("DownloadControllerJni.get().warnForFileType(name)", bridge)
         ui = (Path(__file__).resolve().parents[2] /
               "shell/src/main/java/silverpoetry/rainium/window/DownloadPrompts.kt").read_text(encoding="utf-8")
-        self.assertIn("!open && request.warnForFileType", ui)
+        for code in (activity, bridge, ui):
+            self.assertNotIn("warnForFileType", code)
+        self.assertNotIn("这类文件可能有风险", ui)
         self.assertNotIn('endsWith(".apk"', ui)
+
+    def test_local_download_prompt_is_opt_in_and_external_links_remain_private(self):
+        prefs = apply_source.patch_download_prefs("""  if (prompt_for_download_.IsManaged())
+    return prompt_for_download_.GetValue();
+  // Return the Android prompt for download status when not using the OS file
+  // picker. As long as they haven't indicated in preferences they do not want
+  // the dialog shown, show the dialog.
+  return *prompt_for_download_android_ !=
+         static_cast<int>(DownloadPromptStatus::DONT_SHOW);""")
+        self.assertIn("*prompt_for_download_android_ ==", prefs)
+        self.assertLess(prefs.index("IsManaged()"), prefs.index("DownloadPromptStatus::SHOW_PREFERENCE"))
+        activity = Path(__file__).with_name("RainiumActivity.java").read_text(encoding="utf-8")
+        self.assertIn("external ? status != DownloadPromptStatus.DONT_SHOW", activity)
+        self.assertIn(": status == DownloadPromptStatus.SHOW_PREFERENCE", activity)
+        self.assertIn("setDownloadPrompt(DownloadPromptStatus.SHOW_INITIAL)", activity)
 
     def test_external_download_no_longer_opens_a_second_activity(self):
         patched = apply_source.patch_download_controller(
@@ -532,7 +549,7 @@ bool ChromeDownloadManagerDelegate::
 
     def test_document_grant_is_not_re_reserved_as_a_filename(self):
         target = apply_source.patch_file_type_confirmation(self.FILE_TARGET)
-        self.assertLess(target.index("NoteFilePrompt("), target.index("!virtual_path_.IsContentUri()"))
+        self.assertNotIn("NoteFilePrompt(", target)
         self.assertIn("CONFIRMED_WITH_DIALOG &&\n      !virtual_path_.IsContentUri()", target)
         self.assertNotIn("CONTINUE_WITHOUT_CONFIRMATION", target)
 
@@ -543,7 +560,7 @@ bool ChromeDownloadManagerDelegate::
         self.assertIn("mNativeDownloadDialogBridge == 0", target)
         self.assertIn("mWithdrawTarget.run()", target)
         self.assertIn("DownloadLocationDialogType.NAME_CONFLICT", target)
-        self.assertIn("== DownloadPromptStatus.DONT_SHOW", target)
+        self.assertIn("!= DownloadPromptStatus.SHOW_PREFERENCE", target)
         self.assertIn("index == -2 && !managed", target)
         self.assertIn("DocumentsContract.isDocumentUri(activity, target)", target)
         self.assertIn("!managed && !incognito", target)

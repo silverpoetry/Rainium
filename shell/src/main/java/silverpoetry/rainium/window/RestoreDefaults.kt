@@ -11,6 +11,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import silverpoetry.rainium.platform.DownloadPromptHost
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import silverpoetry.rainium.browser.*
@@ -26,12 +28,13 @@ private val ResetGroup.description get() = when (this) {
     ResetGroup.CLOCK -> "时钟" to "恢复时钟字体和大小"
     ResetGroup.WALLPAPER -> "壁纸" to "恢复普通和无痕主页的默认壁纸，保留相册原图"
     ResetGroup.SEARCH -> "搜索选项" to "恢复 Google 和默认顺序，关闭在线联想，保留自定义引擎"
-    ResetGroup.DOWNLOAD -> "下载设置" to "恢复默认下载器、目录和安装包确认设置，清除已记住的路径，保留文件"
+    ResetGroup.DOWNLOAD -> "下载设置" to "恢复默认下载器、保存位置和确认选项，保留已下载的文件"
 }
 
 @Composable
 internal fun RestoreDefaults(actions: BrowserActions, modifier: Modifier) {
     val reset = actions.transfer as? SettingsReset ?: return
+    val promptHost = LocalContext.current as? DownloadPromptHost
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(emptySet<ResetGroup>()) }
     var confirm by remember { mutableStateOf(false) }
@@ -95,6 +98,10 @@ internal fun RestoreDefaults(actions: BrowserActions, modifier: Modifier) {
                               catch (_: IllegalStateException) { true }
                               catch (_: SecurityException) { true }
                         }
+                    }
+                    // Chromium profile preferences are UI-thread bound.
+                    if (ResetGroup.DOWNLOAD in requested && ResetGroup.DOWNLOAD !in failed) {
+                        promptHost?.resetDownloadPrompt()
                     }
                     val touched = requested.mapNotNullTo(linkedSetOf()) { it.updates }
                     if (touched.isNotEmpty()) actions.refreshSettings(touched)

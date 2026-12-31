@@ -18,7 +18,7 @@ class SettingEntriesTest {
             for (term in listOf("上滑快捷方式", "液态玻璃", "折射", "主页编辑按钮", "从底部排列标签页", "单手操作")) {
                 assertTrue(term, SettingPage.BARS.matches(term, tablet))
             }
-            for (query in listOf("下载后再次确认", "确认保存", "保存安装包前再次确认", "文件类型")) {
+            for (query in listOf("保存前确认文件来源", "下载后再次确认", "确认保存", "保存安装包前再次确认", "文件类型")) {
                 assertTrue(SettingPage.WEB.matches(query, tablet))
             }
             assertTrue(SettingPage.WEB.matches("第三方下载器", tablet))

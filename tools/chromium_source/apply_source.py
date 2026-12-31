@@ -52,6 +52,7 @@ DOWNLOAD_ITEM = "components/download/internal/common/download_item_impl.cc"
 PARALLEL_JOB = "components/download/internal/common/parallel_download_job.cc"
 DOWNLOAD_TARGET = "chrome/browser/download/chrome_download_manager_delegate.cc"
 FILE_TARGET = "chrome/browser/download/download_target_determiner.cc"
+DOWNLOAD_PREFS = "chrome/browser/download/download_prefs.cc"
 REVIEW_NATIVE = "chrome/browser/download/android/dangerous_download_dialog_bridge.cc"
 REVIEW_JAVA = "chrome/browser/download/android/java/src/org/chromium/chrome/browser/download/DangerousDownloadDialogBridge.java"
 DOWNLOAD_MESSAGE = "chrome/browser/download/internal/android/java/src/org/chromium/chrome/browser/download/DownloadMessageUiControllerImpl.java"
@@ -130,6 +131,18 @@ def patch_dark_marker(text):
   }""")
 
 
+def patch_download_prefs(text):
+    # SHOW_INITIAL is an unset Android preference, not an explicit Save As.
+    # Leave managed and desktop branches above it untouched.
+    return once(text, """  // Return the Android prompt for download status when not using the OS file
+  // picker. As long as they haven't indicated in preferences they do not want
+  // the dialog shown, show the dialog.
+  return *prompt_for_download_android_ !=
+         static_cast<int>(DownloadPromptStatus::DONT_SHOW);""",
+                """  return *prompt_for_download_android_ ==
+         static_cast<int>(DownloadPromptStatus::SHOW_PREFERENCE);""")
+
+
 def patch_save_target(text):
     # Keep Chromium's reservation, conflict detection and security verdict. Only
     # the visible prompt and the single-directory default belong to the host.
@@ -155,7 +168,7 @@ def patch_save_target(text):
                                 boolean incognito = profile.isOffTheRecord();
                                 if (dirs.size() == 1 && !managed && !incognito
                                         && dialogType == DownloadLocationDialogType.DEFAULT
-                                        && getPromptForDownloadAndroid(profile) == DownloadPromptStatus.DONT_SHOW
+                                        && getPromptForDownloadAndroid(profile) != DownloadPromptStatus.SHOW_PREFERENCE
                                         && dirs.get(0).type == DirectoryOption.DownloadLocationDirectoryType.DEFAULT
                                         && dirs.get(0).location != null) {
                                     setDownloadAndSaveFileDefaultDirectory(profile, dirs.get(0).location);
@@ -776,9 +789,7 @@ def patch_download_bridge(text):
     anchor = "  static DownloadController* GetInstance();"
     return once(text, anchor, anchor + """
   static bool UseDirectFileSave(download::DownloadItem* item, const base::FilePath& name);
-  static void NoteFilePrompt(download::DownloadItem* item, const base::FilePath& name);
-  static bool ShouldRepeatFileConfirmation(download::DownloadItem* item);
-  static bool HasFileConsent(download::DownloadItem* item);
+  static bool ShouldRequestFileConfirmation(download::DownloadItem* item);
   static bool OfferLinkDownload(content::WebContents* contents, const GURL& url);""")
 
 
@@ -793,15 +804,7 @@ def patch_download_controller(text):
     text = text[:first] + text[end + 1:]
     anchor = "void DownloadController::OnDownloadStarted(DownloadItem* download_item) {"
     return once(text, anchor, """namespace {
-struct FilePromptConsent : base::SupportsUserData::Data {
-  static inline constexpr char kKey = 0;
-  explicit FilePromptConsent(const base::FilePath& name)
-      : extension(name.FinalExtension()) {}
-  const base::FilePath::StringType extension;
-};
-
-// The save dialog and the optional second confirmation use Chromium's
-// platform policy, including file types introduced by configuration updates.
+// The optional file-type review belongs to completion, not path selection.
 bool WarnForFileType(const base::FilePath& name) {
 #if BUILDFLAG(SAFE_BROWSING_AVAILABLE)
   return safe_browsing::FileTypePolicies::GetInstance()->GetFileDangerLevel(
@@ -832,45 +835,24 @@ bool UserFileDownload(download::DownloadItem* item, const base::FilePath& name) 
   }
 }
 
-bool RepeatFileConfirmation() {
+bool ConfirmFileTypes() {
   return Java_DownloadController_confirmFileTypes(base::android::AttachCurrentThread());
 }
 }  // namespace
 
-static bool JNI_DownloadController_WarnForFileType(const std::string& name) {
-  return WarnForFileType(base::FilePath::FromUTF8Unsafe(name).BaseName());
-}
-
-void DownloadController::NoteFilePrompt(download::DownloadItem* item,
-                                        const base::FilePath& name) {
-  item->RemoveUserData(&FilePromptConsent::kKey);
-  if (WarnForFileType(name) && UserFileDownload(item, name)) {
-    item->SetUserData(&FilePromptConsent::kKey, std::make_unique<FilePromptConsent>(name));
-  }
-}
-
-bool DownloadController::HasFileConsent(download::DownloadItem* item) {
-  const auto* consent = static_cast<const FilePromptConsent*>(
-      item->GetUserData(&FilePromptConsent::kKey));
-  const auto name = item->GetFileNameToReportUser();
-  return consent && !consent->extension.empty() &&
-         name.MatchesFinalExtension(consent->extension) &&
-         UseDirectFileSave(item, name);
-}
-
 bool DownloadController::UseDirectFileSave(download::DownloadItem* item,
                                            const base::FilePath& name) {
-  return UserFileDownload(item, name) && !RepeatFileConfirmation();
+  return UserFileDownload(item, name) && !ConfirmFileTypes();
 }
 
-bool DownloadController::ShouldRepeatFileConfirmation(download::DownloadItem* item) {
+bool DownloadController::ShouldRequestFileConfirmation(download::DownloadItem* item) {
   if (item->IsUserConfirmed() || item->IsDangerous() ||
       item->GetDangerType() != download::DOWNLOAD_DANGER_TYPE_NOT_DANGEROUS ||
       item->GetInsecureDownloadStatus() != download::DownloadItem::InsecureDownloadStatus::SAFE) {
     return false;
   }
   const auto name = item->GetFileNameToReportUser();
-  return WarnForFileType(name) && UserFileDownload(item, name) && RepeatFileConfirmation();
+  return UserFileDownload(item, name) && ConfirmFileTypes() && WarnForFileType(name);
 }
 
 bool DownloadController::OfferLinkDownload(WebContents* contents, const GURL& url) {
@@ -886,16 +868,8 @@ bool DownloadController::OfferLinkDownload(WebContents* contents, const GURL& ur
 
 
 def patch_download_controller_java(text):
-    methods = "    interface Natives {"
-    text = once(text, methods, methods + """
-        boolean warnForFileType(@JniType("std::string") String name);
-""")
     anchor = "public class DownloadController {"
     return once(text, anchor, anchor + """
-    public static boolean warnForFileType(String name) {
-        return DownloadControllerJni.get().warnForFileType(name);
-    }
-
     @CalledByNative
     private static boolean confirmFileTypes() {
         return new silverpoetry.rainium.platform.DownloadFolders(
@@ -934,14 +908,9 @@ def patch_file_type_confirmation(text):
     include = '#include "base/android/content_uri_utils.h"'
     text = once(text, include, include + '\n#include "chrome/browser/download/android/download_controller.h"')
     anchor = "  if (result == DownloadConfirmationResult::CONFIRMED_WITH_DIALOG) {"
-    # USER_CONFIRMED retains its meaning even when a document provider
-    # already reserved the target. Never reserve a content URI as a filename.
-    text = once(text, anchor, """  if (result == DownloadConfirmationResult::CONFIRMED_WITH_DIALOG ||
-      (result == DownloadConfirmationResult::CONFIRMED &&
-       confirmation_reason_ == DownloadConfirmationReason::TARGET_CONFLICT)) {
-    DownloadController::NoteFilePrompt(download_, GetFileDisplayName());
-  }
-  if (result == DownloadConfirmationResult::CONFIRMED_WITH_DIALOG &&
+    # A document provider already reserved the URI. Choosing a location says
+    # nothing about the file type and must not create implicit consent.
+    text = once(text, anchor, """  if (result == DownloadConfirmationResult::CONFIRMED_WITH_DIALOG &&
       !virtual_path_.IsContentUri()) {""")
     anchor = "  // A danger level of ALLOW_ON_USER_GESTURE is used to label potentially"
     return once(text, anchor, """#if BUILDFLAG(IS_ANDROID)
@@ -957,9 +926,9 @@ def patch_file_type_confirmation(text):
 
 
 def patch_download_target(text):
-    # Android repeats the generic APK prompt if a check returns UNKNOWN.
-    # Honour an explicit APK prompt for this item only. Preserve all scans,
-    # enterprise restrictions, file type warnings and positive verdicts.
+    # Android adds a generic APK warning for UNKNOWN even on a direct,
+    # user-initiated download. Gate that fallback with the same preference
+    # as other file types. Preserve actual verdicts, scans and restrictions.
     anchor = """            IsApkFile(item)) {
           danger_type = download::DOWNLOAD_DANGER_TYPE_DANGEROUS_FILE;"""
     text = once(text, anchor, """            IsApkFile(item)) {
@@ -968,7 +937,7 @@ def patch_download_target(text):
               DownloadItemModel(item).GetDangerLevel() == DownloadFileType::NOT_DANGEROUS &&
               item->GetInsecureDownloadStatus() == download::DownloadItem::InsecureDownloadStatus::SAFE &&
               download_prefs_->download_restriction() == policy::DownloadRestriction::NONE &&
-              DownloadController::HasFileConsent(item)) {
+              DownloadController::UseDirectFileSave(item, item->GetFileNameToReportUser())) {
             break;
           }
           danger_type = download::DOWNLOAD_DANGER_TYPE_DANGEROUS_FILE;""")
@@ -982,8 +951,8 @@ def patch_download_target(text):
   }
 
 """ + anchor)
-    # An opt-in reminder must also work for non-APK types after a location
-    # prompt. Reach this only after pending checks and the upstream APK path.
+    # Request a single opt-in file review only after pending checks and
+    # the upstream APK path. No location dialog is required.
     anchor = """#endif  // BUILDFLAG(SAFE_BROWSING_DOWNLOAD_PROTECTION)
   return true;
 }
@@ -993,7 +962,7 @@ bool ChromeDownloadManagerDelegate::
     ShouldShowNonDangerousApkSafeBrowsingWarning("""
     text = once(text, anchor, """#if BUILDFLAG(IS_ANDROID)
   if (download_prefs_->download_restriction() == policy::DownloadRestriction::NONE &&
-      DownloadController::ShouldRepeatFileConfirmation(item) &&
+      DownloadController::ShouldRequestFileConfirmation(item) &&
       DownloadController::GetInstance()->ShowDangerousDownloadDialog(item)) {
     return false;
   }
@@ -3792,6 +3761,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[THIN_WINDOW] = "113e31071af55d5fe14dc01e2275c3defc625465649d44a966f1a216f1bf5e7a"
     lab.PINS[DOWNLOAD_ITEM] = "64bfce0e2ca77ee46be9e247e8c9105bbe9aeba368381a645506e706e1c3df25"
     lab.PINS[PARALLEL_JOB] = "5931b05df94c52850e7af72f22fbceb29b4797dcb13bd74b1aaa175c6a5c2c09"
+    lab.PINS[DOWNLOAD_PREFS] = "90a7f8519795ad7fb5e75dcaea27b4d63f7f5b55413394336bacb69b18c0158d"
     lab.PINS[FILE_TARGET] = "1daa73a441aff3a9a4166c53ff5c33c843a461dac07e06e34da7878b44fd44d6"
     lab.PINS[DOWNLOAD_TARGET] = "e6b4201fb980d4bb5e35321fd8f4657c01e5434a022635cc39d93ddf7bf6d993"
     lab.PINS[REVIEW_NATIVE] = "a4449fff718a341d055e563896f287d16a8dd54d03141a28394812ba7d3dcbc3"
@@ -4084,6 +4054,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         (THIN_OPTIONS, patch_thin_options),
         (THIN_WINDOW, patch_thin_window),
         (DOWNLOAD_ITEM, patch_download_item),
+        (DOWNLOAD_PREFS, patch_download_prefs),
         (FILE_TARGET, patch_file_type_confirmation),
         (PARALLEL_JOB, patch_parallel_job),
         (SAVE_TARGET, patch_save_target),

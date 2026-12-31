@@ -28,7 +28,6 @@ import java.util.function.BiConsumer
 
 internal class SavePrompt(val kind: String, val name: String, val bytes: Long,
                           val locations: List<String>, val selected: Int, val privateMode: Boolean,
-                          val warnForFileType: Boolean,
                           val reply: BiConsumer<Int, String>)
 
 @Composable
@@ -149,10 +148,6 @@ private fun SaveDialog(request: SavePrompt, reply: (Int, String) -> Unit) {
         Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (explanation != null) Text(explanation, style = MaterialTheme.typography.bodyMedium)
-            if (!open && request.warnForFileType) {
-                Text("这类文件可能有风险。请确认来源可信后再下载。",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
             if (request.privateMode && !open) Text("退出无痕模式后，文件仍会保留在设备上。",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (editable) {

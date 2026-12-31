@@ -57,7 +57,7 @@ internal fun DownloaderPicker(
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 490.dp).selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (defaults) item {
-                    val direct = (context as? DownloadPromptHost)?.askBeforeSaving() == false
+                    val direct = (context as? DownloadPromptHost)?.askBeforeSaving(external = true) == false
                     Text(if (direct) "选择第三方下载器后，点击下载会直接把完整链接交给它。"
                         else "选择第三方下载器后，每次发送下载链接前会请你确认。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

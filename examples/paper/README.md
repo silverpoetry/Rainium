@@ -14,7 +14,7 @@
 
 - 「菜单 → 扩展 → 固定与排序」可以隐藏菜单入口或把按钮固定到地址栏。
 - 「菜单 → 扩展 → 扩展管理」可以停用或移除。移除后浏览器会保留这个决定。
-- 手动加载时，先移除同 ID 的副本。解压 [Rainium-Paper.zip](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.9/Rainium-Paper.zip)，在扩展管理页开启开发者模式，加载有 `manifest.json` 的文件夹。开发者模式下的本地副本由你自行更新。
+- 手动加载时，先移除同 ID 的副本。解压 [Rainium-Paper.zip](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.10/Rainium-Paper.zip)，在扩展管理页开启开发者模式，加载有 `manifest.json` 的文件夹。开发者模式下的本地副本由你自行更新。
 
 ## 权限和边界
 
