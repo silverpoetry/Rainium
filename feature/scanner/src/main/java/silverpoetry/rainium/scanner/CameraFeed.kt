@@ -6,6 +6,7 @@ import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
+import android.hardware.display.DisplayManager
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
@@ -30,8 +31,11 @@ internal fun CameraFeed(modifier: Modifier, flash: ((() -> Unit)?) -> Unit, lit:
     DisposableEffect(view) {
         val feed = PreviewFeed(view, flash, lit, streaming, { onError() }, { onRead(it) })
         view.surfaceTextureListener = feed
+        val displays = context.getSystemService(DisplayManager::class.java)
+        displays?.registerDisplayListener(feed, Handler(Looper.getMainLooper()))
         view.surfaceTexture?.let { feed.onSurfaceTextureAvailable(it, view.width, view.height) }
         onDispose {
+            displays?.unregisterDisplayListener(feed)
             view.surfaceTextureListener = null
             feed.stop()
         }
@@ -41,7 +45,7 @@ internal fun CameraFeed(modifier: Modifier, flash: ((() -> Unit)?) -> Unit, lit:
 private class PreviewFeed(
     val view: TextureView, val flash: ((() -> Unit)?) -> Unit, val lit: (Boolean) -> Unit,
     val streaming: (Boolean) -> Unit, val failed: () -> Unit, val found: (ScanResult) -> Unit,
-) : TextureView.SurfaceTextureListener {
+) : TextureView.SurfaceTextureListener, DisplayManager.DisplayListener {
     private val main = Handler(Looper.getMainLooper())
     private var current: Capture? = null
 
@@ -54,6 +58,13 @@ private class PreviewFeed(
 
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
         current?.transform()
+    }
+
+    override fun onDisplayAdded(displayId: Int) = Unit
+    override fun onDisplayRemoved(displayId: Int) = Unit
+
+    override fun onDisplayChanged(displayId: Int) {
+        if (view.display?.displayId == displayId) current?.transform()
     }
 
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
@@ -112,15 +123,25 @@ private class PreviewFeed(
         }
 
         fun transform() {
-            val w = view.width.toFloat()
-            val h = view.height.toFloat()
-            if (w == 0f || h == 0f || width == 0 || height == 0) return
-            val rotation = (sensor - (view.display?.rotation ?: 0) * 90 + 360) % 360
-            val portrait = rotation % 180 != 0
-            val scale = maxOf(w / (if (portrait) height else width), h / (if (portrait) width else height))
+            val viewWidth = view.width.toFloat()
+            val viewHeight = view.height.toFloat()
+            val displayRotation = view.display?.rotation ?: return
+            if (viewWidth <= 0f || viewHeight <= 0f || width <= 0 || height <= 0) return
+
+            // The camera Surface already applies sensor orientation in TextureView.
+            // Undo its stretch using the oriented dimensions, then compensate for display rotation.
+            val sensorSwapsAxes = sensor % 180 != 0
+            val previewWidth = if (sensorSwapsAxes) height else width
+            val previewHeight = if (sensorSwapsAxes) width else height
+            val displaySwapsAxes = displayRotation == Surface.ROTATION_90 || displayRotation == Surface.ROTATION_270
+            val rotatedWidth = if (displaySwapsAxes) previewHeight else previewWidth
+            val rotatedHeight = if (displaySwapsAxes) previewWidth else previewHeight
+            val cropScale = maxOf(viewWidth / rotatedWidth, viewHeight / rotatedHeight)
+            val centerX = viewWidth / 2f
+            val centerY = viewHeight / 2f
             view.setTransform(Matrix().apply {
-                setScale(width * scale / w, height * scale / h, w / 2f, h / 2f)
-                postRotate(rotation.toFloat(), w / 2f, h / 2f)
+                setScale(previewWidth * cropScale / viewWidth, previewHeight * cropScale / viewHeight, centerX, centerY)
+                postRotate(-90f * displayRotation, centerX, centerY)
             })
         }
 

@@ -1,5 +1,9 @@
 # 更新日志
 
+## [v0.1.0-preview.12](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.12)
+
+- 修复「扫一扫」取景画面横竖方向颠倒和拉伸的问题。预览随屏幕方向旋转并等比铺满。
+
 ## [v0.1.0-preview.11+6](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.11)
 
 - 返回前台时重新连接网页滚动监听。松手后，顶栏和底栏的模糊背景跟随网页惯性滚动，停下时再同步一次。
