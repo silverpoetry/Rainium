@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Fetch and verify published assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -30,4 +31,11 @@ jobs:
           export PATH="$(dirname "$sdk"):$PATH"
           gh release download "$RELEASE_TAG" --dir "$RUNNER_TEMP/package"
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
-          python3 -B tools/verify_release.py "$RUNNER_TEMP/package" "$RELEASE_TAG" "$commit"
+          source_commit=$(jq -er '.commit' "$RUNNER_TEMP/package/build-info.json")
+          [[ "$source_commit" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$commit" "$source_commit"
+          git merge-base --is-ancestor "$source_commit" "$GITHUB_SHA"
+          if [[ "$source_commit" != "$commit" ]]; then
+            git restore --source="$source_commit" -- examples/paper core/browser/src/main/java/silverpoetry/rainium/browser/RainiumRelease.kt
+          fi
+          python3 -B tools/verify_release.py "$RUNNER_TEMP/package" "$RELEASE_TAG" "$source_commit" --tag-commit "$commit"

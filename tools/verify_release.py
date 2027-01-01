@@ -59,7 +59,20 @@ def verify_window(apk):
                         "Stock browser preloader still present")
 
 
-def verify(folder, tag, commit, *, current=False):
+def maintenance_build(info, commit, tag_commit, current):
+    """Distinguish a same-name update from both the original and legacy current files."""
+    if tag_commit is None:
+        require("tagCommit" not in info, "Supply the original tag commit for a replacement build")
+        return current
+    require(re.fullmatch(r"[a-f0-9]{40}", tag_commit), "Expected a full tag commit")
+    if commit == tag_commit:
+        require(not current and "tagCommit" not in info, "Unexpected maintenance metadata")
+        return False
+    require(not current and info.get("tagCommit") == tag_commit, "Mismatch with the original tag")
+    return True
+
+
+def verify(folder, tag, commit, *, current=False, tag_commit=None):
     require(re.fullmatch(r"v\d+\.\d+\.\d+([.-][a-zA-Z0-9]+)*", tag), "Unexpected tag")
     require(re.fullmatch(r"[a-f0-9]{40}", commit), "Expected a full Git commit")
     apk = folder / ("Rainium-current-arm64-v8a.apk" if current else f"Rainium-{tag}-arm64-v8a.apk")
@@ -79,6 +92,7 @@ def verify(folder, tag, commit, *, current=False):
         require((folder / "SHA256SUMS").read_text().splitlines() == lines, "Manifest digest mismatch")
     info = json.loads(manifest.read_text(encoding="utf-8"))
     require(info["tag"] == tag and info["commit"] == commit, "Wrong release commit")
+    maintenance = maintenance_build(info, commit, tag_commit, current)
     require(info["applicationId"] == PACKAGE and info["certificateSha256"] == CERT, "Wrong identity")
     for file in (apk, example):
         require(info["artifacts"][file.name] == {"bytes": file.stat().st_size, "sha256": sums[file]},
@@ -99,16 +113,16 @@ def verify(folder, tag, commit, *, current=False):
             "Unexpected Android package")
     # The first five previews reused Chromium's upstream version. A maintenance
     # package must match its own source commit, version name and Android code.
-    if current or not re.fullmatch(r"v0\.1\.0-preview\.[1-5]", tag):
+    if maintenance or not re.fullmatch(r"v0\.1\.0-preview\.[1-5]", tag):
         code = re.search(r"versionCode='(\d+)'", badging.splitlines()[0])
         name = info["versionName"]
-        expected = re.escape(tag[1:]) + (r"\+[1-9]\d*" if current else "")
+        expected = re.escape(tag[1:]) + (r"\+[1-9]\d*" if maintenance else "")
         require(re.fullmatch(expected, name) and f"versionName='{name}'" in badging.splitlines()[0]
                 and code and int(code[1]) == info["versionCode"] > 815411274,
                 "APK version does not match the release")
         if info["versionCode"] >= 815411291:
             verify_window(apk)
-        if current:
+        if maintenance:
             release = Path(__file__).resolve().parents[1] / "core/browser/src/main/java/silverpoetry/rainium/browser/RainiumRelease.kt"
             config = {line.strip() for line in release.read_text(encoding="utf-8").splitlines()}
             suffix = name.removeprefix(tag[1:])
@@ -133,5 +147,6 @@ if __name__ == "__main__":
     parser.add_argument("tag")
     parser.add_argument("commit")
     parser.add_argument("--current", action="store_true", help="Verify the rolling maintenance APK and Paper archive")
+    parser.add_argument("--tag-commit", help="Original tag commit for a same-name maintenance update")
     args = parser.parse_args()
-    verify(args.folder, args.tag, args.commit, current=args.current)
+    verify(args.folder, args.tag, args.commit, current=args.current, tag_commit=args.tag_commit)
