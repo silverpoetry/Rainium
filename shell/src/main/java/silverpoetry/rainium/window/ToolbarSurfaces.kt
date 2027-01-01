@@ -1,5 +1,6 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.LocalWallpaperInk
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -102,7 +103,7 @@ internal fun ToolbarSurfaces(
     val top = fit.tabletBar
     val wide = top != null
     val color = if (wide) MaterialTheme.colorScheme.tabletControl else dockColor(commands.mode)
-    val ink = MaterialTheme.colorScheme.onSurface
+    val ink = LocalWallpaperInk.current ?: MaterialTheme.colorScheme.onSurface
     val privateMode = commands.mode == BrowsingMode.PRIVATE
     val liquid = actions.options[Option.LIQUID_BAR] && actions.options[Option.DOCK_BLUR]
     val lens = remember(actions.gestures, wide, liquid) {

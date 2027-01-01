@@ -1,5 +1,6 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.LocalWallpaperInk
 import silverpoetry.rainium.design.browserVerticalScroll
 import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.BrowserField
@@ -781,8 +782,21 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 ToolbarBackdrop.CONTENT -> pendingGlass ?: glass?.source
                 ToolbarBackdrop.NONE -> null
             }
+            val clearHome = homeVisible && glass?.source != null && silverpoetry.rainium.design.LocalLiquidGlass.current
+            val photo = if (clearHome && wallpaper != null) remember(wallpaper, style, viewport, rtl) {
+                HomePhoto(wallpaper, style, viewport, rtl)
+            } else null
+            val artworkInk = if (clearHome) style.solidInk ?: Color.White else null
+            val railInk = if (clearHome && (groupedTop || dock) && homeCommands == null) {
+                val centre = if (groupedTop) statusHeight + railHeight / 2 else viewport.height - safeBottom - dockDepth / 2
+                remember(photo, centre, artworkInk) { photo?.inkAt(centre) ?: artworkInk }
+            } else null
             val controls: @Composable () -> Unit = {
-                CompositionLocalProvider(LocalGlassSource provides toolbarGlass) { drawControls() }
+                CompositionLocalProvider(
+                    LocalGlassSource provides toolbarGlass,
+                    LocalWallpaperInk provides railInk,
+                    LocalContentColor provides (railInk ?: LocalContentColor.current),
+                ) { drawControls() }
             }
             if (homeVisible) {
                 Box(Modifier.matchParentSize().glassSource(glass?.source)) {
@@ -883,9 +897,13 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                 // Keep the canvas fixed as the top bar gives way to bottom edit controls.
                                 Spacer(Modifier.height(if (showTabs) TabletNavigationHeight + TabletStripHeight else TabletNavigationHeight))
                             } else {
-                                CompositionLocalProvider(LocalGlassSource provides toolbarGlass) {
+                                CompositionLocalProvider(
+                                    LocalGlassSource provides toolbarGlass,
+                                    LocalWallpaperInk provides railInk,
+                                    LocalContentColor provides (railInk ?: LocalContentColor.current),
+                                ) {
                                     val topRows: @Composable () -> Unit = {
-                                        Box(Modifier.fillMaxWidth()) { controls() }
+                                        Box(Modifier.fillMaxWidth()) { drawControls() }
                                         if (showTabs) {
                                             if (groupedTop && topMotion != null) {
                                                 if (!compact) Box(Modifier.retreat(topMotion.progress, tabs = true)) {
@@ -1100,7 +1118,11 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                 Box(if (interactive) arrival else Modifier.blockMovingTouches(true).clearAndSetSemantics {}) {
                                     // Only saved shortcut tiles may resolve their local pictures in a private tab.
                                     val siteIcons = browser.icons.takeIf { !privateWallpaper || commands.privateVisibility.sites }
-                                    CompositionLocalProvider(LocalSiteIcons provides siteIcons) {
+                                    CompositionLocalProvider(
+                                        LocalSiteIcons provides siteIcons,
+                                        LocalWallpaperInk provides artworkInk.takeIf { editor == null },
+                                        LocalHomePhoto provides photo.takeIf { editor == null },
+                                    ) {
                                         LocalHome(privateWallpaper, commands.privateVisibility.sites, { if (interactive) actions.run(HOME_SEARCH) },
                                             displayed ?: HomeLayout(),
                                             // Keep the captured minute for a long pull, resume the live

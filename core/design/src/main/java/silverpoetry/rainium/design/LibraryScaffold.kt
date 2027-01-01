@@ -94,27 +94,28 @@ fun LibraryScaffold(
             layout(constraints.maxWidth, constraints.maxHeight) {
                 val visible = ((heading.height + state.heightOffset).coerceIn(0f, heading.height.toFloat()) *
                     expansion.value).roundToInt()
-                heading.placeRelativeWithLayer(0, visible - heading.height)
+                if (visible > 0) heading.placeRelativeWithLayer(0, visible - heading.height)
                 body.placeRelativeWithLayer(0, visible)
             }
         }
     }
     if (glass) {
-        val source = rememberGlassSource { drawRect(colors.background) }
+        val source = if (LocalLiquidGlass.current) rememberGlassSource { drawRect(colors.background) } else null
         Scaffold(
             modifier = Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection),
             containerColor = Color.Transparent, contentColor = colors.onSurface, contentWindowInsets = WindowInsets(0),
             topBar = {
                 CompositionLocalProvider(LocalGlassSource provides source) {
-                    GlassTopAppBar(
-                        title = label, isContentScrolled = collapsed, expandable = false,
-                        backdrop = source.layer, progressiveBlur = true,
-                        bandOverhang = if (filters == null || pinned) 20.dp else 0.dp,
-                        bottomContent = { if (pinned) filterRow() },
-                        navigationIcon = { navigation(compact) },
-                        actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically) { actions(compact) } },
-                    )
+                    ScrollHeader(colors.background, hidden) {
+                        GlassTopAppBar(
+                            title = label, isContentScrolled = collapsed, expandable = false,
+                            backdrop = source?.layer, backgroundAlpha = { 0f },
+                            bottomContent = { if (pinned) filterRow() },
+                            navigationIcon = { navigation(compact) },
+                            actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically) { actions(compact) } },
+                        )
+                    }
                 }
             },
         ) { padding ->

@@ -1,5 +1,6 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.LocalWallpaperInk
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
@@ -129,7 +130,7 @@ internal fun NavigationBar(
     val shortcut = needShortcut && hostWidth >= 112 &&
         (commands.state.home || !online || addressCaution(commands.state) == null || hostWidth >= 184)
     val colors = MaterialTheme.colorScheme
-    val ink = if (mode == BrowsingMode.PRIVATE) PrivateBarInk else colors.onSurface
+    val ink = LocalWallpaperInk.current ?: if (mode == BrowsingMode.PRIVATE) PrivateBarInk else colors.onSurface
     val limited = if (dock) Modifier.widthIn(max = ToolbarFit.MAX_FLOATING_DP.dp) else Modifier
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(limited.fillMaxWidth().padding(horizontal = fit.outerDp.dp)) {
@@ -330,7 +331,7 @@ private fun AddressPill(
     val controlHeight = if (wide && !dock) 40.dp else 48.dp
     Surface(shape = CircleShape, modifier = modifier.height(controlHeight),
         color = if (dock) Color.Transparent else if (privateMode) PrivateBarField else colors.surfaceContainer,
-        contentColor = if (privateMode) PrivateBarInk else colors.onSurface) {
+        contentColor = LocalWallpaperInk.current ?: if (privateMode) PrivateBarInk else colors.onSurface) {
         Row(Modifier.fillMaxSize().padding(horizontal = if (dock) 6.dp else 12.dp),
             horizontalArrangement = if (wide) remember(offsetDp) { CenterHost(offsetDp) } else Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically) {
@@ -351,7 +352,7 @@ private fun AddressPill(
                     },
                     style = MaterialTheme.typography.labelSmall)
             } else if (dock && state.home && !privateMode) {
-                Icon(painterResource(Icons.drawable.ic_search), null, Modifier.padding(end = 4.dp).size(17.dp), tint = colors.onSurfaceVariant)
+                Icon(painterResource(Icons.drawable.ic_search), null, Modifier.padding(end = 4.dp).size(17.dp), tint = LocalWallpaperInk.current ?: colors.onSurfaceVariant)
             } else if (!state.home && online && !privateMode && !compactHost) {
                 OriginIcon(state.selected?.let { state.origins[it.id] }, Modifier.padding(end = 8.dp).size(18.dp)) {}
             }

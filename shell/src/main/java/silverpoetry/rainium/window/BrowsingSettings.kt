@@ -1,8 +1,5 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.BrowserSheet
-import silverpoetry.rainium.design.BrowserSegments
-import silverpoetry.rainium.design.DialogGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -32,27 +29,7 @@ internal fun PlayerSettings(panel: PlayerPanel?, options: BrowserPreferences, mo
     scale: (PictureMode) -> Unit, open: (PlayerPanel?) -> Unit, lock: () -> Unit, pip: (() -> Unit)?) {
     when (panel) {
         null -> return
-        PlayerPanel.QUICK -> BrowserSheet("播放选项", { open(null) }, inset = 0.dp) { finish ->
-            Text("画面比例", Modifier.padding(start = 16.dp, top = 6.dp, bottom = 10.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-            BrowserSegments(PictureMode.entries.map { it.title }, mode.ordinal,
-                { index -> finish { scale(PictureMode.entries[index]); open(null) } }, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(16.dp))
-            DialogGroup {
-                SettingLink("锁定画面", "", R.drawable.player_lock, arrow = false) {
-                    finish { open(null); lock() }
-                }
-                if (pip != null) SettingLink("系统画中画", "", R.drawable.ic_pip, arrow = false) {
-                    finish { open(null); pip() }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            DialogGroup {
-                SettingLink("全部播放设置", "网页视频工具、播放行为和手势", R.drawable.ic_tune) {
-                    finish { open(PlayerPanel.DETAILS) }
-                }
-            }
-        }
+        PlayerPanel.QUICK -> PlayerQuickControls(mode, scale, open, lock, pip)
         PlayerPanel.DETAILS -> {
             val motion = rememberPanelMotion(true) { open(null) }
             BackHandler(onBack = motion::close)

@@ -1,5 +1,6 @@
 package silverpoetry.rainium.design.liquid
 
+import silverpoetry.rainium.design.LocalWallpaperInk
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -22,7 +23,8 @@ import kotlin.math.abs
 
 // Keep both recorded tab layers and the browser controls on the same optical path.
 // Reserve the overscan before blur so the displaced edge samples real neighbours.
-internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popup: Boolean = false, pull: Float = 0f) {
+internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popup: Boolean = false, pull: Float = 0f,
+    clear: Boolean = false) {
     // Keep a quiet centre for glyphs and address text. The moving thumb has its own lens.
     val depth = if (popup) minOf(24.dp.toPx(), size.minDimension / 2f)
         else minOf(14.dp.toPx(), size.minDimension * .28f)
@@ -33,6 +35,11 @@ internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popu
         vibrancy()
         blur(radius.toPx())
         lens(depth, displacement)
+    } else if (clear) {
+        // The home backdrop contains only wallpaper. Refract the edge at native
+        // resolution and read the centre once, without the frosted kernel.
+        padding = maxOf(padding, depth * 1.65f)
+        lens(depth, displacement, chromaticAberration = .2f * pull)
     } else {
         // Keep the outside strip intact until the lens has sampled it. A blur
         // render effect here bounds the input to the control on some devices.
@@ -49,6 +56,7 @@ internal fun Modifier.liquidSurface(
     drag: (() -> Float)? = null,
     shadow: Boolean = true,
 ): Modifier {
+    val clear = !popup && LocalWallpaperInk.current != null
     val strong = LocalStrongGlassBlur.current
     val scheme = MiuixTheme.colorScheme
     val dark = scheme.surface.luminance() < .5f
@@ -65,8 +73,8 @@ internal fun Modifier.liquidSurface(
     }
     return then(elevation).drawBackdrop(
         backdrop = backdrop, shape = { shape },
-        effects = { liquidBase(strong, dark, popup, abs(drag?.invoke() ?: 0f).coerceIn(0f, 1f)) },
-        onDrawSurface = { drawRect(tint) },
+        effects = { liquidBase(strong, dark, popup, abs(drag?.invoke() ?: 0f).coerceIn(0f, 1f), clear) },
+        onDrawSurface = { if (!clear) drawRect(tint) },
         onDrawFront = { drawEdgeStroke(shape, stroke.value, alpha = if (popup) .75f else .52f) },
     ).then(feedback)
 }

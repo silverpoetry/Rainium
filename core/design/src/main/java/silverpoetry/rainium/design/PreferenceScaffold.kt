@@ -8,13 +8,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
@@ -76,24 +73,25 @@ fun PreferenceScaffold(
             Modifier.nestedScroll(behavior.nestedScrollConnection))
         if (scrollState != null && glassEnabled && supportsGlass()) {
             val paper = MaterialTheme.colorScheme.surfaceContainerLow
-            val backdrop = rememberLayerBackdrop(backgroundColor = paper)
+            val source = if (LocalLiquidGlass.current) rememberGlassSource { drawRect(paper) } else null
             Scaffold(modifier = frame, containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 contentWindowInsets = WindowInsets(0),
                 topBar = {
-                    val source = remember(backdrop) { GlassSource(backdrop) }
                     CompositionLocalProvider(LocalGlassHeader provides true, LocalGlassSource provides source) {
-                        GlassTopAppBar(
-                            title = title, expandable = large, scrollBehavior = behavior,
-                            defaultWindowInsetsPadding = true,
-                            backdrop = backdrop, progressiveBlur = true, bandOverhang = 20.dp,
-                            isContentScrolled = scrollState.canScrollBackward,
-                            navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
-                        )
+                        ScrollHeader(paper, scrollState.canScrollBackward) {
+                            GlassTopAppBar(
+                                title = title, expandable = large, scrollBehavior = behavior,
+                                defaultWindowInsetsPadding = true,
+                                backdrop = source?.layer, backgroundAlpha = { 0f },
+                                isContentScrolled = scrollState.canScrollBackward,
+                                navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
+                            )
+                        }
                     }
                 }
             ) { inset ->
-                Column(Modifier.fillMaxSize().layerBackdrop(backdrop).browserVerticalScroll(scrollState).padding(inset),
+                Column(Modifier.fillMaxSize().glassSource(source).browserVerticalScroll(scrollState).padding(inset),
                     horizontalAlignment = Alignment.CenterHorizontally, content = content)
             }
             return@BoxWithConstraints

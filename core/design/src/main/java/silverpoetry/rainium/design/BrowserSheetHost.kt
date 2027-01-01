@@ -11,16 +11,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import top.yukonga.miuix.kmp.blur.ProgressiveBlur
-import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,7 +84,8 @@ internal fun BrowserSheetHost(
         // SurfaceView, unavailable, or showing private content. Never sample it here.
         overlayBackdrop(sample = false)
         val paper = scheme.surfaceContainerLow
-        val source = if (standard && feedbackGlassEnabled() && supportsGlass())
+        val overlay = standard && feedbackGlassEnabled() && supportsGlass()
+        val source = if (overlay && LocalLiquidGlass.current)
             rememberGlassSource { drawRect(paper) } else null
         val scrolled by remember(scrollOffset) { derivedStateOf { (scrollOffset?.invoke() ?: 0f) > 0.5f } }
         // Preserve the rounded silhouette above a long list. On displays
@@ -112,13 +107,13 @@ internal fun BrowserSheetHost(
             // In overlay mode MIUIX clips only the background slot. Clip the moving
             // rows and the sampled header together, including during a fling.
             foregroundSurface = { Modifier.squircleClip(SheetCorner, SheetCorner, 0.dp, 0.dp) },
-            overlayHeader = source != null,
+            overlayHeader = overlay,
             bodyModifier = { Modifier.glassSource(source) },
             headerBackground = { _, measuredHeight ->
-                if (source != null) SheetHeaderBand(source, paper, scrolled, measuredHeight)
+                if (overlay) HeaderFade(paper, scrolled, measuredHeight = measuredHeight)
             },
             headerBottomContent = {
-                if (standard) SheetTitle(title, source, scrolled && source != null, enabled, close)
+                if (standard) SheetTitle(title, source, scrolled && overlay, enabled, close)
             },
             content = body,
         )
@@ -152,28 +147,6 @@ internal fun BrowserSheetHost(
 }
 
 private val SheetCorner = 34.dp
-private val SheetRamp = ProgressiveBlur.Top.copy(curve = .4f)
-
-/** Apply the MIUIX gradient only to moving rows under the measured title and handle.
- * This band and its close button are independent of the optional navigation lens. */
-@Composable
-private fun SheetHeaderBand(source: GlassSource, paper: Color, scrolled: Boolean, height: () -> Int) {
-    val progress = animateFloatAsState(if (scrolled) 1f else 0f, tween(170), label = "sheet title")
-    val visible by remember(progress) { derivedStateOf { progress.value > 0f } }
-    if (!visible) return
-    val tint = remember(paper) {
-        Brush.verticalGradient(0f to paper.copy(alpha = .76f), .45f to paper.copy(alpha = .60f),
-            .75f to paper.copy(alpha = .26f), 1f to paper.copy(alpha = 0f))
-    }
-    Spacer(Modifier.fillMaxWidth().layout { measurable, constraints ->
-        val band = (height() + 16.dp.roundToPx()).coerceIn(0, constraints.maxHeight)
-        val child = measurable.measure(constraints.copy(minHeight = band, maxHeight = band))
-        layout(child.width, child.height) { child.place(0, 0) }
-    }.graphicsLayer { alpha = progress.value }
-        .progressiveTextureBlur(backdrop = source.layer, shape = RectangleShape,
-            blurRadius = 32f, gradient = SheetRamp)
-        .drawBehind { drawRect(tint) })
-}
 
 /** Keep the entire close target. Share the empty lower half of the 24 dp handle
  * strip with the title row so the title and glyph sit on the same centre line. */

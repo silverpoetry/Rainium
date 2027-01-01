@@ -1,5 +1,6 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.LocalWallpaperInk
 import silverpoetry.rainium.design.scrollSemantics
 import silverpoetry.rainium.design.NamedIconButton
 import androidx.compose.foundation.LocalIndication
@@ -60,6 +61,7 @@ internal fun AddTabletTab(mode: BrowsingMode, actions: BrowserActions, enabled: 
 @Composable
 internal fun TabletTabs(state: WindowState, browser: BrowserWindow, actions: BrowserActions, fit: ToolbarFit) {
     val grouped = fit.tabletBar != null
+    val ink = if (grouped) LocalWallpaperInk.current else null
     val hasAdd = fit.tabletBar?.newTab == true || grouped && fit.cells.any { it.command == BrowserCommand.NEW_TAB }
     val mode = state.selected?.mode ?: BrowsingMode.REGULAR
     val entries = remember(state.tabs, mode) { state.tabs.filter { it.mode == mode } }
@@ -100,8 +102,8 @@ internal fun TabletTabs(state: WindowState, browser: BrowserWindow, actions: Bro
                         state.origins[tab.id]?.label.orEmpty().ifBlank { "新标签页" }
                     }
                     val text = when {
-                        emphasized -> colors.onSurface
-                        grouped -> colors.onSurface.copy(alpha = .80f)
+                        emphasized -> ink ?: colors.onSurface
+                        grouped -> (ink ?: colors.onSurface).copy(alpha = .80f)
                         else -> colors.onSurfaceVariant
                     }
                     val shape = if (grouped) RoundedCornerShape(24.dp)
@@ -143,7 +145,7 @@ internal fun TabletTabs(state: WindowState, browser: BrowserWindow, actions: Bro
                             }
                             NamedIconButton("关闭 " + title, { actions.closeTabs(setOf(tab.id)) }, modifier = Modifier.width(42.dp).clip(androidx.compose.foundation.shape.CircleShape)) {
                                 Icon(painterResource(R.drawable.ic_close), null,
-                                    Modifier.offset(y = if (grouped) 0.dp else 3.dp).size(if (grouped) 14.dp else 16.dp), tint = colors.onSurfaceVariant)
+                                    Modifier.offset(y = if (grouped) 0.dp else 3.dp).size(if (grouped) 14.dp else 16.dp), tint = ink ?: colors.onSurfaceVariant)
                             }
                         }
                     }

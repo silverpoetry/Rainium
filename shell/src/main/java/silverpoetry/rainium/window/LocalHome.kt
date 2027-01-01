@@ -1,5 +1,6 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.LocalWallpaperInk
 import android.graphics.Typeface
 import android.view.Gravity
 import android.widget.TextView
@@ -192,8 +193,32 @@ internal fun LocalHome(privateMode: Boolean, showPrivateSites: Boolean, search: 
 private fun HomeCapsule(modifier: Modifier, privateMode: Boolean, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     if (LocalMiuix.current) {
-        FloatingSurface(modifier, if (privateMode) colors.surfaceContainerHigh else colors.surface) {
-            CompositionLocalProvider(LocalContentColor provides if (privateMode) PrivateBarInk else colors.onSurface) {
+        val fallback = LocalWallpaperInk.current ?: if (privateMode) PrivateBarInk else colors.onSurface
+        val photo = LocalHomePhoto.current
+        var ink by remember(photo, fallback) { mutableStateOf(fallback) }
+        // Only a photo needs sampling. Track the capsule in coarse steps, not
+        // every scroll pixel. Recompose only this control if the ink changes.
+        val sample = if (photo == null) Modifier else {
+            val step = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.roundToPx().coerceAtLeast(1) }
+            remember(photo, fallback, step) {
+                var column = Int.MIN_VALUE
+                var row = Int.MIN_VALUE
+                var width = 0
+                Modifier.onGloballyPositioned { coordinates ->
+                    val origin = coordinates.positionInRoot()
+                    val x = origin.x.toInt() / step
+                    val y = origin.y.toInt() + coordinates.size.height / 2
+                    if (column != x || row != y / step || width != coordinates.size.width) {
+                        column = x
+                        row = y / step
+                        width = coordinates.size.width
+                        ink = photo.inkAt(y, origin.x, width.toFloat())
+                    }
+                }
+            }
+        }
+        FloatingSurface(modifier.then(sample), if (privateMode) colors.surfaceContainerHigh else colors.surface) {
+            CompositionLocalProvider(LocalContentColor provides ink) {
                 Box(Modifier.clip(CircleShape), contentAlignment = Alignment.Center) { content() }
             }
         }

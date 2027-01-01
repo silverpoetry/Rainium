@@ -46,6 +46,10 @@ class GlassSource internal constructor(internal val layer: LayerBackdrop)
 
 val LocalGlassSource = compositionLocalOf<GlassSource?> { null }
 
+// Non-null only for controls directly over the home artwork. Content and chrome
+// pick their ink together, so no frost or contrast fill is needed behind them.
+val LocalWallpaperInk = compositionLocalOf<Color?> { null }
+
 @Composable
 fun supportsGlass(): Boolean = Build.VERSION.SDK_INT >= 33 && LocalMiuix.current && LocalView.current.isHardwareAccelerated &&
     isRuntimeShaderSupported()
