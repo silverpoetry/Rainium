@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import silverpoetry.rainium.design.FloatingSurface
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,16 +39,15 @@ internal fun VideoPill(video: PageVideo, autoExpand: Boolean, visible: Boolean,
         val roomX = (constraints.maxWidth - measured.width).coerceAtLeast(0).toFloat()
         val roomY = (constraints.maxHeight - measured.height).coerceAtLeast(0).toFloat()
         fun fit(value: Offset) = Offset(value.x.coerceIn(-roomX, 0f), value.y.coerceIn(-roomY, 0f))
-        Surface(Modifier.onSizeChanged { measured = it }.absoluteOffset {
+        FloatingSurface(Modifier.onSizeChanged { measured = it }.absoluteOffset {
             val position = fit(offset)
             IntOffset(position.x.roundToInt(), position.y.roundToInt())
-        }, shape = RoundedCornerShape(26.dp), shadowElevation = 3.dp,
-            color = colors.inverseSurface, contentColor = colors.inverseOnSurface) {
+        }, color = colors.surfaceContainerLowest) {
             Column(horizontalAlignment = Alignment.End) {
                 if (origin != null) {
                     Text("视频来源  " + origin.authority,
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                        style = MaterialTheme.typography.labelMedium)
+                        style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(44.dp, 48.dp).semantics { contentDescription = "拖动视频控制面板" }
@@ -58,11 +57,11 @@ internal fun VideoPill(video: PageVideo, autoExpand: Boolean, visible: Boolean,
                                 offset = fit(fit(offset) + delta)
                             }
                         }, contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.ic_handle), null, tint = colors.inverseOnSurface.copy(.75f))
+                        Icon(painterResource(R.drawable.ic_handle), null, tint = colors.onSurface.copy(.75f))
                     }
                     Row(Modifier.weight(1f, fill = false).browserHorizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically) {
-                        val buttons = ButtonDefaults.textButtonColors(contentColor = colors.inverseOnSurface)
+                        val buttons = ButtonDefaults.textButtonColors(contentColor = colors.onSurface)
                         if (video.candidateCount > 1) {
                             TextButton(onClick = chooseVideo, colors = buttons,
                                 contentPadding = PaddingValues(horizontal = 8.dp)) {
@@ -74,18 +73,18 @@ internal fun VideoPill(video: PageVideo, autoExpand: Boolean, visible: Boolean,
                                 Text("独立播放")
                             }
                         } else if (!expanded) {
-                            TextButton(onClick = { expanded = true }, colors = buttons, modifier = Modifier.widthIn(min = 96.dp)) {
-                                Text("视频控制")
+                            IconButton(onClick = { expanded = true }) {
+                                Icon(painterResource(R.drawable.ic_tune), "展开视频控制", tint = colors.onSurface)
                             }
                         } else {
                             TextButton(onClick = launchPlayer, colors = buttons, modifier = Modifier.widthIn(min = 64.dp),
                                 contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                Text("播放器", color = colors.inversePrimary, style = MaterialTheme.typography.titleSmall)
+                                Text("播放器", color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
                             }
                             val action = if (video.paused) PLAY else PAUSE
-                            TextButton(onClick = { perform(action) }, colors = buttons,
-                                modifier = Modifier.widthIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
-                                Text(if (video.paused) "继续" else "暂停")
+                            IconButton(onClick = { perform(action) }) {
+                                Icon(painterResource(if (video.paused) R.drawable.player_play else R.drawable.player_pause),
+                                    if (video.paused) "继续" else "暂停", tint = colors.onSurface)
                             }
                             val next = when {
                                 video.speed < 1.5 -> FAST
@@ -100,7 +99,7 @@ internal fun VideoPill(video: PageVideo, autoExpand: Boolean, visible: Boolean,
                         }
                     }
                     IconButton(onClick = { if (expanded && !video.playerOnly) expanded = false else perform(DISMISS) }) {
-                        Icon(painterResource(R.drawable.ic_close), if (expanded && !video.playerOnly) "收起视频控制" else "本页不再显示")
+                        Icon(painterResource(R.drawable.ic_close), if (expanded && !video.playerOnly) "收起视频控制" else "本页不再显示", tint = colors.onSurface)
                     }
                 }
             }

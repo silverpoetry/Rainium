@@ -239,6 +239,7 @@ internal fun CollectionPage(
     history: Boolean, actions: BrowserActions, ui: LibraryInteraction, dismiss: () -> Unit,
     selection: String?, header: @Composable RowScope.(Boolean) -> Unit,
     selectionActions: @Composable RowScope.() -> Unit,
+    filters: (@Composable () -> Unit)? = null,
     content: @Composable (Dp) -> Unit,
 ) {
     val pane = if (history) actions.library.visits else actions.library.books
@@ -279,7 +280,7 @@ internal fun CollectionPage(
         rememberGlassSource() else null
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().glassSource(selectionSource)) {
-            LibraryScaffold(title, selection, editing = ui.editing && active, startCollapsed = restored,
+            LibraryScaffold(title, selection, editing = ui.editing && active, startCollapsed = restored, filters = filters,
                 navigation = { compact ->
                     NamedIconButton(if (selecting) "取消选择" else "返回", ::back, Modifier.libraryControl(compact)) {
                         Icon(painterResource(if (selecting) R.drawable.ic_close else Glyphs.drawable.ic_back), null)
@@ -365,7 +366,9 @@ internal fun LibraryRows(
     content: LazyListScope.() -> Unit,
 ) {
     val miuix = LocalMiuix.current
-    val overlap = LocalLibraryOverlap.current + if (miuix && underCategories) 40.dp else 0.dp
+    // The glass bar already measured its entire pinned filter row.
+    val bar = LocalLibraryOverlap.current
+    val overlap = if (miuix && underCategories && bar == 0.dp) 40.dp else bar
     val surface = if (miuix) Modifier.librarySurface(state, overlap) else Modifier
     LazyColumn(Modifier.fillMaxWidth().scrollSemantics(state).then(surface), state = state,
         contentPadding = PaddingValues(top = topSpace + overlap, bottom = dockSpace + 8.dp),

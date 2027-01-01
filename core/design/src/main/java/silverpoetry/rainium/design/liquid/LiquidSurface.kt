@@ -22,15 +22,13 @@ import kotlin.math.abs
 
 // Keep both recorded tab layers and the browser controls on the same optical path.
 // Reserve the overscan before blur so the displaced edge samples real neighbours.
-internal fun BackdropEffectScope.liquidBase(strong: Boolean, popup: Boolean = false, pull: Float = 0f) {
-    val radius = if (popup) {
-        if (strong) 24.dp else 12.dp
-    } else if (strong) 16.dp else 9.dp
+internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popup: Boolean = false, pull: Float = 0f) {
     // Keep a quiet centre for glyphs and address text. The moving thumb has its own lens.
     val depth = if (popup) minOf(24.dp.toPx(), size.minDimension / 2f)
         else minOf(14.dp.toPx(), size.minDimension * .28f)
     val displacement = depth * (if (popup) 1f else .8f + .18f * pull)
     if (popup) {
+        val radius = if (strong) 24.dp else 12.dp
         padding = maxOf(padding, displacement + radius.toPx())
         vibrancy()
         blur(radius.toPx())
@@ -39,7 +37,7 @@ internal fun BackdropEffectScope.liquidBase(strong: Boolean, popup: Boolean = fa
         // Keep the outside strip intact until the lens has sampled it. A blur
         // render effect here bounds the input to the control on some devices.
         lens(depth, displacement, chromaticAberration = .2f * pull,
-            frostRadius = (if (strong) 7.dp else 4.5.dp).toPx())
+            frostRadius = (if (strong) 5.2.dp else 2.6.dp).toPx(), dark = dark)
     }
 }
 
@@ -55,7 +53,7 @@ internal fun Modifier.liquidSurface(
     val scheme = MiuixTheme.colorScheme
     val dark = scheme.surface.luminance() < .5f
     val surface = if (dark) scheme.surfaceContainer else scheme.surface
-    val tint = surface.copy(alpha = if (popup) .72f else .4f)
+    val tint = surface.copy(alpha = if (popup) .72f else if (strong) .19f else .11f)
     val stroke = rememberGravityRotatedStroke(iosIndicatorSpecular, -45f)
     val elevation = if (shadow) Modifier.dropShadow(shape, Shadow(
         radius = 10.dp, color = Color.Black, alpha = if (dark) .2f else .1f,
@@ -67,8 +65,8 @@ internal fun Modifier.liquidSurface(
     }
     return then(elevation).drawBackdrop(
         backdrop = backdrop, shape = { shape },
-        effects = { liquidBase(strong, popup, abs(drag?.invoke() ?: 0f).coerceIn(0f, 1f)) },
+        effects = { liquidBase(strong, dark, popup, abs(drag?.invoke() ?: 0f).coerceIn(0f, 1f)) },
         onDrawSurface = { drawRect(tint) },
-        onDrawFront = { drawEdgeStroke(shape, stroke.value, alpha = .75f) },
+        onDrawFront = { drawEdgeStroke(shape, stroke.value, alpha = if (popup) .75f else .52f) },
     ).then(feedback)
 }

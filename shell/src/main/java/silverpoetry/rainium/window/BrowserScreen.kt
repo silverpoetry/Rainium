@@ -465,6 +465,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     }
     val ime = WindowInsets.ime
     val imeVisible = WindowInsets.isImeVisible
+    val imeTarget = WindowInsets.imeAnimationTarget
     val density = LocalDensity.current
     val imeHasHeight by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     // Let navigation and keyboard dismissal overlap. A cold engine can still
@@ -729,8 +730,17 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 stableToolbar && !collapsed.value -> with(density) { NavigationRowHeight.roundToPx() }
                 else -> 0
             }
-            DisposableEffect(browser, state.selected, webTop, overlap, nativeInset, underlay, pageSize) {
-                if (pageSize == null) browser.setViewportInsets(webTop, overlap + nativeInset, underlay)
+            // API 30+ lays the stable Chromium surface behind the IME. Resize only
+            // the document, once per keyboard target, never adding the covered dock.
+            val keyboard by remember(ime, imeTarget, density, webIme, imeVisible) {
+                derivedStateOf {
+                    if (android.os.Build.VERSION.SDK_INT < 30 || !webIme || !imeVisible) 0
+                    else imeTarget.getBottom(density).takeIf { it > 0 } ?: ime.getBottom(density)
+                }
+            }
+            val webBottom = maxOf(overlap + nativeInset, keyboard)
+            DisposableEffect(browser, state.selected, webTop, webBottom, underlay, pageSize) {
+                if (pageSize == null) browser.setViewportInsets(webTop, webBottom, underlay)
                 onDispose { }
             }
             // Only the active toolbar's narrow band feeds its glass. Popup and

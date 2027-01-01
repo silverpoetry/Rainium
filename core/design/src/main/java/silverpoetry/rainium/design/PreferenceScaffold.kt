@@ -5,19 +5,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -76,43 +75,25 @@ fun PreferenceScaffold(
         val frame = Modifier.fillMaxSize().then(if (behavior == null) Modifier else
             Modifier.nestedScroll(behavior.nestedScrollConnection))
         if (scrollState != null && glassEnabled && supportsGlass()) {
-            val liquid = LocalLiquidGlass.current
             val paper = MaterialTheme.colorScheme.surfaceContainerLow
-            val buttons = if (liquid || navigation != null || actions != null) {
-                rememberLayerBackdrop(backgroundColor = paper)
-            } else null
-            val fade = remember(paper) {
-                Brush.verticalGradient(
-                    0f to paper,
-                    .45f to paper.copy(alpha = .96f),
-                    .60f to paper.copy(alpha = .92f),
-                    .70f to paper.copy(alpha = .84f),
-                    .80f to paper.copy(alpha = .64f),
-                    1f to paper.copy(alpha = 0f),
-                )
-            }
+            val backdrop = rememberLayerBackdrop(backgroundColor = paper)
             Scaffold(modifier = frame, containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 contentWindowInsets = WindowInsets(0),
                 topBar = {
-                    val source = if (liquid && buttons != null) remember(buttons) { GlassSource(buttons) } else null
-                    val scrolled = scrollState.canScrollBackward
+                    val source = remember(backdrop) { GlassSource(backdrop) }
                     CompositionLocalProvider(LocalGlassHeader provides true, LocalGlassSource provides source) {
-                        LiquidHeader(source, paper, scrolled) {
-                            GlassTopAppBar(
-                                title = title, expandable = large, scrollBehavior = behavior,
-                                defaultWindowInsetsPadding = true,
-                                backdrop = buttons, backgroundAlpha = { if (liquid) 0f else 1f },
-                                bandBrush = fade, bandOverhang = 22.dp,
-                                isContentScrolled = scrolled,
-                                navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
-                            )
-                        }
+                        GlassTopAppBar(
+                            title = title, expandable = large, scrollBehavior = behavior,
+                            defaultWindowInsetsPadding = true,
+                            backdrop = backdrop, progressiveBlur = true, bandOverhang = 20.dp,
+                            isContentScrolled = scrollState.canScrollBackward,
+                            navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
+                        )
                     }
                 }
             ) { inset ->
-                val capture = if (buttons == null) Modifier else Modifier.layerBackdrop(buttons)
-                Column(Modifier.fillMaxSize().then(capture).browserVerticalScroll(scrollState).padding(inset),
+                Column(Modifier.fillMaxSize().layerBackdrop(backdrop).browserVerticalScroll(scrollState).padding(inset),
                     horizontalAlignment = Alignment.CenterHorizontally, content = content)
             }
             return@BoxWithConstraints

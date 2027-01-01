@@ -1,19 +1,10 @@
 package silverpoetry.rainium.design
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.backdropTextureOrigin
@@ -67,25 +58,3 @@ private const val EdgeFade = """
         return half4(mix(sampleColor.rgb, tint.rgb * sampleColor.a, tint.a), sampleColor.a) * coverage;
     }
 """
-
-/** Extend the effect beneath the title without moving the first row or expanding the touch area. */
-@Composable
-internal fun LiquidHeader(source: GlassSource?, paper: Color, scrolled: Boolean, content: @Composable () -> Unit) {
-    if (source == null) {
-        content()
-        return
-    }
-    val opacity = animateFloatAsState(if (scrolled) 1f else 0f, tween(170), label = "header fade")
-    val visible by remember(opacity) { derivedStateOf { opacity.value > 0f } }
-    Box {
-        if (visible) {
-            LiquidEdge(source, paper, Modifier.matchParentSize().layout { measurable, constraints ->
-                val height = constraints.maxHeight
-                val width = constraints.maxWidth
-                val band = measurable.measure(Constraints.fixed(width, height + 30.dp.roundToPx()))
-                layout(width, height) { band.place(0, 0) }
-            }.graphicsLayer { alpha = opacity.value })
-        }
-        content()
-    }
-}

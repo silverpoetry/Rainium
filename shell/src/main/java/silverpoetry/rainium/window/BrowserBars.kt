@@ -344,7 +344,11 @@ private fun AddressPill(
             val caution = addressCaution(state)
             if (!state.home && online && caution != null) {
                 Text(caution, modifier = Modifier.padding(end = 6.dp),
-                    color = if (privateMode) PrivateBarInk else colors.error,
+                    color = when {
+                        privateMode -> PrivateBarInk
+                        silverpoetry.rainium.design.LocalLiquidGlass.current -> colors.onErrorContainer
+                        else -> colors.error
+                    },
                     style = MaterialTheme.typography.labelSmall)
             } else if (dock && state.home && !privateMode) {
                 Icon(painterResource(Icons.drawable.ic_search), null, Modifier.padding(end = 4.dp).size(17.dp), tint = colors.onSurfaceVariant)

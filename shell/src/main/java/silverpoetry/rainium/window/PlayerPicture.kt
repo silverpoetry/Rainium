@@ -10,9 +10,7 @@ import androidx.compose.ui.unit.IntRect
 import kotlin.math.roundToInt
 
 internal enum class PictureMode(val title: String) {
-    FIT("适应"), CROP("铺满"), ORIGINAL("原始大小");
-
-    fun next() = entries[(ordinal + 1) % entries.size]
+    FIT("适应"), CROP("铺满"), ORIGINAL("原始大小")
 }
 
 internal data class Picture(val width: Int, val height: Int, val mode: PictureMode) {

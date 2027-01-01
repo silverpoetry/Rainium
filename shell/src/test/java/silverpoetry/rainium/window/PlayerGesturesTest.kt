@@ -43,6 +43,13 @@ class PlayerGesturesTest {
         assertEquals(1f, levelAt(.5f, -.75f, false))
     }
 
+    @Test fun feedbackShowsClampedOffsetAndAbsoluteTarget() {
+        assertEquals("+0:13   →   0:28", playbackHint(null, SeekPreview(15_000, 28_000), null))
+        assertEquals("−0:15   →   0:00", playbackHint(null, SeekPreview(15_000, 0), null))
+        assertEquals("2×", playbackHint(null, null, 2f))
+        assertEquals(null, playbackHint(null, null, null))
+    }
+
     @Test fun shortClipsUseTheirDurationAndClampBothEnds() {
         assertEquals(20_000, previewSeek(10_000, 30_000, 1f / 3).target)
         assertEquals(0, previewSeek(1_000, 30_000, -1f).target)

@@ -11,8 +11,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import top.yukonga.miuix.kmp.blur.ProgressiveBlur
+import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.heading
@@ -22,7 +31,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import silverpoetry.rainium.design.liquid.liquidSurface
 import top.yukonga.miuix.kmp.layout.BottomSheetOverlayLayout
 import top.yukonga.miuix.kmp.layout.SheetMotion
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -85,8 +93,13 @@ internal fun BrowserSheetHost(
         val source = if (standard && feedbackGlassEnabled() && supportsGlass())
             rememberGlassSource { drawRect(paper) } else null
         val scrolled by remember(scrollOffset) { derivedStateOf { (scrollOffset?.invoke() ?: 0f) > 0.5f } }
+        // Preserve the rounded silhouette above a long list. On displays
+        // without status insets leave space for the system window affordance.
+        val headroom = maxOf(28.dp, WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 6.dp)
+        val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
         BottomSheetOverlayLayout(
-            show = pending == null, modifier = pane, allowDismiss = enabled,
+            show = pending == null, modifier = pane.heightIn(max = (windowHeight - headroom).coerceAtLeast(0.dp)),
+            allowDismiss = enabled,
             onDismissRequest = close,
             onDismissFinished = {
                 val action = pending
@@ -95,18 +108,17 @@ internal fun BrowserSheetHost(
             },
             motion = SheetMotion.Glass, renderInRootScaffold = false,
             sheetMaxWidth = maxWidth, outsideMargin = DpSize.Zero, insideMargin = DpSize(gutter, 0.dp),
-            backgroundColor = paper, scrollOffset = scrollOffset,
+            backgroundColor = paper, scrollOffset = scrollOffset, cornerRadius = SheetCorner,
+            // In overlay mode MIUIX clips only the background slot. Clip the moving
+            // rows and the sampled header together, including during a fling.
+            foregroundSurface = { Modifier.squircleClip(SheetCorner, SheetCorner, 0.dp, 0.dp) },
             overlayHeader = source != null,
             bodyModifier = { Modifier.glassSource(source) },
             headerBackground = { _, measuredHeight ->
-                // The same band as the library and settings pages, measured together
-                // with the handle. With blur off the native layout pins a solid header.
-                if (source != null) LiquidHeader(source, paper, scrolled) {
-                    Spacer(Modifier.fillMaxWidth().height(with(LocalDensity.current) { measuredHeight().toDp() }))
-                }
+                if (source != null) SheetHeaderBand(source, paper, scrolled, measuredHeight)
             },
             headerBottomContent = {
-                if (standard) SheetTitle(title, source, scrolled, enabled, close)
+                if (standard) SheetTitle(title, source, scrolled && source != null, enabled, close)
             },
             content = body,
         )
@@ -122,6 +134,7 @@ internal fun BrowserSheetHost(
             onDismissRequest = { if (pending == null && canClose) outside() },
             sheetState = state, sheetGesturesEnabled = enabled && pending == null,
             modifier = pane, sheetMaxWidth = maxWidth, containerColor = scheme.surfaceContainerLow,
+            contentColor = scheme.onSurface,
             contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top) },
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = gutter)) {
@@ -138,26 +151,58 @@ internal fun BrowserSheetHost(
     }
 }
 
-/** Reserve both sides so a long site or extension name never runs under the close target.
- * The glyph stays mounted and tappable while just the material fades in and out. */
+private val SheetCorner = 34.dp
+private val SheetRamp = ProgressiveBlur.Top.copy(curve = .4f)
+
+/** Apply the MIUIX gradient only to moving rows under the measured title and handle.
+ * This band and its close button are independent of the optional navigation lens. */
+@Composable
+private fun SheetHeaderBand(source: GlassSource, paper: Color, scrolled: Boolean, height: () -> Int) {
+    val progress = animateFloatAsState(if (scrolled) 1f else 0f, tween(170), label = "sheet title")
+    val visible by remember(progress) { derivedStateOf { progress.value > 0f } }
+    if (!visible) return
+    val tint = remember(paper) {
+        Brush.verticalGradient(0f to paper.copy(alpha = .76f), .45f to paper.copy(alpha = .60f),
+            .75f to paper.copy(alpha = .26f), 1f to paper.copy(alpha = 0f))
+    }
+    Spacer(Modifier.fillMaxWidth().layout { measurable, constraints ->
+        val band = (height() + 16.dp.roundToPx()).coerceIn(0, constraints.maxHeight)
+        val child = measurable.measure(constraints.copy(minHeight = band, maxHeight = band))
+        layout(child.width, child.height) { child.place(0, 0) }
+    }.graphicsLayer { alpha = progress.value }
+        .progressiveTextureBlur(backdrop = source.layer, shape = RectangleShape,
+            blurRadius = 32f, gradient = SheetRamp)
+        .drawBehind { drawRect(tint) })
+}
+
+/** Keep the entire close target. Share the empty lower half of the 24 dp handle
+ * strip with the title row so the title and glyph sit on the same centre line. */
 @Composable
 private fun SheetTitle(title: String, source: GlassSource?, scrolled: Boolean, enabled: Boolean, close: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val opacity = animateFloatAsState(if (scrolled) 1f else 0f, tween(170), label = "sheet close surface")
-    val elevated by remember(opacity) { derivedStateOf { opacity.value > 0f } }
-    Box(Modifier.fillMaxWidth().padding(bottom = 8.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().layout { measurable, constraints ->
+        val child = measurable.measure(constraints)
+        val lift = 10.dp.roundToPx().coerceAtMost(child.height)
+        layout(child.width, child.height - lift) { child.place(0, -lift) }
+    }.padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
         Text(title, Modifier.padding(horizontal = 52.dp).semantics { heading() },
             textAlign = TextAlign.Center, fontSize = MiuixTheme.textStyles.title4.fontSize,
             fontWeight = FontWeight.Medium, color = colors.onSurface, maxLines = 2,
             overflow = TextOverflow.Ellipsis)
         Box(Modifier.align(Alignment.CenterStart).size(48.dp), contentAlignment = Alignment.Center) {
-            if (elevated) {
-                val surface = Modifier.size(44.dp).graphicsLayer { alpha = opacity.value }
-                Spacer(if (source != null) surface.liquidSurface(source.layer)
-                    else surface.background(colors.surfaceContainerLowest, CircleShape))
+            val visible by remember(opacity) { derivedStateOf { opacity.value > 0f } }
+            if (visible) CompositionLocalProvider(LocalGlassSource provides source) {
+                val face = Modifier.size(44.dp).graphicsLayer { alpha = opacity.value }
+                Spacer(if (LocalLiquidGlass.current && source != null) face.browserGlass(CircleShape, popup = false)
+                    else face.background(colors.surfaceContainerLowest, CircleShape))
             }
-            IconButton(onClick = close, enabled = enabled, modifier = Modifier.fillMaxSize()) {
-                Icon(Icons.Outlined.Close, "关闭", Modifier.size(26.dp))
+            // Dialog hosts can inherit the page's foreground (including the white
+            // video controls). Use the actual sheet palette in every browsing mode.
+            IconButton(onClick = close, enabled = enabled, modifier = Modifier.fillMaxSize(),
+                colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface,
+                    disabledContentColor = colors.onSurface.copy(alpha = .38f))) {
+                Icon(Icons.Outlined.Close, "关闭", Modifier.size(28.dp))
             }
         }
     }

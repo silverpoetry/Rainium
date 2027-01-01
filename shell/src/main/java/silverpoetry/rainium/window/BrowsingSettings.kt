@@ -1,9 +1,10 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.browserVerticalScroll
+import silverpoetry.rainium.design.BrowserSheet
+import silverpoetry.rainium.design.BrowserSegments
+import silverpoetry.rainium.design.DialogGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -14,9 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -25,38 +25,53 @@ import silverpoetry.rainium.design.LocalMiuix
 import silverpoetry.rainium.design.MiuixPreferenceGroup
 import silverpoetry.rainium.design.MiuixToggle
 
+internal enum class PlayerPanel { QUICK, DETAILS }
+
 @Composable
-internal fun PlayerSettings(options: BrowserPreferences, close: () -> Unit, safe: PaddingValues, document: Boolean = false) {
-    val motion = rememberPanelMotion(true, close)
-    BackHandler(onBack = motion::close)
-    val title = "播放设置"
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-        val miuix = LocalMiuix.current
-        val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
-        val corners = rememberWindowCorners()
-        Surface(Modifier.fillMaxSize().then(if (miuix) Modifier else Modifier.graphicsLayer {
-            alpha = .38f * motion.progress
-        }).clickable(onClick = motion::close, indication = null, interactionSource = null),
-            color = if (miuix) Color.Transparent else colors.scrim) {}
-        Surface(Modifier.widthIn(max = 480.dp).fillMaxSize().graphicsLayer {
-            shape = corners
-            clip = motion.progress < 1f
-            translationX = (1f - motion.progress) * size.width *
-                if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else -1f
-        }.blockMovingTouches(motion.closing).semantics { paneTitle = title },
-            shadowElevation = if (miuix) 12.dp else 0.dp, color = colors.surfaceContainerLow) {
-            Column(Modifier.padding(safe)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).heightIn(min = 60.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = motion::close) {
-                        Icon(painterResource(silverpoetry.rainium.design.R.drawable.ic_back), "返回")
-                    }
-                    Text(title, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
+internal fun PlayerSettings(panel: PlayerPanel?, options: BrowserPreferences, mode: PictureMode,
+    scale: (PictureMode) -> Unit, open: (PlayerPanel?) -> Unit, lock: () -> Unit, pip: (() -> Unit)?) {
+    when (panel) {
+        null -> return
+        PlayerPanel.QUICK -> BrowserSheet("播放选项", { open(null) }, inset = 0.dp) { finish ->
+            Text("画面比例", Modifier.padding(start = 16.dp, top = 6.dp, bottom = 10.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            BrowserSegments(PictureMode.entries.map { it.title }, mode.ordinal,
+                { index -> finish { scale(PictureMode.entries[index]); open(null) } }, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(16.dp))
+            DialogGroup {
+                SettingLink("锁定画面", "", R.drawable.player_lock, arrow = false) {
+                    finish { open(null); lock() }
                 }
-                Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
-                    .padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    PlayerSettingGroups(options, fromPlayer = true, document = document)
+                if (pip != null) SettingLink("系统画中画", "", R.drawable.ic_pip, arrow = false) {
+                    finish { open(null); pip() }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            DialogGroup {
+                SettingLink("全部播放设置", "网页视频工具、播放行为和手势", R.drawable.ic_tune) {
+                    finish { open(PlayerPanel.DETAILS) }
+                }
+            }
+        }
+        PlayerPanel.DETAILS -> {
+            val motion = rememberPanelMotion(true) { open(null) }
+            BackHandler(onBack = motion::close)
+            val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+            val corners = rememberWindowCorners()
+            val title = SettingPage.VIDEO.title
+            Surface(Modifier.fillMaxSize().graphicsLayer {
+                shape = corners
+                clip = motion.progress < 1f
+                translationX = (1f - motion.progress) * size.width *
+                    if (direction == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else -1f
+            }.blockMovingTouches(motion.closing).semantics { paneTitle = title },
+                color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                SettingsPageFrame(title, "返回播放器", motion::close,
+                    scrollState = rememberScrollState(), glassEnabled = options[Option.DOCK_BLUR]) {
+                    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        PlayerSettingGroups(options)
+                    }
                 }
             }
         }
@@ -64,14 +79,11 @@ internal fun PlayerSettings(options: BrowserPreferences, close: () -> Unit, safe
 }
 
 @Composable
-internal fun PlayerSettingGroups(options: BrowserPreferences, fromPlayer: Boolean = false, document: Boolean = false) {
+internal fun PlayerSettingGroups(options: BrowserPreferences) {
     for ((name, keys) in playerGroups) {
-        if (fromPlayer && keys == videoEntryOptions && !options[Option.VIDEO_ASSIST]) continue
-        SettingsGroup(name) {
-            SettingsSwitches(SettingPage.VIDEO, options, fromPlayer, document, keys)
-        }
+        SettingsGroup(name) { SettingsSwitches(SettingPage.VIDEO, options, keys = keys) }
     }
-    if (!fromPlayer) Text("无痕标签不会在系统媒体卡片中显示。",
+    Text("无痕标签不会在系统媒体卡片中显示。",
         Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
@@ -91,18 +103,15 @@ internal fun SettingsGroup(name: String, content: @Composable ColumnScope.() -> 
 }
 
 @Composable
-internal fun SettingsSwitches(page: SettingPage, options: BrowserPreferences, fromPlayer: Boolean = false,
-    document: Boolean = false, keys: Set<Option>? = null) {
+internal fun SettingsSwitches(page: SettingPage, options: BrowserPreferences, keys: Set<Option>? = null) {
     for ((key, title, description) in settingsByPage[page].orEmpty()) {
         if (keys != null && key !in keys) continue
-        if (fromPlayer && key == Option.VIDEO_ASSIST) continue
         if (key in videoEntryOptions && key != Option.VIDEO_ASSIST && !options[Option.VIDEO_ASSIST]) continue
         if (key == Option.SAVE_SEARCH_HISTORY && !options[Option.SAVE_HISTORY]) {
             SettingsToggle(title, "开启浏览历史后才能保存搜索记录", false, enabled = false) {}
             continue
         }
         if (key == Option.ARTWORK && !options[Option.DETAILS]) continue
-        if (document && (key == Option.BACKGROUND || key == Option.ARTWORK || key == Option.SCREEN_ON)) continue
         SettingsToggle(title, description, options[key]) { options.set(key, it) }
     }
 }

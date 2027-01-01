@@ -602,9 +602,24 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         int height = documentHeight();
         if (mView == null || width <= 0 || height <= 0
                 || (mContentWidth == width && mContentHeight == height)) return;
+        boolean shrank = height < mContentHeight || mContentHeight == 0;
         mView.resizeWebContents(width, height);
         mContentWidth = width;
         mContentHeight = height;
+        // ThinWebView keeps its Android bounds, so its usual focus reveal on
+        // View.onSizeChanged does not run. Let Blink scroll the active editor.
+        if (shrank && mViewportBottom > 0 && android.os.Build.VERSION.SDK_INT >= 30) {
+            WebContents page = mAttached;
+            if (page == null || !mPane.hasFocus()) return;
+            mPane.postOnAnimation(() -> {
+                android.view.WindowInsets insets = mPane.getRootWindowInsets();
+                if (page == mAttached && !page.isDestroyed() && mPane.hasFocus()
+                        && height == mContentHeight && insets != null
+                        && insets.isVisible(android.view.WindowInsets.Type.ime())) {
+                    page.scrollFocusedEditableNodeIntoView();
+                }
+            });
+        }
     }
     @Override public SourceLaunch launch() { return mLaunch; }
     public @Nullable ChromiumHost rainiumHost() { return mHost; }

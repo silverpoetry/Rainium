@@ -37,7 +37,8 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
     var locked by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(PictureMode.FIT) }
     var fixedWide by remember { mutableStateOf<Boolean?>(null) }
-    var settings by remember { mutableStateOf(false) }
+    var panel by remember(player) { mutableStateOf<PlayerPanel?>(null) }
+    val settings = panel != null
     var preview by remember { mutableStateOf<SeekPreview?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
     val brightness = rememberPlayerBrightness(window)
@@ -57,9 +58,8 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
     PlayerOrientation(fixedWide ?: true.takeIf { auto })
     chrome.AutoHide((current?.paused == false || locked) && !settings)
     fun exit() = playback.close()
-    BackHandler {
+    BackHandler(enabled = !settings) {
         when {
-            settings -> settings = false
             locked -> locked = false
             else -> exit()
         }
@@ -91,7 +91,7 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
             delay(if (chrome.visible && frames.value?.paused == false) 400 else 1100)
         }
     }
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    key(player) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
             BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).clipToBounds()
                 .then(pip.viewport).pointerInput(chrome) { chrome.observe(this) }) {
@@ -114,28 +114,26 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
                         brightness, chrome, options, { feedback = it }, { preview = it }, systemGestureInsets))
                 }
                 val rate = current?.speed?.toString()?.removeSuffix(".0")?.plus("×")
-                val hint = feedback ?: preview?.let { timestamp(it.target) + " / " + timestamp(current?.duration ?: 0) }
-                    ?: rate?.takeIf { current.boosted }?.let { it + "  松手恢复" }
-                if (hint != null && !pip.hideControls) Box(Modifier.align(Alignment.Center)) { GestureHint(hint) }
+                val hint = playbackHint(feedback, preview, current?.speed?.takeIf { current.boosted })
+                if (hint != null && !pip.hideControls) GestureHint(hint, safe)
                 if (!pip.hideControls && hint == null && (current == null || current.waiting)) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp), color = Color.White)
                 }
                 if (!pip.hideControls && locked && chrome.visible) {
                     FilledTonalButton({ locked = false }, Modifier.align(Alignment.TopCenter).padding(16.dp)) { Text("解锁") }
                 }
-                if (!pip.hideControls && !locked && chrome.visible) {
-                    PlayerHeader(safe, rate, mode,
-                        if (wide) "竖屏" else "横屏", label.takeIf { maxWidth > 500.dp },
-                        { settings = true }, ::exit, { locked = true }, {
-                            mode = mode.next()
-                        }, { playback.command(Operation.SPEED) }, { fixedWide = !wide }, pip.enter)
+                if (!pip.hideControls && !locked && !settings && hint == null && (chrome.visible || !playing)) {
+                    PlayerHeader(safe, rate, if (wide) "竖屏" else "横屏", label.takeIf { maxWidth >= 326.dp },
+                        { panel = PlayerPanel.QUICK }, ::exit,
+                        { playback.command(Operation.SPEED) }, { fixedWide = !wide })
                     if (current != null) {
                         PlaybackBar(frames, preview, wide && maxWidth >= 540.dp, safe,
                             Modifier.align(Alignment.BottomCenter), playback::seek,
                             { playback.command(Operation.TOGGLE) }, { playback.command(Operation.MUTE) }, null)
                     }
                 }
-                if (settings && !pip.hideControls) PlayerSettings(options, { settings = false }, safe, document = true)
+                if (!pip.hideControls) PlayerSettings(panel, options, mode, { mode = it },
+                    { panel = it }, { locked = true }, pip.enter)
             }
         }
     }

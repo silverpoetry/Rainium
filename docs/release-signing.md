@@ -9,7 +9,7 @@
 | 应用 ID | `silverpoetry.rainium.browser` |
 | 发布证书 | `CN=Rainium Release, OU=Open Source, O=silverpoetry, C=CN` |
 | 证书 SHA-256 | `e348a44da109d80f26db58efd7ce093763778efb760777cb0be65582f52d656b` |
-| 当前预览版 | [v0.1.0-preview.14](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.14) |
+| 当前预览版 | [v0.1.0-preview.15](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.15) |
 | 内核版本 | Chromium 159.0.8154.112 |
 
 前五个预览版的 Android 版本名都是 `159.0.8154.112`，版本号都是 `815411274`。区分这些安装包请核对各自 SHA-256。后续 Android 版本名对应 Rainium 版本，带 `+数字` 的是基于该标签的增量构建。首次安装前可从本页核对证书，更新时应沿用相同的签名身份。

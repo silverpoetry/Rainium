@@ -31,6 +31,7 @@ internal fun BackdropEffectScope.lens(
     depthEffect: Boolean = false,
     chromaticAberration: Float = 0f,
     frostRadius: Float = 0f,
+    dark: Boolean = false,
 ) {
     if (!isRuntimeShaderSupported()) return
     if (refractionHeight <= 0f || refractionAmount <= 0f) return
@@ -44,9 +45,9 @@ internal fun BackdropEffectScope.lens(
     // Reuse the recorded layer and filter only the part behind the control.
     if (frostRadius > 0f) {
         padding = maxOf(padding, refractionHeight * 1.65f + frostRadius)
-        // Filter at roughly two texels per frost radius. A fixed scale exposes
-        // individual taps on dense screens and erases the bevel on small ones.
-        downscaleFactor = maxOf(downscaleFactor, (frostRadius * .43f).coerceIn(2f, 5f))
+        // Keep the entire bevel sampled at least once per dp, even on dense
+        // screens. Blur strength must not turn a one-pixel highlight into stairs.
+        downscaleFactor = (frostRadius * .28f).coerceIn(1f, 2f)
     }
 
     val sf = downscaleFactor.coerceAtLeast(1f)
@@ -72,6 +73,7 @@ internal fun BackdropEffectScope.lens(
         setFloatUniform("refractionHeight", scaledRefractionHeight)
         setFloatUniform("refractionAmount", -scaledRefractionAmount)
         setFloatUniform("frost", frostRadius / sf)
+        setFloatUniform("ink", if (dark) 1f else 0f)
         setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
         setFloatUniform("chromaticAberration", chromaticAberration)
     }
@@ -133,6 +135,7 @@ uniform float refractionHeight;
 uniform float refractionAmount;
 uniform float depthEffect;
 uniform float frost;
+uniform float ink;
 uniform float chromaticAberration;
 
 $ROUNDED_RECT_SDF
@@ -153,14 +156,27 @@ half4 soft(float2 c, float r) {
          + content.eval(c+m) + content.eval(c-m) + content.eval(c+n) + content.eval(c-n)) * 0.05;
 }
 
+// Preserve wallpaper colour where contrast is already adequate. Lift dark
+// samples under black ink (and shade bright ones under white ink) gradually.
+half4 legible(half4 sampleColor, float body) {
+    if (frost <= 0.0) return sampleColor;
+    float luma = dot(sampleColor.rgb, half3(0.213, 0.715, 0.072)) / max(sampleColor.a, 0.001);
+    float contrast = mix(luma, 1.0 - luma, ink);
+    float veil = 0.42 * (1.0 - smoothstep(0.0, 0.56, contrast)) * body;
+    sampleColor.rgb = mix(sampleColor.rgb, half3(sampleColor.a * (1.0 - ink)), veil);
+    return sampleColor;
+}
+
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
     float2 p = (coord + offset) - halfSize;
     float radius = radiusAt(p, cornerRadii);
     float inset = -sdRoundedRect(p, halfSize, radius);
-    if (inset < -0.5) return content.eval(coord);
+    // The final shape clips at device resolution. Extend the bevel past the
+    // sampling footprint so its outer texel never interpolates with raw content.
+    if (inset < -1.5) return content.eval(coord);
     inset = max(0.0, inset);
-    if (inset >= refractionHeight) return soft(coord, frost);
+    if (inset >= refractionHeight) return legible(soft(coord, frost), 1.0);
 
     float2 normal = gradSdRoundedRect(p, halfSize, radius);
     float2 direction = normal + depthEffect * p / max(length(p), 0.001);
@@ -188,11 +204,11 @@ half4 main(float2 coord) {
         half4 scene = content.eval(reflected) * 0.32
             + (content.eval(reflected + tangent) + content.eval(reflected - tangent)
              + content.eval(reflected + across) + content.eval(reflected - across)) * 0.17;
-        float weight = 0.92 * (1.0 - smoothstep(0.52, 1.0, rim));
+        float weight = 0.88 * (1.0 - smoothstep(0.33, 1.0, rim));
         glass.rgb += (scene.rgb * glass.a - glass.rgb * scene.a) * weight;
-        float gleam = 0.56 * (1.0 - smoothstep(0.0, 0.15, rim));
+        float gleam = 0.17 * (1.0 - smoothstep(0.0, 0.26, rim));
         glass.rgb += (half3(glass.a) - glass.rgb) * gleam;
     }
-    return glass;
+    return legible(glass, smoothstep(0.10, 0.92, rim));
 }
 """

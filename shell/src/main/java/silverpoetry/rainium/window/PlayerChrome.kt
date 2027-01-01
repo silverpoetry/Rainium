@@ -2,7 +2,9 @@ package silverpoetry.rainium.window
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,6 +27,11 @@ internal class PlayerChrome {
 
     fun show() {
         visible = true
+        revision++
+    }
+
+    fun hide() {
+        visible = false
         revision++
     }
 
@@ -65,11 +72,20 @@ internal class PlayerChrome {
     }
 }
 
+internal fun playbackHint(feedback: String?, preview: SeekPreview?, boosted: Number?): String? {
+    if (feedback != null) return feedback
+    if (preview != null) {
+        val sign = if (preview.delta < 0) "−" else "+"
+        return sign + timestamp(kotlin.math.abs(preview.delta)) + "   →   " + timestamp(preview.target)
+    }
+    return boosted?.let { it.toString().removeSuffix(".0") + "×" }
+}
+
 @Composable
-internal fun GestureHint(label: String) {
-    Surface(Modifier.padding(top = 16.dp), shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = .94f)) {
-        Text(label, Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-            style = MaterialTheme.typography.titleSmall)
+internal fun BoxScope.GestureHint(label: String, safe: PaddingValues) {
+    Surface(Modifier.align(Alignment.TopCenter).padding(safe).padding(top = 12.dp),
+        shape = CircleShape, color = Color.Black.copy(alpha = .64f), contentColor = Color.White) {
+        Text(label, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), maxLines = 1,
+            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
     }
 }

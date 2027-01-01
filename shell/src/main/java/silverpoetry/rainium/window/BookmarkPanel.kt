@@ -113,7 +113,9 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
         reload()
     }
     CollectionPage(false, actions, ui, if (mode) ::finish else dismiss,
-        if (mode) "已选择${picked.size}项" else null, header = { compact ->
+        if (mode) "已选择${picked.size}项" else null,
+        filters = if (folders.isEmpty()) null else ({ BookmarkCategories(pane, folders) }),
+        header = { compact ->
             if (mode) {
                 val rows = loaded.value?.items.orEmpty()
                 val all = rows.isNotEmpty() && rows.all { it.id in picked }
@@ -164,7 +166,6 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
             if (!readOnly) TextButton(enabled = enabled, onClick = { dialog = "删除" },
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("删除") }
         }) { dockSpace ->
-        if (folders.isNotEmpty()) BookmarkCategories(pane, folders)
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = preferenceGutter)) {
             if (openFailed) Text("部分网址无法打开", color = MaterialTheme.colorScheme.error)
             key(pane, query, revision, folder, treeRevision) {

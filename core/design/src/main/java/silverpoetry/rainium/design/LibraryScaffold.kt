@@ -44,6 +44,7 @@ fun LibraryScaffold(
     navigation: @Composable (Boolean) -> Unit,
     actions: @Composable RowScope.(Boolean) -> Unit,
     search: @Composable () -> Unit,
+    filters: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val selecting = selection != null
@@ -61,6 +62,12 @@ fun LibraryScaffold(
     val miuix = LocalMiuix.current
     val colors = MaterialTheme.colorScheme
     val label = selection ?: if (collapsed) title else ""
+    val glass = miuix && !selecting && feedbackGlassEnabled() && supportsGlass()
+    // Once pinned, filters are foreground controls. Keep the same composition
+    // and horizontal scroll state when transferring them out of the blur source.
+    val currentFilters by rememberUpdatedState(filters)
+    val filterRow = remember { movableContentOf { currentFilters?.invoke() } }
+    val pinned = glass && hidden && filters != null
     val rows: @Composable (Modifier) -> Unit = { viewport ->
         // Both children have constant constraints throughout a drag. Only placement
         // changes, including while entering selection. Never resize the sibling page.
@@ -77,7 +84,10 @@ fun LibraryScaffold(
                 }
                 search()
             }
-            Column(Modifier.fillMaxSize()) { content() }
+            Column(Modifier.fillMaxSize()) {
+                if (!pinned && filters != null) filterRow()
+                content()
+            }
         }) { children, constraints ->
             val heading = children[0].measure(constraints.copy(minHeight = 0))
             val body = children[1].measure(constraints)
@@ -89,22 +99,22 @@ fun LibraryScaffold(
             }
         }
     }
-    if (miuix && LocalLiquidGlass.current && !selecting && supportsGlass()) {
+    if (glass) {
         val source = rememberGlassSource { drawRect(colors.background) }
         Scaffold(
             modifier = Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection),
             containerColor = Color.Transparent, contentColor = colors.onSurface, contentWindowInsets = WindowInsets(0),
             topBar = {
                 CompositionLocalProvider(LocalGlassSource provides source) {
-                    LiquidHeader(source, colors.background, collapsed) {
-                        GlassTopAppBar(
-                            title = label, isContentScrolled = collapsed, expandable = false,
-                            backdrop = source.layer, backgroundAlpha = { 0f },
-                            navigationIcon = { navigation(true) },
-                            actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically) { actions(true) } },
-                        )
-                    }
+                    GlassTopAppBar(
+                        title = label, isContentScrolled = collapsed, expandable = false,
+                        backdrop = source.layer, progressiveBlur = true,
+                        bandOverhang = if (filters == null || pinned) 20.dp else 0.dp,
+                        bottomContent = { if (pinned) filterRow() },
+                        navigationIcon = { navigation(compact) },
+                        actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically) { actions(compact) } },
+                    )
                 }
             },
         ) { padding ->

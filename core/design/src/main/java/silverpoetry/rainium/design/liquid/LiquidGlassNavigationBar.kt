@@ -202,7 +202,7 @@ internal fun IosLiquidGlassNavigationBar(
     val accentColor = MiuixTheme.colorScheme.primary
     val tabContentColor = MiuixTheme.colorScheme.onSurface
     val surfaceContainer = if (isDark) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surface
-    val containerColor = surfaceContainer.copy(alpha = 0.4f)
+    val containerColor = surfaceContainer.copy(alpha = if (strong) .19f else .11f)
 
     val tabsBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
@@ -391,9 +391,9 @@ internal fun IosLiquidGlassNavigationBar(
                     .drawBackdrop(
                         backdrop = backdrop,
                         shape = { pillShape },
-                        effects = { liquidBase(strong) },
+                        effects = { liquidBase(strong, isDark) },
                         onDrawFront = {
-                            drawEdgeStroke(shape = pillShape, stroke = baseStroke.value, alpha = .75f)
+                            drawEdgeStroke(shape = pillShape, stroke = baseStroke.value, alpha = .52f)
                         },
                         layerBlock = {
                             val width = size.width.coerceAtLeast(1f)
@@ -427,7 +427,7 @@ internal fun IosLiquidGlassNavigationBar(
                     .drawBackdrop(
                         backdrop = backdrop,
                         shape = { pillShape },
-                        effects = { liquidBase(strong) },
+                        effects = { liquidBase(strong, isDark) },
                         onDrawSurface = { drawRect(containerColor) },
                     )
                     .then(interactiveHighlight.modifier)

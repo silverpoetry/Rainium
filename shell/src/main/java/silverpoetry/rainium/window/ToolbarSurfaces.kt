@@ -1,6 +1,7 @@
 package silverpoetry.rainium.window
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -121,6 +122,11 @@ internal fun ToolbarSurfaces(
             Box(if (wide) modifier else Modifier) {
                 if (!editingAddress) NavigationSurface(Modifier.fillMaxSize(), color, liquid, lens) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        // A red warning over a red wallpaper must remain readable.
+                        if (caution != null && !privateMode && liquid) {
+                            Spacer(Modifier.matchParentSize().background(
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = .88f), CircleShape))
+                        }
                         PageProgress(loading, Modifier.retreat(motion?.progress))
                     }
                 }
@@ -130,6 +136,7 @@ internal fun ToolbarSurfaces(
                     Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, color = when {
                             privateMode -> PrivateBarInk
+                            caution != null && liquid -> MaterialTheme.colorScheme.onErrorContainer
                             caution != null -> MaterialTheme.colorScheme.error
                             else -> ink
                         })

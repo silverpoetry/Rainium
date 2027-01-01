@@ -59,7 +59,7 @@ internal fun InterfacePreferences(
             SettingsToggle("液态玻璃", when {
                 !glassReady -> "当前设备不支持折射效果"
                 !options[Option.DOCK_BLUR] -> "请先开启背景模糊"
-                else -> "让地址栏、主页搜索框和菜单透出背景"
+                else -> "为搜索框、导航栏、菜单和浮动按钮添加折射与高光"
             }, options[Option.LIQUID_BAR], glassReady && options[Option.DOCK_BLUR] && !writing) {
                 options.set(Option.LIQUID_BAR, it)
             }
