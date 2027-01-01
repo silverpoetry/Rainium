@@ -29,6 +29,7 @@ import silverpoetry.rainium.browser.WindowLayout
 import silverpoetry.rainium.browser.WindowState
 import silverpoetry.rainium.design.GlassSource
 import silverpoetry.rainium.design.glassSource
+import silverpoetry.rainium.design.WebRailOverhang
 import silverpoetry.rainium.design.rememberGlassSource
 import silverpoetry.rainium.design.supportsGlass
 import silverpoetry.rainium.platform.BrowserViewport
@@ -214,7 +215,7 @@ internal fun pageBandCrop(width: Int, height: Int, density: Float, bottomInset: 
     val fromTop = topInset > 0 && !full
     val depth = when {
         full -> end
-        fromTop -> minOf(end, topInset + (32 * density).roundToInt(), 8192).coerceAtLeast(2)
+        fromTop -> minOf(end, topInset + ((WebRailOverhang.value + 24f) * density).roundToInt(), 8192).coerceAtLeast(2)
         else -> minOf(end, bottomInset + (154 * density).roundToInt())
     }
     val scale = if (full) density * 1.5f else density

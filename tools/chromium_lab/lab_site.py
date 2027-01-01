@@ -252,6 +252,14 @@ header{background:#087667;padding:12px;color:white}video{display:block;width:100
 <button onclick="alert('Dialog test')">Dialog</button>
 <script>
 const v=document.querySelector('video');
+const component=new URLSearchParams(location.search).get('component');
+if(component==='closed'||component==='open'){
+  const host=document.createElement('div');
+  v.replaceWith(host);
+  v.style.width='100%';
+  host.attachShadow({mode:component}).append(v);
+  if(typeof globalThis.__rainiumShadowVideos!=='undefined') throw Error('Unexpected page binding');
+}
 function report(state) {
   document.getElementById('report').textContent=state;
   fetch('/lab/playback', {method:'POST', body:state});

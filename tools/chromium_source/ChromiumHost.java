@@ -9,6 +9,12 @@ import org.chromium.build.annotations.Nullable;
 import org.chromium.cc.mojom.RootScrollOffsetUpdateFrequency;
 import org.chromium.chrome.browser.common.ChromeIsolatedWorldIds;
 import org.chromium.chrome.browser.media.ui.MediaSessionTabHelper;
+import org.chromium.components.browser_ui.media.MediaNotificationListener;
+import org.chromium.media_session.mojom.MediaSessionAction;
+import org.chromium.services.media_session.MediaMetadata;
+import org.chromium.services.media_session.MediaPosition;
+import silverpoetry.rainium.platform.MediaPlaybackState;
+import silverpoetry.rainium.platform.MediaTransport;
 import org.chromium.chrome.browser.tab.TabObserver;
 import org.chromium.components.find_in_page.FindInPageBridge;
 import org.chromium.components.find_in_page.FindNotificationDetails;
@@ -139,6 +145,7 @@ public final class ChromiumHost implements SourceTabs {
     private final Runnable mSyncSurface = this::syncSurface;
     private boolean mScrolling;
     private @Nullable MediaSessionTabHelper mPlayerTab;
+    private @Nullable PlayerControls mPlayerControls;
     private @Nullable Tab mFinding;
     private @Nullable FindInPageBridge mFind;
     private @Nullable WebContents mFindPage;
@@ -228,8 +235,13 @@ public final class ChromiumHost implements SourceTabs {
         mWindow.stopped();
     }
 
+    boolean presentsVideo(WebContents page) {
+        return mViewport != null && mViewport.backgroundVideoOutput() instanceof VideoSurface output
+                && output.presents(page);
+    }
+
     public void destroy() {
-        playerSession(false);
+        publishPlayback(null);
         if (mSession != null) mSession.close();
         mWindow.close();
     }
@@ -817,14 +829,67 @@ public final class ChromiumHost implements SourceTabs {
                 ok && currentPage() == page && page.getMainFrame() == frame));
     }
 
-    @Override public void playerSession(boolean active) {
-        Tab tab = active ? current() : null;
-        MediaSessionTabHelper next = tab == null ? null : MediaSessionTabHelper.from(tab);
-        if (mPlayerTab == next) return;
-        // A minimized player can outlive a tab switch. Release the original owner.
-        if (mPlayerTab != null) mPlayerTab.setRainiumPlayerActive(false);
-        mPlayerTab = next;
-        if (next != null) next.setRainiumPlayerActive(true);
+    // Switching the decoder changes only the listener on the tab's normal
+    // notification. No second Android session, channel or foreground service.
+    private final class PlayerControls implements MediaNotificationListener {
+        final MediaTransport target;
+        PlayerControls(MediaTransport controls) { target = controls; }
+        @Override public void onPlay(int source) {
+            if (mPlayerControls == this) target.playing(true);
+        }
+        @Override public void onPause(int source) {
+            if (mPlayerControls == this) target.playing(false);
+        }
+        @Override public void onStop(int source) {
+            if (mPlayerControls == this) target.stop();
+        }
+        @Override public void onMediaSessionSeekTo(long position) {
+            if (mPlayerControls == this) target.seek(position);
+        }
+        @Override public void onMediaSessionAction(int action) {
+            if (mPlayerControls != this) return;
+            if (action == MediaSessionAction.SEEK_BACKWARD) target.skip(-10000);
+            if (action == MediaSessionAction.SEEK_FORWARD) target.skip(10000);
+        }
+    }
+
+    @Override public void publishPlayback(@Nullable MediaPlaybackState state) {
+        if (state == null) {
+            mPlayerControls = null;
+            if (mPlayerTab != null) mPlayerTab.setRainiumPlayback(null);
+            mPlayerTab = null;
+            return;
+        }
+        if (mPlayerControls == null || mPlayerControls.target != state.getControls()) {
+            Tab tab = current();
+            if (tab == null || tab.isOffTheRecord()) return;
+            MediaSessionTabHelper next = MediaSessionTabHelper.from(tab);
+            if (next == null) return;
+            if (mPlayerTab != null && mPlayerTab != next) mPlayerTab.setRainiumPlayback(null);
+            mPlayerTab = next;
+            mPlayerControls = new PlayerControls(state.getControls());
+        }
+        var owner = mPlayerTab;
+        var listener = mPlayerControls;
+        if (owner == null || listener == null) return;
+        String site = state.getSite() == null ? "" : state.getSite();
+        var info = owner.createMediaNotificationInfoBuilder()
+                .setMetadata(new MediaMetadata(state.getTitle(), site, ""))
+                .setOrigin(site)
+                .setPaused(state.getPaused())
+                .setPrivate(false)
+                .setNotificationLargeIcon(state.getCover())
+                .setMediaSessionImage(state.getCover())
+                .setContentIntent(owner.createBringTabToFrontIntent())
+                .setListener(listener);
+        if (state.getDuration() > 0) {
+            info.setMediaPosition(new MediaPosition(state.getDuration(),
+                    Math.min(state.getPosition(), state.getDuration()), state.getSpeed(),
+                    android.os.SystemClock.elapsedRealtime()));
+            info.setMediaSessionActions(java.util.Set.of(MediaSessionAction.SEEK_FORWARD,
+                    MediaSessionAction.SEEK_BACKWARD, MediaSessionAction.SEEK_TO));
+        }
+        owner.setRainiumPlayback(info.build());
     }
 
     @Override public @Nullable VideoOutput videoOutput(String address, int id) {
@@ -832,9 +897,12 @@ public final class ChromiumHost implements SourceTabs {
         WebContents page = currentPage();
         if (tab == null || page == null || id <= 0 ||
                 !address.equals(page.getLastCommittedUrl().getSpec())) return null;
-        return new VideoSurface(mPort, tab, id,
-                () -> tab == current() && page == currentPage() &&
-                        address.equals(page.getLastCommittedUrl().getSpec()));
+        var frame = page.getMainFrame();
+        return new VideoSurface(mPort, tab, page, id,
+                () -> !mActivity.isDestroyed() && !mActivity.isFinishing() && tab == current()
+                        && page == tab.getWebContents() && !page.isDestroyed()
+                        && frame == page.getMainFrame() && frame.isRenderFrameLive()
+                        && address.equals(page.getLastCommittedUrl().getSpec()));
     }
 
     @Override public void evaluatePage(String address, String script, Consumer<@Nullable String> done) {
@@ -1351,8 +1419,9 @@ public final class ChromiumHost implements SourceTabs {
         if (bridge != null) bridge.clearRecentlyClosedEntries();
     }
 
-    @Override public void suspendMedia() {
+    @Override public void suspendMedia(boolean privateOnly) {
         for (boolean privateMode : new boolean[] {false, true}) {
+            if (privateOnly && !privateMode) continue;
             TabModel model = mSelector.getModel(privateMode);
             for (int i = 0; i < model.getCount(); i++) {
                 Tab tab = model.getTabAt(i);

@@ -39,7 +39,8 @@ import silverpoetry.rainium.design.*
 @Composable
 internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
     bindController: WindowMedia?, options: BrowserPreferences,
-    pageTitle: String, origin: String?, minimized: Boolean, minimize: (Boolean) -> Unit, dismiss: () -> Unit) {
+    pageTitle: String, origin: String?, minimized: Boolean, minimize: (Boolean) -> Unit,
+    usePageDecoder: () -> Boolean, dismiss: () -> Unit) {
     val context = LocalContext.current
     var playback by remember { mutableStateOf<NativePlayback?>(null) }
     val frames = remember(lease) { mutableStateOf<PlayerFrame?>(null) }
@@ -63,6 +64,7 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
         val card = rememberMediaCard(title, origin, textureView, options)
         SystemPlayback(checkNotNull(playback), frames, card, bindController)
     }
+    val timer = rememberPauseTimer(playback, bindController != null)
     val brightness = rememberPlayerBrightness(window)
     val systemGestureInsets = rememberPlayerGestureInsets()
     var feedback by remember { mutableStateOf<String?>(null) }
@@ -125,8 +127,10 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
             Surface(viewport, shape = androidx.compose.foundation.shape.RoundedCornerShape(if (compact) 18.dp else 0.dp),
                 shadowElevation = if (compact) 6.dp else 0.dp, color = Color.Black, contentColor = Color.White) {
                 BoxWithConstraints(Modifier.fillMaxSize()) playerBox@ {
-                    val source = if (!compact && !pip.hideControls && (controls || settings) &&
-                        options[Option.DOCK_BLUR] && supportsGlass()) rememberGlassSource() else null
+                    val showLock = locked && chrome.visible
+                    val source = if (LocalLiquidGlass.current && !compact && !pip.hideControls &&
+                        (controls || preview != null || showLock || panel == PlayerPanel.QUICK || panel == PlayerPanel.SPEED) &&
+                        supportsGlass()) rememberGlassSource() else null
                     val cutout = WindowInsets.displayCutout
                     val density = LocalDensity.current
                     val direction = LocalLayoutDirection.current
@@ -141,7 +145,10 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                         val rate = frame?.let { it.speed.toString().removeSuffix(".0") + "×" }
                         // Controls are siblings of the full viewport. Never remeasure the decoder
                         // output to accommodate controls, feedback, or the loading indicator.
-                        Box(Modifier.fillMaxSize().then(pip.viewport).glassSource(source), contentAlignment = Alignment.Center) {
+                        // Include the black bars in the same source as the video. A transparent
+                        // gap here gives the lens a hard alpha edge on wide screens.
+                        val backdrop = if (source == null) Modifier else Modifier.glassSource(source).background(Color.Black)
+                        Box(Modifier.fillMaxSize().then(pip.viewport).then(backdrop), contentAlignment = Alignment.Center) {
                             val current = frame
                             AndroidView(modifier = Modifier.pictureBounds(picture), update = { view ->
                                 view.picture = picture
@@ -166,6 +173,10 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                                             playback?.let { it.output(surface); return }
                                             val player = NativePlayback(context.applicationContext, lease, { frames.value = it }) { failed ->
                                                 if (!disposed) {
+                                                    // Fragmented files may decode in Blink but have no
+                                                    // seek map for the independent player. Keep playback
+                                                    // on that same element if the handoff never started.
+                                                    if (failed && frames.value == null && usePageDecoder()) return@NativePlayback
                                                     if (failed) Toast.makeText(context, "无法使用播放器，已返回网页", Toast.LENGTH_SHORT).show()
                                                     dismiss()
                                                 }
@@ -189,9 +200,6 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                                 Box(Modifier.fillMaxSize().pointerInput(chrome) {
                                     detectTapGestures(onTap = { chrome.toggle() }, onLongPress = {})
                                 })
-                                if (chrome.visible) {
-                                    ScreenLock(locked = true, safe, ::unlock)
-                                }
                             } else if (current != null && !pip.hideControls && compact) {
                                 Box(Modifier.fillMaxSize().pointerInput(playback) {
                                     detectTapGestures(onTap = { chrome.toggle() }, onDoubleTap = { playback?.toggle() })
@@ -231,7 +239,8 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                         }
                         if (!compact && !pip.hideControls) {
                             CompositionLocalProvider(LocalGlassSource provides source) {
-                                this@playerBox.PlaybackControls(frames, current, controls, safe, title, preview, hint, options, panel,
+                                if (showLock) ScreenLock(locked = true, safe, ::unlock)
+                                this@playerBox.PlaybackControls(frames, current, controls, safe, title, preview, hint, options, timer, panel,
                                     { panel = it }, mode, { mode = it }, ::exit, { locked = true }, pip.enter,
                                     { minimize(true) }, { playback?.speed(it) }, { playback?.seek(it) },
                                     { playback?.toggle() }, { playback?.mute() })

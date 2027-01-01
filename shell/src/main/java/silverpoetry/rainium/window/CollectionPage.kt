@@ -7,7 +7,6 @@ import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Deselect
 import silverpoetry.rainium.design.R as Glyphs
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -321,9 +320,7 @@ internal fun CollectionPage(
 @Composable
 internal fun Modifier.libraryControl(compact: Boolean): Modifier {
     if (!compact || !LocalMiuix.current) return this
-    if (LocalLiquidGlass.current && LocalGlassSource.current != null) return browserGlass(CircleShape, popup = false)
-    val paper = MaterialTheme.colorScheme.surface
-    return drawBehind { drawCircle(paper, radius = 22.dp.toPx().coerceAtMost(size.minDimension / 2f)) }
+    return headerControl()
 }
 
 @Composable

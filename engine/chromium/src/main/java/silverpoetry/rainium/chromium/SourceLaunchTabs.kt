@@ -58,7 +58,9 @@ class SourceLaunchTabs : SourceTabs {
         if (target != null) block(target) else if (viewport != null) pending.addLast(block)
     }
 
-    override fun playerSession(active: Boolean) { live?.playerSession(active) }
+    override fun publishPlayback(state: silverpoetry.rainium.platform.MediaPlaybackState?) {
+        live?.publishPlayback(state)
+    }
     override fun videoOutput(address: String, id: Int) = live?.videoOutput(address, id)
     override fun load(url: String): Boolean {
         live?.let { return it.load(url) }
@@ -124,7 +126,7 @@ class SourceLaunchTabs : SourceTabs {
     override fun recent() = live?.recent().orEmpty()
     override fun reopen(key: Long) = live?.reopen(key) ?: false
     override fun forget() = send { it.forget() }
-    override fun suspendMedia() { live?.suspendMedia() }
+    override fun suspendMedia(privateOnly: Boolean) { live?.suspendMedia(privateOnly) }
     override fun profile() = live?.profile()
     override fun pixels(width: Int, height: Int, depth: Int, done: Consumer<Bitmap?>) =
         live?.pixels(width, height, depth, done) ?: done.accept(null)

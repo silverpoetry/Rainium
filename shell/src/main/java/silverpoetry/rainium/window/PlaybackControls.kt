@@ -7,7 +7,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import silverpoetry.rainium.design.LocalGlassSource
+import silverpoetry.rainium.design.LocalLiquidGlass
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -26,18 +31,14 @@ import silverpoetry.rainium.player.PlayerFrame
 @Composable
 internal fun BoxWithConstraintsScope.PlaybackControls(
     frames: State<PlayerFrame?>, frame: PlaybackPresentation?, visible: Boolean, safe: PaddingValues, title: String,
-    preview: SeekPreview?, hint: String?, options: BrowserPreferences, panel: PlayerPanel?,
+    preview: SeekPreview?, hint: String?, options: BrowserPreferences, timer: PauseTimer, panel: PlayerPanel?,
     open: (PlayerPanel?) -> Unit, mode: PictureMode, scale: (PictureMode) -> Unit, exit: () -> Unit,
     lock: () -> Unit, pip: (() -> Unit)?, mini: (() -> Unit)?, speed: (Int) -> Unit,
     seek: (Int) -> Unit, toggle: () -> Unit, mute: () -> Unit,
 ) {
-    if (hint != null) {
-        GestureHint(hint, safe)
-        if (preview != null && frame != null && frame.duration > 0) {
-            SeekTrack(preview, frame.duration, Modifier.align(Alignment.BottomCenter).padding(safe))
-        }
-    }
-    if (!visible && panel == null) return
+    if (hint != null) GestureHint(hint, safe)
+    if (!visible && panel == null && preview == null) return
+    val glass = LocalLiquidGlass.current && LocalGlassSource.current != null
     val space = maxWidth - safe.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) -
         safe.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)
     val capacity = ((space.value - 140) / 52).toInt().coerceIn(0, 4)
@@ -54,9 +55,10 @@ internal fun BoxWithConstraintsScope.PlaybackControls(
     }
     if (visible) {
         ScreenLock(locked = false, safe, lock)
-        Row(Modifier.fillMaxWidth().padding(safe).padding(horizontal = 12.dp, vertical = 10.dp),
+        Row(Modifier.fillMaxWidth().edgeShade(glass, top = true).padding(safe)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f, fill = false).playbackSurface(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f, fill = false).rail(glass), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = exit) {
                     Icon(painterResource(Glyphs.drawable.ic_back), "返回网页")
                 }
@@ -66,7 +68,7 @@ internal fun BoxWithConstraintsScope.PlaybackControls(
                 }
             }
             if (frame != null) {
-                Row(Modifier.playbackSurface().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.rail(glass).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     for (tool in placement.bar) {
                         if (tool == VideoTool.SPEED) {
                             TextButton({ invoke(tool) }, Modifier.width(56.dp).semantics { contentDescription = tool.label },
@@ -81,10 +83,14 @@ internal fun BoxWithConstraintsScope.PlaybackControls(
                 }
             }
         }
-        if (frame != null) PlaybackBar(frames, options.tools.bottom, space >= 540.dp, safe, Modifier.align(Alignment.BottomCenter),
-            seek, toggle, mute)
     }
-    if (panel != null) PlayerSettings(panel, options, mode, scale, open, placement.quick,
+    // A horizontal gesture borrows the original transport. Keep the same slider,
+    // buffer, button slots and time widths even when the controls were hidden.
+    if (frame != null && panel == null && (visible || preview != null)) {
+        PlaybackBar(frames, options.tools.bottom, space >= 540.dp, safe, Modifier.align(Alignment.BottomCenter),
+            preview, glass, seek, toggle, mute)
+    }
+    if (panel != null) PlayerSettings(panel, options, timer, mode, scale, open, placement.quick,
         ::invoke, frame?.speed ?: 1f, speed)
 }
 
@@ -101,10 +107,10 @@ internal fun BoxScope.ScreenLock(locked: Boolean, safe: PaddingValues, toggle: (
 
 @Composable
 private fun PlaybackBar(frames: State<PlayerFrame?>, tools: List<VideoTool>, landscape: Boolean, safe: PaddingValues,
-    modifier: Modifier, seek: (Int) -> Unit, toggle: () -> Unit, mute: () -> Unit) {
+    modifier: Modifier, preview: SeekPreview?, glass: Boolean, seek: (Int) -> Unit, toggle: () -> Unit, mute: () -> Unit) {
     val frame = frames.value ?: return
     var drag by remember(frame.duration) { mutableStateOf<Float?>(null) }
-    val current = drag ?: frame.position.toFloat()
+    val current = timelinePosition(frame.position, frame.duration, drag, preview)
     val transport: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (tool in tools) when (tool) {
@@ -119,8 +125,9 @@ private fun PlaybackBar(frames: State<PlayerFrame?>, tools: List<VideoTool>, lan
             }
         }
     }
-    Column(modifier.padding(safe).padding(12.dp).widthIn(max = 920.dp).fillMaxWidth()
-        .playbackSurface(RoundedCornerShape(28.dp)).padding(horizontal = 12.dp, vertical = 3.dp)) {
+    Column(modifier.fillMaxWidth().edgeShade(glass, top = false).padding(safe).padding(12.dp)
+        .wrapContentWidth().widthIn(max = 920.dp).fillMaxWidth()
+        .rail(glass).padding(horizontal = 12.dp, vertical = 3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (landscape) transport()
             if (frame.duration == 0) Text("直播", Modifier.weight(1f)) else {
@@ -133,7 +140,7 @@ private fun PlaybackBar(frames: State<PlayerFrame?>, tools: List<VideoTool>, lan
                     with(density) { measurer.measure(total, clock, maxLines = 1).size.width.toDp() }
                 }
                 Text(timestamp(current.toInt()), Modifier.width(timeWidth), style = clock, maxLines = 1)
-                PlayerTimeline(frame, current, drag != null, Modifier.weight(1f),
+                PlayerTimeline(frame, current, drag != null || preview != null, Modifier.weight(1f),
                     change = { drag = it },
                     finish = {
                         drag?.let { seek(it.toInt()) }
@@ -150,22 +157,22 @@ private fun PlaybackBar(frames: State<PlayerFrame?>, tools: List<VideoTool>, lan
 }
 
 @Composable
-private fun SeekTrack(preview: SeekPreview, duration: Int, modifier: Modifier) {
-    Row(modifier.padding(12.dp).widthIn(max = 920.dp).fillMaxWidth().playbackSurface()
-        .padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-        Text(timestamp(preview.target), style = style)
-        Canvas(Modifier.weight(1f).height(18.dp)) {
-            val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
-            fun point(time: Int) = Offset(progressX(time.toFloat(), duration, size.width, rtl), center.y)
-            val end = point(preview.target)
-            drawLine(Color.White.copy(.28f), point(0), point(duration), 4.dp.toPx(), StrokeCap.Round)
-            drawLine(Color.White, point(0), end, 4.dp.toPx(), StrokeCap.Round)
-            drawCircle(Color.White.copy(.62f), 3.dp.toPx(), point(preview.start))
-            drawCircle(Color.White, 7.dp.toPx(), end)
-        }
-        Text(timestamp(duration), style = style)
+private fun Modifier.rail(glass: Boolean): Modifier =
+    if (glass) playbackSurface(RoundedCornerShape(28.dp)) else this
+
+/** One continuous contrast ramp across the video and its letterbox. The
+ * extension fades into the picture without moving or enlarging touch targets. */
+private fun Modifier.edgeShade(glass: Boolean, top: Boolean): Modifier {
+    if (glass) return this
+    return drawWithCache {
+        val extension = 46.dp.toPx()
+        val extent = size.height + extension
+        val origin = if (top) 0f else -extension
+        val stops = arrayOf(0f to Color.Black.copy(.74f), .38f to Color.Black.copy(.58f),
+            .72f to Color.Black.copy(.19f), 1f to Color.Transparent)
+        val shade = Brush.verticalGradient(*stops,
+            startY = if (top) 0f else size.height, endY = if (top) extent else origin)
+        onDrawBehind { drawRect(shade, topLeft = Offset(0f, origin), size = Size(size.width, extent)) }
     }
 }
 
@@ -174,19 +181,24 @@ private fun SkipButton(forward: Boolean, click: () -> Unit) {
     IconButton(onClick = click, modifier = Modifier.semantics {
         contentDescription = if (forward) "前进十秒" else "后退十秒"
     }) {
-        Box(contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(22.dp)) {
-                val stroke = 1.8.dp.toPx()
-                val x = if (forward) .63f else .37f
-                drawArc(Color.White, if (forward) -38f else -142f, if (forward) 320f else -320f,
-                    false, style = Stroke(stroke, cap = StrokeCap.Round))
-                val tip = Offset(x * size.width, 0f)
-                val step = if (forward) -stroke else stroke
-                drawLine(Color.White, tip, tip + Offset(step, -stroke), stroke, StrokeCap.Round)
-                drawLine(Color.White, tip, tip + Offset(step, stroke), stroke, StrokeCap.Round)
-            }
-            Text("10", style = MaterialTheme.typography.labelSmall)
+        SkipGlyph(forward)
+    }
+}
+
+@Composable
+internal fun SkipGlyph(forward: Boolean) {
+    Box(contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(22.dp)) {
+            val stroke = 1.8.dp.toPx()
+            val x = if (forward) .63f else .37f
+            drawArc(Color.White, if (forward) -38f else -142f, if (forward) 320f else -320f,
+                false, style = Stroke(stroke, cap = StrokeCap.Round))
+            val tip = Offset(x * size.width, 0f)
+            val step = if (forward) -stroke else stroke
+            drawLine(Color.White, tip, tip + Offset(step, -stroke), stroke, StrokeCap.Round)
+            drawLine(Color.White, tip, tip + Offset(step, stroke), stroke, StrokeCap.Round)
         }
+        Text("10", style = MaterialTheme.typography.labelSmall)
     }
 }
 

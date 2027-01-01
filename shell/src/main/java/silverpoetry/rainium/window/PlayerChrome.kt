@@ -76,7 +76,7 @@ internal fun playbackHint(feedback: String?, preview: SeekPreview?, boosted: Num
     if (feedback != null) return feedback
     if (preview != null) {
         val sign = if (preview.delta < 0) "−" else "+"
-        return sign + timestamp(kotlin.math.abs(preview.delta)) + "   →   " + timestamp(preview.target)
+        return sign + timestamp(kotlin.math.abs(preview.delta))
     }
     return boosted?.let { it.toString().removeSuffix(".0") + "×" }
 }
@@ -88,4 +88,38 @@ internal fun BoxScope.GestureHint(label: String, safe: PaddingValues) {
         Text(label, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), maxLines = 1,
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
     }
+}
+
+/** Belongs to the decoder, including when playback moves into picture-in-picture. */
+@Stable
+internal class PauseTimer(val allowBackground: Boolean) {
+    var deadline by mutableLongStateOf(0L)
+        private set
+    var preset by mutableIntStateOf(0)
+        private set
+
+    fun schedule(minutes: Int, now: Long) {
+        require(minutes in presets)
+        preset = minutes
+        deadline = if (minutes == 0) 0L else now + minutes * 60_000L
+    }
+
+    fun fire(expected: Long, pause: () -> Unit) {
+        if (deadline != expected || expected == 0L) return
+        schedule(0, 0)
+        pause()
+    }
+
+    companion object { val presets = listOf(0, 15, 30, 60) }
+}
+
+@Composable
+internal fun rememberPauseTimer(player: silverpoetry.rainium.player.PlayerControls?, allowBackground: Boolean): PauseTimer {
+    val timer = remember(player, allowBackground) { PauseTimer(allowBackground) }
+    val deadline = timer.deadline
+    if (deadline > 0L && player != null) LaunchedEffect(timer, deadline) {
+        delay((deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+        timer.fire(deadline) { player.setPlaying(false) }
+    }
+    return timer
 }

@@ -36,7 +36,7 @@ internal fun ComponentActivity.setBrowserWindow(
     overlays: @Composable () -> Unit,
     container: android.view.ViewGroup? = null,
     firstLayout: () -> silverpoetry.rainium.window.FirstLayout? = { null },
-    bind: (android.media.session.MediaController?) -> Unit,
+    bind: (silverpoetry.rainium.platform.MediaPlaybackState?) -> Unit,
 ) {
     val content = ComposeView(this)
     content.setContent {
@@ -47,7 +47,7 @@ internal fun ComponentActivity.setBrowserWindow(
         RainTheme {
             SearchIcons(icons) {
                 BrowserScreen(browser, state(), catalog, ::finish, commands, home, bars, window,
-                    searchModel, overlays = overlays, bindController = bind, initial = remember { firstLayout() })
+                    searchModel, overlays = overlays, publishMedia = bind, initial = remember { firstLayout() })
             }
         }
     }

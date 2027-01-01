@@ -92,8 +92,8 @@ class AddressAndBackdropTest {
     @Test fun topGlassUsesOnlyTheUpperStripAndNeverTheCoverProbe() {
         val crop = checkNotNull(pageBandCrop(2240, 1400, 2f, 80, 48, false, 105))
         assertEquals(0, crop.top)
-        assertEquals(169, crop.depth)
-        assertEquals(-169, crop.bottomPixels)
+        assertEquals(217, crop.depth)
+        assertEquals(-217, crop.bottomPixels)
         assertTrue(crop.rows <= 192)
         val short = checkNotNull(pageBandCrop(300, 21, 2f, 0, 19, false, 105))
         assertEquals(-2, short.bottomPixels)

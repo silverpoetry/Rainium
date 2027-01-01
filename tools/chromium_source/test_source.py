@@ -137,6 +137,80 @@ class SourceTests(unittest.TestCase):
         self.assertIn("extension.public_key()", identities)
         self.assertTrue(result.endswith(original.splitlines()[-1]))
 
+    def test_toolbar_edits_in_place_and_reuses_transport(self):
+        from package_ui import ROOT
+        window = ROOT / "shell/src/main/java/silverpoetry/rainium/window"
+        editor = (window / "VideoToolbarEditor.kt").read_text(encoding="utf-8")
+        controls = (window / "PlaybackControls.kt").read_text(encoding="utf-8")
+        for old in ("SettingsGroup(", "LazyColumn(", "Checkbox(", "SettingsPageFrame("):
+            self.assertNotIn(old, editor)
+        for expected in ("draft.top", "draft.bottom", "draft.page", "reorderSlot(",
+                         "PlaybackTrack(", "SkipGlyph(", "draft.layout()"):
+            self.assertIn(expected, editor)
+        self.assertEqual(editor.count("options.arrange("), 1)
+        self.assertEqual(controls.count("PlayerTimeline("), 1)
+        self.assertNotIn("SeekTrack(", controls)
+        self.assertIn("LocalLiquidGlass.current", controls)
+        for panel in ("PlayerOverlay.kt", "DocumentPlayerOverlay.kt"):
+            source = (window / panel).read_text(encoding="utf-8")
+            gate = "LocalLiquidGlass.current" if panel == "PlayerOverlay.kt" else "LocalGlassSource provides null"
+            self.assertIn(gate, source)
+            self.assertIn("rememberPauseTimer(", source)
+        quick = (window / "PlayerQuickControls.kt").read_text(encoding="utf-8")
+        for expected in ("timer.schedule(", "options.chooseRate(", "Option.SCREEN_ON",
+                         "Option.BACKGROUND", "PlayerPanel.EDIT"):
+            self.assertIn(expected, quick)
+
+    def test_shadow_media_uses_only_the_current_internal_document(self):
+        native = apply_source.patch_media_lookup(
+            '#include "third_party/blink/renderer/core/html/media/html_media_element.h"\n'
+            '// static\nvoid HTMLMediaElement::OnMediaControlsEnabledChange(Document* document) {')
+        for expected in ("DocumentToElementSetMap()", "IsIsolatedWorld()", "IsOutermostMainFrame()",
+                         "video->isConnected()", "video->IsInShadowTree()", "!video->IsInUserAgentShadowRoot()",
+                         "IsActive()", "IsPrerendering()", "videos.size() == 96"):
+            self.assertIn(expected, native)
+        observer = apply_source.patch_frame_observer(
+            '#include "chrome/renderer/chrome_render_frame_observer.h"\n'
+            '  BenchmarkingBindings::InstallConditionally(context);\n'
+            'ChromeRenderFrameObserver::~ChromeRenderFrameObserver() = default;')
+        self.assertIn('if (world_id == ISOLATED_WORLD_ID_CHROME_INTERNAL &&', observer)
+        self.assertIn("RainiumInstallMediaLookup(context)", observer)
+
+    def test_pinned_actions_do_not_require_a_refractive_lens(self):
+        from package_ui import ROOT
+        design = ROOT / "core/design/src/main/java/silverpoetry/rainium/design"
+        for page in ("LibraryScaffold", "PreferenceScaffold", "BrowserSheetHost"):
+            owner = (design / (page + ".kt")).read_text(encoding="utf-8")
+            self.assertIn("rememberHeaderSource(", owner)
+            self.assertIn("LocalHeaderSource provides source", owner)
+            self.assertIn(".glassSource(source)", owner)
+        header = (design / "HeaderFade.kt").read_text(encoding="utf-8")
+        self.assertNotIn("LocalLiquidGlass", header.split("fun Modifier.headerControl")[0])
+        self.assertIn("backdrop = source.layer", header)
+        self.assertIn("liquidSurface(source.layer)", header)
+
+    def test_background_exception_is_bound_to_the_attached_decoder(self):
+        hook = "bool WebMediaPlayerImpl::ShouldPausePlaybackWhenHidden() const {"
+        patched = apply_source.patch_persistent_video("""
+    PostCrossThreadTask(
+        *vfc_task_runner_, FROM_HERE,
+        CrossThreadBindOnce(
+            &VideoFrameCompositor::SetForceSubmit,
+            CrossThreadUnretained(compositor_.get()),
+            display_type ==
+                WebMediaPlayer::DisplayType::kVideoPictureInPicture));
+
+void WebMediaPlayerImpl::SetPersistentState(bool value) {
+  overlay_info_.is_persistent_video = value;
+}
+""" + hook + """
+  return ordinary_policy;
+}""")
+        policy = patched.split(hook)[1]
+        self.assertIn("if (overlay_info_.is_persistent_video && HasVideo())", policy)
+        self.assertTrue(policy.rstrip().endswith("return ordinary_policy;\n}"))
+        self.assertNotIn("UnlockBackgroundPlayback()", patched)
+
     def test_video_uses_its_own_surface_and_never_promotes_page_nodes(self):
         from package_ui import ROOT
         media = ROOT / "engine/chromium/src/main/java/silverpoetry/rainium/chromium/SourceMedia.kt"
@@ -1070,19 +1144,47 @@ bool ChromeDownloadManagerDelegate::
         with self.assertRaises(ValueError):
             apply_source.patch_media_router(original + original)
 
-    def test_only_the_player_source_yields_its_media_card(self):
+    def test_web_and_native_playback_have_one_android_session_owner(self):
+        from package_ui import ROOT
         patched = apply_source.patch_player_ownership("""
     @VisibleForTesting
     MediaSessionTabHelper(Tab tab) {
         ChromeMediaNotificationManager.show(notificationInfo);
     public void hideMediaNotification() {
-    public void activateAndroidMediaSession() {
+        if (mTab == null) return; // Return early if onDestroy was already called.
+
+        MediaNotificationManager.hide(mTab.getId(), R.id.media_playback_notification);
 """)
-        self.assertIn("mDeferredPlayback = notificationInfo;", patched)
-        self.assertIn("if (mRainiumPlayerActive) return;", patched)
-        self.assertIn("current != null && !current.isPaused", patched)
-        self.assertIn("hideMediaNotification();", patched)
-        self.assertNotIn("clearAll", patched)
+        self.assertIn("mNativePlayback != null ? mNativePlayback : mPagePlayback", patched)
+        self.assertEqual(patched.count("ChromeMediaNotificationManager.show("), 1)
+        self.assertEqual(patched.count("MediaNotificationManager.hide("), 1)
+        self.assertNotIn("hideMediaNotification();", patched)
+        self.assertNotIn("setRainiumPlayerActive", patched)
+        window = ROOT / "shell/src/main/java/silverpoetry/rainium/window"
+        for file in window.glob("*.kt"):
+            self.assertNotIn("import android.media.session.MediaSession", file.read_text(encoding="utf-8"))
+        overlay = (window / "DocumentPlayerOverlay.kt").read_text(encoding="utf-8")
+        self.assertNotIn("SystemPlayback(", overlay)
+        self.assertIn("repeatOnLifecycle(Lifecycle.State.STARTED)", overlay)
+        self.assertIn("!regular || !options[Option.BACKGROUND]", overlay)
+        self.assertIn("Lifecycle.Event.ON_STOP) playback.setPlaying(false)", overlay)
+        self.assertLess(overlay.index("request(Operation.OPEN)"), overlay.index("lifecycle.repeatOnLifecycle("))
+
+    def test_only_the_playing_regular_document_keeps_its_output_on_stop(self):
+        from package_ui import ROOT
+        engine = ROOT / "engine/chromium/src/main/java/silverpoetry/rainium/chromium"
+        viewport = (engine / "SourceViewport.kt").read_text(encoding="utf-8")
+        media = (engine / "SourceMedia.kt").read_text(encoding="utf-8")
+        source = ROOT / "tools/chromium_source"
+        activity = (source / "RainiumActivity.java").read_text(encoding="utf-8")
+        surface = (source / "VideoSurface.java").read_text(encoding="utf-8")
+        self.assertIn("allowBackgroundMedia && state.selected?.mode == BrowsingMode.REGULAR", viewport)
+        self.assertIn("playingOutput = layer.takeIf { frame?.paused == false }", media)
+        self.assertIn("if (playingOutput === layer) playingOutput = null", media)
+        self.assertIn("mPage == page && !mClosed && mAttached && !mTab.isOffTheRecord()", surface)
+        self.assertIn("mHost.presentsVideo(mAttached)", activity)
+        self.assertIn("mediaStoppedPlaying(int id) { finishPlayback(); }", activity)
+        self.assertIn("mPlayingDocument.observe(null)", activity)
 
     def test_embedded_window_omits_upstream_ui_and_preloading(self):
         header = "package org.chromium.chrome.browser;\n"
@@ -1180,7 +1282,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
         self.assertIn(b"@bool/rainium_launch_dark_icons", launch)
         self.assertIn(b"#FAFBFD", bundle["ui/res/values/rainium_launch.xml"])
         self.assertIn(b"#101316", bundle["ui/res/values-night/rainium_launch.xml"])
-        self.assertIn(b'android:inset="10%"', bundle["ui/res/drawable/rainium_launch_mark.xml"])
+        mark = bundle["ui/res/drawable/rainium_launch_mark.xml"]
+        self.assertIn(b'android:inset="25%"', mark)
         launch = bundle["ui/res/values-v31/rainium_window.xml"]
         self.assertIn(b"windowSplashScreenBackground", launch)
         self.assertIn(b"@drawable/rainium_launch_mark", launch)

@@ -2345,6 +2345,7 @@ def patch_layer_tree(text):
 
 
 BLINK_EDGE_IMPL = "third_party/blink/renderer/core/frame/web_local_frame_impl.cc"
+BLINK_MEDIA = "third_party/blink/renderer/core/html/media/html_media_element.cc"
 BLINK_EDGE_SHA256 = "39318ae80662920d7d41ce8ec266251e27db0520a2ebb54a91533fa3cf8f8516"
 BLINK_EDGE_HEADER = "third_party/blink/public/web/web_rainium_edges.h"
 BLINK_EDGE_API = """#ifndef THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_RAINIUM_EDGES_H_
@@ -2355,6 +2356,7 @@ BLINK_EDGE_API = """#ifndef THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_RAINIUM_EDGES_H_
 #include <array>
 
 #include "third_party/blink/public/platform/web_common.h"
+#include "v8/include/v8-forward.h"
 
 namespace blink {
 class WebLocalFrame;
@@ -2365,6 +2367,7 @@ class WebLocalFrame;
 // An unavailable document returns zero in every field.
 BLINK_EXPORT std::array<uint32_t, 4> RainiumViewportEdges(WebLocalFrame* frame);
 BLINK_EXPORT bool RainiumDocumentScroll(WebLocalFrame* frame);
+BLINK_EXPORT void RainiumInstallMediaLookup(v8::Local<v8::Context> context);
 BLINK_EXPORT std::array<uint64_t, 6> RainiumVideoSurface(
     WebLocalFrame* frame, int world, int video_id, bool presenting);
 
@@ -2372,6 +2375,73 @@ BLINK_EXPORT std::array<uint64_t, 6> RainiumVideoSurface(
 
 #endif  // THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_RAINIUM_EDGES_H_
 """
+
+
+def patch_media_lookup(text):
+    # Blink already maintains a weak media registry per Document. Only expose
+    # connected author-shadow videos to the browser's own isolated context.
+    header = '#include "third_party/blink/renderer/core/html/media/html_media_element.h"'
+    text = once(text, header, header + """
+#include "third_party/blink/public/web/web_rainium_edges.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+#include "third_party/blink/renderer/platform/bindings/script_state.h"
+#include "v8/include/v8-function.h"
+""")
+    anchor = "// static\nvoid HTMLMediaElement::OnMediaControlsEnabledChange(Document* document) {"
+    return once(text, anchor, """void RainiumInstallMediaLookup(v8::Local<v8::Context> context) {
+  auto* isolate = v8::Isolate::GetCurrent();
+  v8::Context::Scope scope(context);
+  auto lookup = [](const v8::FunctionCallbackInfo<v8::Value>& info) {
+    auto* isolate = info.GetIsolate();
+    auto* state = ScriptState::ForCurrentRealm(isolate);
+    auto* window = ToLocalDOMWindow(state);
+    auto* frame = window ? window->GetFrame() : nullptr;
+    auto* document = frame ? frame->GetDocument() : nullptr;
+    if (!state->World().IsIsolatedWorld() || !document || !frame->IsAttached() ||
+        !frame->IsOutermostMainFrame() || frame->DomWindow() != window ||
+        !document->IsActive() || document->IsPrerendering() ||
+        !document->Url().ProtocolIsInHttpFamily()) {
+      return;
+    }
+    auto& registry = DocumentToElementSetMap();
+    auto found = registry.find(document);
+    if (found == registry.end()) {
+      return;
+    }
+    // Take a bounded snapshot before creating V8 wrappers (which may GC).
+    HeapVector<Member<HTMLVideoElement>> videos;
+    for (const auto& member : *found->value) {
+      auto* video = DynamicTo<HTMLVideoElement>(member.Get());
+      if (video && video->isConnected() && &video->GetDocument() == document &&
+          video->IsInShadowTree() && !video->IsInUserAgentShadowRoot()) {
+        videos.push_back(video);
+        if (videos.size() == 96) {
+          break;
+        }
+      }
+    }
+    if (videos.empty()) {
+      return;
+    }
+    auto result = v8::Array::New(isolate, videos.size());
+    for (wtf_size_t i = 0; i < videos.size(); ++i) {
+      if (!result->CreateDataProperty(state->GetContext(), i,
+                                      videos[i]->ToV8(state)).FromMaybe(false)) {
+        return;
+      }
+    }
+    info.GetReturnValue().Set(result);
+  };
+  v8::Local<v8::Function> function;
+  if (v8::Function::New(context, lookup).ToLocal(&function)) {
+    context->Global()->DefineOwnProperty(
+        context, v8::String::NewFromUtf8Literal(isolate, "__rainiumShadowVideos"),
+        function, static_cast<v8::PropertyAttribute>(
+                      v8::ReadOnly | v8::DontEnum | v8::DontDelete)).IsJust();
+  }
+}
+
+""" + anchor)
 
 
 def patch_persistent_video(text):
@@ -2388,6 +2458,15 @@ def patch_persistent_video(text):
                 WebMediaPlayer::DisplayType::kVideoPictureInPicture));
 
 """, "")
+    # OnPageHidden resets the ordinary gesture unlock. Only the decoder that
+    # is still attached to a player output may keep playing. The browser
+    # suspends private or opted-out media on stop, independently of this path.
+    hook = "bool WebMediaPlayerImpl::ShouldPausePlaybackWhenHidden() const {"
+    text = once(text, hook, hook + """
+  if (overlay_info_.is_persistent_video && HasVideo()) {
+    return false;
+  }
+""")
     hook = "void WebMediaPlayerImpl::SetPersistentState(bool value) {"
     return once(text, hook, hook + """
   if (surface_layer_for_video_enabled_) {
@@ -2762,6 +2841,12 @@ def patch_frame_header(text):
 
 
 def patch_frame_observer(text):
+    hook = "  BenchmarkingBindings::InstallConditionally(context);"
+    text = once(text, hook, """  if (world_id == ISOLATED_WORLD_ID_CHROME_INTERNAL &&
+      render_frame()->IsMainFrame()) {
+    blink::RainiumInstallMediaLookup(context);
+  }
+""" + hook)
     anchor = '#include "chrome/renderer/chrome_render_frame_observer.h"'
     text = once(text, anchor, anchor + '\n#include "chrome/common/chrome_isolated_world_ids.h"'
                 '\n#include "third_party/blink/public/web/web_rainium_edges.h"')
@@ -3618,35 +3703,36 @@ def patch_session_activity(text):
 
 
 def patch_player_ownership(text):
-    """Only the native player's source tab yields its playback card, never other tabs."""
-    text = once(text, "    @VisibleForTesting\n    MediaSessionTabHelper(Tab tab) {", """    private boolean mRainiumPlayerActive;
-    private @Nullable MediaNotificationInfo mDeferredPlayback;
+    """Feed both decoders into the tab's one existing Android controller."""
+    text = once(text, "    @VisibleForTesting\n    MediaSessionTabHelper(Tab tab) {", """    private @Nullable MediaNotificationInfo mPagePlayback;
+    private @Nullable MediaNotificationInfo mNativePlayback;
 
-    public void setRainiumPlayerActive(boolean active) {
-        if (mRainiumPlayerActive == active) return;
-        mRainiumPlayerActive = active;
-        if (active) {
-            hideMediaNotification();
-            return;
-        }
-        MediaNotificationInfo current = mDeferredPlayback;
-        mDeferredPlayback = null;
-        if (mTab != null && current != null && !current.isPaused) {
-            showMediaNotification(current);
+    public void setRainiumPlayback(@Nullable MediaNotificationInfo info) {
+        mNativePlayback = info;
+        publishPlayback();
+    }
+
+    private void publishPlayback() {
+        if (mTab == null || mTab.isOffTheRecord()) return;
+        MediaNotificationInfo playback = mNativePlayback != null ? mNativePlayback : mPagePlayback;
+        if (playback == null) {
+            MediaNotificationManager.hide(mTab.getId(), R.id.media_playback_notification);
+        } else {
+            ChromeMediaNotificationManager.show(playback);
         }
     }
 
     @VisibleForTesting
     MediaSessionTabHelper(Tab tab) {""")
-    text = once(text, "        ChromeMediaNotificationManager.show(notificationInfo);", """        if (mRainiumPlayerActive) {
-            mDeferredPlayback = notificationInfo;
-            return;
-        }
-        ChromeMediaNotificationManager.show(notificationInfo);""")
-    text = once(text, "    public void hideMediaNotification() {", """    public void hideMediaNotification() {
-        mDeferredPlayback = null;""")
-    return once(text, "    public void activateAndroidMediaSession() {", """    public void activateAndroidMediaSession() {
-        if (mRainiumPlayerActive) return;""")
+    text = once(text, "        ChromeMediaNotificationManager.show(notificationInfo);", """        mPagePlayback = notificationInfo;
+        if (mNativePlayback == null) publishPlayback();""")
+    return once(text, """    public void hideMediaNotification() {
+        if (mTab == null) return; // Return early if onDestroy was already called.
+
+        MediaNotificationManager.hide(mTab.getId(), R.id.media_playback_notification);""",
+                """    public void hideMediaNotification() {
+        mPagePlayback = null;
+        if (mNativePlayback == null) publishPlayback();""")
 
 
 def patch_window_entries(text):
@@ -4067,6 +4153,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[BUNDLE_API] = "c051be4ab8f3859412b83b6fd5ac7af021933cbb5971c51a4d976b6c7c0c063f"
     lab.PINS[BUNDLE_LOCATION] = "f62a09358425989953b7121886dbc5418b99816104ce555a6bcb9dc0f23453d5"
     lab.PINS[BLINK_EDGE_IMPL] = BLINK_EDGE_SHA256
+    lab.PINS[BLINK_MEDIA] = "d1e8384ec092ad03cc035a777707ca7d1b89bf16638c47a66a48572e51d5cb42"
     lab.PINS[ENGINE_NATIVE] = "bd67a7af2ccfd8a96eea631d143c743fa8ef9fa61e0441617242b03c4749cdf5"
     lab.PINS[ENGINE_JAVA] = "1e8b1832a06501c2a2cf3e709ca1ab96c0bf3473483663ed2440aa3c55bc167f"
     lab.PINS["chrome/VERSION"] = "6997f8b8c040ba10376f534d95ce9f7cad47c2abf4da75e7131df9a5d537db18"
@@ -4345,6 +4432,7 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     changes[Path(BLINK_EDGE_HEADER)] = BLINK_EDGE_API.encode()
     for path, patch in (
         (BLINK_EDGE_IMPL, patch_blink_edges),
+        (BLINK_MEDIA, patch_media_lookup),
         ("third_party/blink/renderer/platform/media/web_media_player_impl.cc", patch_persistent_video),
         ("chrome/common/chrome_render_frame.mojom",
          patch_frame_messages),

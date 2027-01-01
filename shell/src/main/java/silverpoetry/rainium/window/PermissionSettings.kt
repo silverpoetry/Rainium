@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -86,20 +87,24 @@ internal val devicePermissions = SiteFeature.entries.filter { it.permission && i
 internal val pageControls = SiteFeature.entries.filterNot { it.permission }
 internal val siteFeatureOrder = accessPermissions + devicePermissions + pageControls
 
-/** The decision belongs to the row. When text scales up, the value wraps under the name
- * without pushing the navigation arrow offscreen or narrowing the label to one character. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PermissionRow(feature: SiteFeature, status: String, enabled: Boolean = true, choose: () -> Unit) {
+    SiteValueRow(feature.symbol, feature.label, status, enabled, choose)
+}
+
+/** When text scales up the value wraps under the label, leaving room for the arrow. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SiteValueRow(icon: ImageVector, label: String, status: String, enabled: Boolean = true, choose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth()
         .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = choose) else Modifier)
         .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(feature.symbol, null, Modifier.size(21.dp), tint = colors.onSurface)
+        Icon(icon, null, Modifier.size(21.dp), tint = colors.onSurface)
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(feature.label, Modifier.padding(end = 8.dp).align(Alignment.CenterVertically),
+            Text(label, Modifier.padding(end = 8.dp).align(Alignment.CenterVertically),
                 style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
             Text(status, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant)

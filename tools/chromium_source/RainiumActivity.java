@@ -21,6 +21,7 @@ import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tabmodel.TabModelSelector;
 import org.chromium.content_public.browser.Visibility;
 import org.chromium.content_public.browser.WebContents;
+import org.chromium.content_public.browser.WebContentsObserver;
 import org.chromium.content_public.browser.SelectionPopupController;
 import org.chromium.ui.base.ActivityWindowAndroid;
 
@@ -246,6 +247,25 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
     private int mContentWidth;
     private int mContentHeight;
     private @Nullable WebContents mAttached;
+    // The activity can stop while this exact document still supplies a
+    // playing external output. Visibility.HIDDEN also tears down some MSE
+    // players. End the exception on stop/navigation, without a polling loop.
+    private final WebContentsObserver mPlayingDocument = new WebContentsObserver(null) {
+        private void finishPlayback() {
+            WebContents page = getWebContents();
+            observe(null);
+            if (!mStarted && page != null && page == mAttached && !page.isDestroyed()
+                    && !isInPictureInPictureMode()) {
+                page.updateWebContentsVisibility(Visibility.HIDDEN);
+            }
+        }
+
+        @Override public void mediaStoppedPlaying(int id) { finishPlayback(); }
+        @Override public void primaryPageChanged(org.chromium.content_public.browser.Page page) {
+            finishPlayback();
+        }
+        @Override public void webContentsDestroyed() { observe(null); }
+    };
     private @Nullable WebContents mFullscreen;
     private @Nullable Callback<Boolean> mListener;
 
@@ -659,6 +679,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
     }
 
     private void releaseView() {
+        mPlayingDocument.observe(null);
         mAttached = null;
         if (mView == null) return;
         mPane.cancelStream();
@@ -794,6 +815,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
     }
     @Override protected void onStart() {
         super.onStart();
+        mPlayingDocument.observe(null);
         mStarted = true;
         if (mHost != null) {
             mLifecycle.dispatchOnStartWithNative();
@@ -826,7 +848,11 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
             // onPause alone can leave a split-screen pane or PiP visible.
             if (!isInPictureInPictureMode() && mAttached != null && !mAttached.isDestroyed()
                     && mAttached.getVisibility() == Visibility.VISIBLE) {
-                mAttached.updateWebContentsVisibility(Visibility.HIDDEN);
+                if (!isChangingConfigurations() && mHost.presentsVideo(mAttached)) {
+                    mPlayingDocument.observe(mAttached);
+                } else {
+                    mAttached.updateWebContentsVisibility(Visibility.HIDDEN);
+                }
             }
             mLifecycle.dispatchOnStopWithNative();
         }

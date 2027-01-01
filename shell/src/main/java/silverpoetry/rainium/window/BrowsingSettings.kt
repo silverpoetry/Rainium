@@ -28,12 +28,12 @@ import silverpoetry.rainium.design.MiuixToggle
 internal enum class PlayerPanel { QUICK, SPEED, EDIT, DETAILS }
 
 @Composable
-internal fun PlayerSettings(panel: PlayerPanel, options: BrowserPreferences, mode: PictureMode,
+internal fun PlayerSettings(panel: PlayerPanel, options: BrowserPreferences, timer: PauseTimer, mode: PictureMode,
     scale: (PictureMode) -> Unit, open: (PlayerPanel?) -> Unit, quick: List<VideoTool>,
     invoke: (VideoTool) -> Unit, rate: Float, speed: (Int) -> Unit) {
     when (panel) {
         PlayerPanel.QUICK, PlayerPanel.SPEED ->
-            PlayerQuickControls(panel, options, mode, scale, open, quick, invoke, rate, speed)
+            PlayerQuickControls(panel, options, timer, mode, scale, open, quick, invoke, rate, speed)
         PlayerPanel.DETAILS, PlayerPanel.EDIT -> {
             val motion = rememberPanelMotion(true) { open(null) }
             BackHandler(onBack = motion::close)
@@ -47,7 +47,7 @@ internal fun PlayerSettings(panel: PlayerPanel, options: BrowserPreferences, mod
                     if (direction == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else -1f
             }.blockMovingTouches(motion.closing).semantics { paneTitle = title },
                 color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                if (panel == PlayerPanel.EDIT) VideoEditorPage(options, "返回播放器", motion::close)
+                if (panel == PlayerPanel.EDIT) VideoToolbarEditor(options, "返回播放器", motion::close)
                 else PlayerPreferencesPage(options, "返回播放器", motion::close)
             }
         }
@@ -69,16 +69,7 @@ internal fun PlayerPreferencesPage(options: BrowserPreferences, backLabel: Strin
                 PlayerSettingGroups(options) { editing = true }
             }
         }
-    }, detail = { VideoEditorPage(options, "返回播放器设置", close) })
-}
-
-@Composable
-private fun VideoEditorPage(options: BrowserPreferences, backLabel: String, back: () -> Unit) {
-    SettingsPageFrame("编辑工具栏", backLabel, back,
-        scrollState = rememberScrollState(), glassEnabled = options[Option.DOCK_BLUR]) {
-        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) { VideoToolbarEditor(options) }
-    }
+    }, detail = { VideoToolbarEditor(options, "返回播放器设置", close) })
 }
 
 @Composable

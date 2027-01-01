@@ -94,7 +94,7 @@ class FirstLayout(val home: HomeLayout, val bars: Map<ToolbarKind, Toolbar>)
 fun BrowserScreen(browser: BrowserViewport, state: WindowState, catalog: SearchCatalog?, exit: () -> Unit,
     actions: BrowserActions, homeStore: HomeImages? = null, toolbarStore: ToolbarStore? = null, playerWindow: android.view.Window? = null,
     searchModel: SearchModel? = null, overlays: @Composable () -> Unit = {},
-    bindController: ((android.media.session.MediaController?) -> Unit)? = null,
+    publishMedia: ((silverpoetry.rainium.platform.MediaPlaybackState?) -> Unit)? = null,
     initial: FirstLayout? = null) {
     val followSystem = actions.options[Option.SYSTEM_ZOOM]
     val systemZoom = silverpoetry.rainium.browser.PageReading.systemZoom(
@@ -119,7 +119,7 @@ fun BrowserScreen(browser: BrowserViewport, state: WindowState, catalog: SearchC
             BoxWithConstraints(Modifier.fillMaxSize().scrollPerformance(playerWindow).navigationSwipes(actions)) {
                 val window = WindowLayout.resolve(maxWidth.value, maxHeight.value, actions.options::get)
                 WindowContent(browser, state, catalog, exit, actions, homeStore, toolbarStore, playerWindow,
-                    searchModel, bindController, window, androidx.compose.ui.unit.DpSize(maxWidth, maxHeight), initial)
+                    searchModel, publishMedia, window, androidx.compose.ui.unit.DpSize(maxWidth, maxHeight), initial)
             }
             // Activity requests (including uploads and diagnostics) inherit the same
             // palette and privacy scope even when they create an Android window.
@@ -132,7 +132,7 @@ fun BrowserScreen(browser: BrowserViewport, state: WindowState, catalog: SearchC
 @Composable
 private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog: SearchCatalog?, exit: () -> Unit,
     actions: BrowserActions, homeStore: HomeImages?, toolbarStore: ToolbarStore?, playerWindow: android.view.Window?,
-    searchModel: SearchModel?, bindController: ((android.media.session.MediaController?) -> Unit)?,
+    searchModel: SearchModel?, publishMedia: ((silverpoetry.rainium.platform.MediaPlaybackState?) -> Unit)?,
     window: WindowLayout, frame: androidx.compose.ui.unit.DpSize, initial: FirstLayout?) {
     val previews = remember(browser) { TabPreviews() }
     SideEffect { previews.update(state) }
@@ -232,8 +232,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             mode == BrowsingMode.REGULAR && layout != null && homeEdit == null
         }
     } else null
-    val newController by rememberUpdatedState(bindController)
-    val media = remember(browser) { WindowMedia { newController?.invoke(it) } }
+    val mediaPublisher by rememberUpdatedState(publishMedia)
+    val media = remember(browser) { WindowMedia { mediaPublisher?.invoke(it) } }
     var handoff by remember(browser, state.selected, state.video?.token) { mutableStateOf<VideoHandoff?>(null) }
     var documentPlayer by remember(browser, state.selected, state.video?.token) { mutableStateOf<silverpoetry.rainium.platform.VideoPresentation?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -905,7 +905,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                         val h = constraints.maxHeight
                                         val w = constraints.maxWidth
                                         val strip = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(
-                                            w, h + 10.dp.roundToPx()))
+                                            w, h + silverpoetry.rainium.design.WebRailOverhang.roundToPx()))
                                         layout(w, h) { strip.place(0, 0) }
                                     }, webRail = true)
                             }
@@ -1259,18 +1259,28 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 key(active) {
                     DocumentPlayerOverlay(active, actions.options, state.title,
                         state.selected?.mode == BrowsingMode.REGULAR, playerWindow,
-                        remember { IconOrigin.from(state.address, browser.policy)?.label }, media.takeIf { bindController != null }) {
+                        remember { IconOrigin.from(state.address, browser.policy)?.label }) {
                         if (documentPlayer === active) documentPlayer = null
                     }
                 }
             }
             handoff?.let { active ->
-                val controls = media.takeIf { bindController != null && state.selected?.mode == BrowsingMode.REGULAR }
+                val controls = media.takeIf { publishMedia != null && state.selected?.mode == BrowsingMode.REGULAR }
                 key(active) {
                     val origin = remember { IconOrigin.from(state.address, browser.policy)?.label }
                     val pageTitle = remember { state.title }
                     PlayerOverlay(active, playerWindow, controls, actions.options, pageTitle, origin,
-                        smallPlayer, { smallPlayer = it }) { smallPlayer = false; handoff = null }
+                        smallPlayer, { smallPlayer = it }, usePageDecoder = {
+                            val target = state.video
+                            val presentation = if (target != null && handoff === active)
+                                browser.documentPlayer(target) else null
+                            if (presentation != null) {
+                                smallPlayer = false
+                                handoff = null
+                                documentPlayer = presentation
+                            }
+                            presentation != null
+                        }) { smallPlayer = false; handoff = null }
                 }
             }
         }
@@ -1590,12 +1600,17 @@ private fun StatusLegibility(heightPx: Int, tone: Color?, darkIcons: Boolean) {
 @Composable
 internal fun StatusLegibility(height: androidx.compose.ui.unit.Dp, tint: Color, strength: Float = .80f) {
     if (height <= 0.dp) return
-    val extent = height + 16.dp
+    // Keep contrast over the icons and feather both ends smoothly. Status-only
+    // mode uses the compositor colour, never a second readback of the page.
+    val extent = height + 27.dp
     val brush = remember(tint, height, strength) {
         Brush.verticalGradient(
             0f to tint.copy(alpha = strength),
-            (height / extent) * .6f to tint.copy(alpha = strength * .91f),
-            height / extent to tint.copy(alpha = strength * .44f),
+            height * .48f / extent to tint.copy(alpha = strength * .96f),
+            height * .74f / extent to tint.copy(alpha = strength * .82f),
+            height / extent to tint.copy(alpha = strength * .55f),
+            (height + 9.dp) / extent to tint.copy(alpha = strength * .27f),
+            (height + 18.dp) / extent to tint.copy(alpha = strength * .08f),
             1f to tint.copy(alpha = 0f),
         )
     }

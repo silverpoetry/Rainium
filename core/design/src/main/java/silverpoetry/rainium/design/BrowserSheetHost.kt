@@ -2,9 +2,7 @@ package silverpoetry.rainium.design
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
@@ -85,9 +83,8 @@ internal fun BrowserSheetHost(
         overlayBackdrop(sample = false)
         val paper = scheme.surfaceContainerLow
         val overlay = standard && feedbackGlassEnabled() && supportsGlass()
-        val source = if (overlay && LocalLiquidGlass.current)
-            rememberGlassSource { drawRect(paper) } else null
         val scrolled by remember(scrollOffset) { derivedStateOf { (scrollOffset?.invoke() ?: 0f) > 0.5f } }
+        val source = if (overlay) rememberHeaderSource(paper, scrolled) else null
         // Preserve the rounded silhouette above a long list. On displays
         // without status insets leave space for the system window affordance.
         val headroom = maxOf(28.dp, WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 6.dp)
@@ -165,10 +162,9 @@ private fun SheetTitle(title: String, source: GlassSource?, scrolled: Boolean, e
             overflow = TextOverflow.Ellipsis)
         Box(Modifier.align(Alignment.CenterStart).size(48.dp), contentAlignment = Alignment.Center) {
             val visible by remember(opacity) { derivedStateOf { opacity.value > 0f } }
-            if (visible) CompositionLocalProvider(LocalGlassSource provides source) {
+            if (visible) CompositionLocalProvider(LocalHeaderSource provides source) {
                 val face = Modifier.size(44.dp).graphicsLayer { alpha = opacity.value }
-                Spacer(if (LocalLiquidGlass.current && source != null) face.browserGlass(CircleShape, popup = false)
-                    else face.background(colors.surfaceContainerLowest, CircleShape))
+                Spacer(face.headerControl())
             }
             // Dialog hosts can inherit the page's foreground (including the white
             // video controls). Use the actual sheet palette in every browsing mode.

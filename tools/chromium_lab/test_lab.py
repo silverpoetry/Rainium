@@ -157,6 +157,21 @@ class LabTests(unittest.TestCase):
             finally:
                 conn.close()
 
+    def test_component_media_runs_in_an_author_shadow_root(self):
+        with serve(18765, clip=b"test clip") as (_, port):
+            conn = HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                for mode in ("open", "closed"):
+                    conn.request("GET", "/lab/media?component=" + mode)
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 200)
+                    html = response.read()
+                    self.assertIn(b"host.attachShadow({mode:component}).append(v)", html)
+                    self.assertIn(b"typeof globalThis.__rainiumShadowVideos!=='undefined'", html)
+                    self.assertIn(b"requestVideoFrameCallback", html)
+            finally:
+                conn.close()
+
     def test_avc_range_and_render_evidence(self):
         with serve(18765, clip=b"test clip") as (site, port):
             conn = HTTPConnection("127.0.0.1", port, timeout=3)

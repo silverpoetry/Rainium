@@ -1,4 +1,4 @@
-<!-- Startup and launcher have different optical sizes. Reuse just the vector,
-     without the adaptive icon background or a second splash activity. -->
+<!-- Scale the ink inside the system splash icon bounds. Some launchers
+     rescale a fixed-size layer to fill those bounds. -->
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/ic_rainium_mark" android:inset="10%" />
+    android:drawable="@drawable/ic_rainium_mark" android:inset="25%" />

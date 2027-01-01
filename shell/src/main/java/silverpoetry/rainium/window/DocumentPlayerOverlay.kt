@@ -12,6 +12,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -30,7 +34,7 @@ import silverpoetry.rainium.design.LocalGlassSource
 @Composable
 internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPreferences, title: String,
     regular: Boolean, window: android.view.Window?, origin: String?,
-    bindController: WindowMedia?, leave: () -> Unit) {
+    leave: () -> Unit) {
     val frames = remember(player) { mutableStateOf<PlayerFrame?>(null) }
     val context = LocalContext.current
     val chrome = remember { PlayerChrome() }
@@ -44,6 +48,7 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
     val brightness = rememberPlayerBrightness(window)
     val onLeave by rememberUpdatedState(leave)
     val playback = remember(player) { DocumentPlayback(context.applicationContext, player, { frames.value = it }) { onLeave() } }
+    val timer = rememberPauseTimer(playback, regular)
     val current = remember(frames) { frames.presentation() }.value
     val playing = current?.paused == false
     val picture = remember(current?.width, current?.height, mode) {
@@ -52,9 +57,7 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
     val pip = rememberPictureInPicture(regular, playing && !settings && options[Option.AUTO_PIP], picture)
     val auto = remember(player) { options[Option.AUTO_WIDE] } && current != null && current.width > current.height
     val label = remember(title, origin) { mediaLabel(null, title, origin) }
-    if (regular && bindController != null && current != null) {
-        SystemPlayback(playback, frames, rememberMediaCard(label, origin, null, options), bindController)
-    }
+    // The original WebContents and Chromium media session retain the decoder.
     PlayerOrientation(true.takeIf { auto })
     chrome.AutoHide((current?.paused == false || locked) && !settings)
     fun exit() = playback.close()
@@ -65,30 +68,43 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
         }
     }
     DisposableEffect(player) { onDispose { player.close() } }
-    LaunchedEffect(playback) {
-        var op = Operation.OPEN
-        var missedStatus = false
-        while (true) {
-            val success = withTimeoutOrNull(2200L) {
-                suspendCancellableCoroutine { pending ->
-                    playback.command(op) { if (pending.isActive) pending.resume(it) }
-                }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Suspending WebContents alone can freeze the clock while its media session
+    // still advertises PLAYING. Pause the selected element before it goes idle.
+    if (!regular || !options[Option.BACKGROUND]) {
+        DisposableEffect(playback, lifecycle) {
+            val stop = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) playback.setPlaying(false)
             }
-            // A busy renderer may miss a single status poll. Never replay OPEN
-            // or a user command, and do not keep an invalid document alive.
-            if (success == null && op == Operation.STATUS && !missedStatus) {
-                missedStatus = true
-                continue
+            lifecycle.addObserver(stop)
+            onDispose { lifecycle.removeObserver(stop) }
+        }
+    }
+    LaunchedEffect(playback, lifecycle) {
+        suspend fun request(op: Operation) = withTimeoutOrNull(2200L) {
+            suspendCancellableCoroutine { pending ->
+                playback.command(op) { if (pending.isActive) pending.resume(it) }
             }
-            missedStatus = false
-            if (success != true) {
-                if (op == Operation.OPEN)
-                    Toast.makeText(context, "无法展开视频，已返回网页", Toast.LENGTH_SHORT).show()
-                exit()
-                break
+        }
+        if (request(Operation.OPEN) != true) {
+            Toast.makeText(context, "无法展开视频，已返回网页", Toast.LENGTH_SHORT).show()
+            exit()
+            return@LaunchedEffect
+        }
+        // A stopped window cannot sample the presentation. Keep the same
+        // decoder and rebind its surface once on each visible interval.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var missed = false
+            while (true) {
+                if (request(Operation.STATUS) != true) {
+                    if (missed) {
+                        exit()
+                        return@repeatOnLifecycle
+                    }
+                    missed = true
+                } else missed = false
+                delay(if (missed || chrome.visible && frames.value?.paused == false) 400 else 1100)
             }
-            op = Operation.STATUS
-            delay(if (chrome.visible && frames.value?.paused == false) 400 else 1100)
         }
     }
     key(player) {
@@ -116,13 +132,11 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
                 if (!pip.hideControls && hint == null && (current == null || current.waiting)) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp), color = Color.White)
                 }
-                if (!pip.hideControls && locked && chrome.visible) {
-                    ScreenLock(locked = true, safe) { locked = false }
-                }
                 // Chromium uses a separate SurfaceView. Never sample the page behind the video.
                 if (!pip.hideControls) CompositionLocalProvider(LocalGlassSource provides null) {
+                    if (locked && chrome.visible) ScreenLock(locked = true, safe) { locked = false }
                     PlaybackControls(frames, current, !locked && !settings && hint == null && (chrome.visible || !playing),
-                        safe, label, preview, hint, options, panel, { panel = it }, mode, { mode = it }, ::exit,
+                        safe, label, preview, hint, options, timer, panel, { panel = it }, mode, { mode = it }, ::exit,
                         { locked = true }, pip.enter, null, playback::speed, playback::seek,
                         { playback.command(Operation.TOGGLE) }, { playback.command(Operation.MUTE) })
                 }

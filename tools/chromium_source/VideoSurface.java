@@ -5,6 +5,8 @@ import android.view.View;
 
 import org.chromium.build.NullUtil;
 import org.chromium.build.annotations.Nullable;
+import org.chromium.chrome.browser.common.ChromeIsolatedWorldIds;
+import org.chromium.content_public.browser.WebContents;
 import org.chromium.chrome.browser.tab.Tab;
 import org.chromium.chrome.browser.tab_ui.TabContentManager;
 import org.chromium.components.thinwebview.CompositorView;
@@ -21,6 +23,7 @@ import silverpoetry.rainium.chromium.VideoOutput;
  * is shared with the tab, never the tab's DOM, backing view or controls. */
 final class VideoSurface implements VideoOutput {
     private final Tab mTab;
+    private final WebContents mPage;
     private final int mId;
     private final BooleanSupplier mCurrent;
     private final ActivityWindowAndroid mWindow;
@@ -34,8 +37,9 @@ final class VideoSurface implements VideoOutput {
     private boolean mClosed;
     private int mRequest;
 
-    VideoSurface(WindowPort port, Tab tab, int id, BooleanSupplier current) {
+    VideoSurface(WindowPort port, Tab tab, WebContents page, int id, BooleanSupplier current) {
         mTab = tab;
+        mPage = page;
         mId = id;
         mCurrent = current;
         mWindow = new ActivityWindowAndroid(port.activity(), true,
@@ -48,6 +52,23 @@ final class VideoSurface implements VideoOutput {
     }
 
     @Override public View getView() { return mOutput.getView(); }
+
+    boolean presents(WebContents page) {
+        return mPage == page && !mClosed && mAttached && !mTab.isOffTheRecord()
+                && mCurrent.getAsBoolean();
+    }
+
+    // The normal browsing port is inactive on pause. The already selected
+    // decoder keeps a narrower port bound to this exact main frame and tab.
+    @Override public void evaluate(String script, Consumer<@Nullable String> done) {
+        if (mClosed || !mCurrent.getAsBoolean()) {
+            done.accept(null);
+            return;
+        }
+        mPage.getMainFrame().executeJavaScriptInIsolatedWorld(script,
+                ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_CHROME_INTERNAL,
+                result -> done.accept(!mClosed && mCurrent.getAsBoolean() ? result : null));
+    }
 
     @Override public void bind(Consumer<Boolean> done) {
         if (mClosed || !mCurrent.getAsBoolean()) {

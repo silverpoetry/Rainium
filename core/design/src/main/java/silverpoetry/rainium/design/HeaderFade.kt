@@ -3,15 +3,51 @@ package silverpoetry.rainium.design
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.material3.MaterialTheme
+import top.yukonga.miuix.kmp.blur.blur
+import top.yukonga.miuix.kmp.blur.drawBackdrop
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import silverpoetry.rainium.design.liquid.liquidSurface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
+
+// Only a header can supply this layer. In particular selection mode must
+// never fall through to a previously sampled website behind the library.
+internal val LocalHeaderSource = compositionLocalOf<GlassSource?> { null }
+
+/** Record the scrolling body, never its header or the page behind the sheet.
+ * Ordinary frost and refraction consume the same unmasked pixels. */
+@Composable
+internal fun rememberHeaderSource(paper: Color, active: Boolean): GlassSource? {
+    val source = rememberGlassSource { drawRect(paper) }
+    return source.takeIf { active }
+}
+
+/** All pinned actions use a single material policy. The fade underneath is for
+ * title contrast only. A lens must never sample that fade or another button. */
+@Composable
+fun Modifier.headerControl(): Modifier {
+    val paper = MaterialTheme.colorScheme.surface
+    val source = LocalHeaderSource.current ?: return this
+    if (LocalLiquidGlass.current) return liquidSurface(source.layer)
+    val radius = if (LocalStrongGlassBlur.current) 16.dp else 9.dp
+    return dropShadow(CircleShape, Shadow(radius = 7.dp, color = Color.Black, alpha = .09f))
+        .drawBackdrop(
+            backdrop = source.layer, shape = { CircleShape },
+            effects = { blur(radius.toPx()) },
+            onDrawSurface = { drawRect(paper.copy(alpha = .46f)) },
+        )
+}
 
 /** The measured bar includes the status inset and any pinned filters. Paint past
  * its lower edge without moving the first row or expanding the touch target. */

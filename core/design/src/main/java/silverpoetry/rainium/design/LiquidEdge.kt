@@ -19,8 +19,12 @@ import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
 fun LiquidEdge(source: GlassSource, paper: Color, modifier: Modifier, bottom: Boolean = false,
     webRail: Boolean = false) {
     val strong = LocalStrongGlassBlur.current
-    val gradient = if (bottom) BottomRamp else TopRamp
-    val tint = if (webRail) .1f else if (bottom) .2f else .32f
+    val gradient = when {
+        webRail -> WebRamp
+        bottom -> BottomRamp
+        else -> TopRamp
+    }
+    val tint = if (webRail) .18f else if (bottom) .2f else .32f
     Spacer(modifier.drawBackdrop(
         backdrop = source.layer,
         shape = { RectangleShape },
@@ -31,7 +35,7 @@ fun LiquidEdge(source: GlassSource, paper: Color, modifier: Modifier, bottom: Bo
             // The fade length is independent of status and gesture insets. Keep full
             // coverage behind the title, even on a display with a large cutout.
             val height = size.height.coerceAtLeast(1f)
-            val fade = (if (webRail) 24.dp else if (bottom) 74.dp else 48.dp).toPx().coerceIn(1f, height)
+            val fade = (if (webRail) 72.dp else if (bottom) 74.dp else 48.dp).toPx().coerceIn(1f, height)
             val slope = (if (bottom) -1f else 1f) * downscaleFactor.coerceAtLeast(1f) / fade
             val offset = (if (bottom) 1f else 1f - height / fade) - backdropTextureOrigin.y * slope
             runtimeShaderEffect("RainiumEdgeFade", EdgeFade, "content") {
@@ -42,6 +46,10 @@ fun LiquidEdge(source: GlassSource, paper: Color, modifier: Modifier, bottom: Bo
     ))
 }
 
+// Match the clear end to the live page, not to the rectangular rail.
+// The stable sampled strip includes space for the fade and the blur kernel.
+val WebRailOverhang = 32.dp
+private val WebRamp = ProgressiveBlur.Top.copy(startFraction = .2f, endFraction = .94f)
 private val TopRamp = ProgressiveBlur.Top.copy(startFraction = .44f)
 private val BottomRamp = ProgressiveBlur.Bottom.copy(startFraction = .28f)
 

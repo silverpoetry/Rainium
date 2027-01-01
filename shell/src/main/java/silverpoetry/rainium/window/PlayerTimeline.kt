@@ -16,6 +16,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import silverpoetry.rainium.player.PlayerFrame
 
+internal fun timelinePosition(position: Int, duration: Int, drag: Float?, preview: SeekPreview?): Float =
+    (preview?.target?.toFloat() ?: drag ?: position.toFloat()).coerceIn(0f, duration.coerceAtLeast(0).toFloat())
+
 internal fun progressX(time: Float, duration: Int, width: Float, rtl: Boolean): Float {
     val progress = if (duration > 0 && time.isFinite()) (time / duration).coerceIn(0f, 1f) else 0f
     return width * if (rtl) 1f - progress else progress
@@ -34,20 +37,23 @@ internal fun PlayerTimeline(frame: PlayerFrame, current: Float, dragging: Boolea
         modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = "播放进度" },
         // Reserve the largest marker at both ends even before pressing down.
         thumb = { Spacer(Modifier.size(20.dp)) },
-        track = {
-            Canvas(Modifier.fillMaxWidth().height(20.dp)) {
-                val rtl = layoutDirection == LayoutDirection.Rtl
-                val start = Offset(if (rtl) size.width else 0f, center.y)
-                val playhead = Offset(progressX(position, duration, size.width, rtl), center.y)
-                val buffered = Offset(progressX(frame.buffered.toFloat(), duration, size.width, rtl), center.y)
-                val stroke = (if (dragging) 5.dp else 3.dp).toPx()
-                fun segment(end: Offset, alpha: Float) {
-                    if (end != start) drawLine(Color.White.copy(alpha), start, end, stroke, StrokeCap.Round)
-                }
-                segment(Offset(size.width - start.x, center.y), .24f)
-                segment(buffered, .42f)
-                segment(playhead, 1f)
-                drawCircle(Color.White, (if (dragging) 9.dp else 6.dp).toPx(), playhead)
-            }
-        })
+        track = { PlaybackTrack(position, duration, frame.buffered, dragging) })
+}
+
+@Composable
+internal fun PlaybackTrack(position: Float, duration: Int, bufferedMs: Int, dragging: Boolean) {
+    Canvas(Modifier.fillMaxWidth().height(20.dp)) {
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        val start = Offset(if (rtl) size.width else 0f, center.y)
+        val playhead = Offset(progressX(position, duration, size.width, rtl), center.y)
+        val buffered = Offset(progressX(bufferedMs.toFloat(), duration, size.width, rtl), center.y)
+        val stroke = (if (dragging) 5.dp else 3.dp).toPx()
+        fun segment(end: Offset, alpha: Float) {
+            if (end != start) drawLine(Color.White.copy(alpha), start, end, stroke, StrokeCap.Round)
+        }
+        segment(Offset(size.width - start.x, center.y), .24f)
+        segment(buffered, .42f)
+        segment(playhead, 1f)
+        drawCircle(Color.White, (if (dragging) 9.dp else 6.dp).toPx(), playhead)
+    }
 }

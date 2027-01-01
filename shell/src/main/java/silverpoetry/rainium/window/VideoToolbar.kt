@@ -53,3 +53,38 @@ internal data class VideoToolbar(
         }
     }
 }
+
+/** A session edits positions and visibility independently. Hiding a button
+ * keeps its place until Done. The persisted model contains visible tools only. */
+internal data class ToolSlots(
+    val order: List<VideoTool>, val shown: Set<VideoTool>, val fixed: VideoTool?,
+) {
+    val visible get() = order.filter(shown::contains)
+
+    fun toggle(tool: VideoTool): ToolSlots = when {
+        tool == fixed || tool !in order -> this
+        tool in shown -> copy(shown = shown - tool)
+        else -> copy(shown = shown + tool)
+    }
+
+    fun move(from: Int, to: Int): ToolSlots {
+        if (from == to || from !in order.indices || to !in order.indices) return this
+        return copy(order = order.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
+    companion object {
+        fun from(active: List<VideoTool>, all: List<VideoTool>, fixed: VideoTool? = null) =
+            ToolSlots(active + (all - active.toSet()), active.toSet(), fixed)
+    }
+}
+
+internal data class VideoDraft(
+    val top: ToolSlots, val bottom: ToolSlots, val page: ToolSlots,
+) {
+    constructor(toolbar: VideoToolbar) : this(
+        ToolSlots.from(toolbar.pinned, VideoToolbar.header),
+        ToolSlots.from(toolbar.bottom, VideoToolbar.transport, VideoTool.PLAY),
+        ToolSlots.from(toolbar.inline, VideoToolbar.page, VideoTool.PLAYER),
+    )
+    fun layout() = VideoToolbar(top.visible, bottom.visible, page.visible)
+}

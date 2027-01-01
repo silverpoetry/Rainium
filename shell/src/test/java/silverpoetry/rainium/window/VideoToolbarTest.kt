@@ -34,4 +34,41 @@ class VideoToolbarTest {
         assertEquals(300, VideoAction.holdSpeeds.last().percent)
         assertTrue(VideoAction.holdSpeeds.all { it.percent > 100 })
     }
+
+    @Test fun previewKeepsHiddenSlotsAndOnlyAppliesOnCommit() {
+        val original = VideoToolbar()
+        val draft = VideoDraft(original)
+        val changed = draft.copy(
+            top = draft.top.toggle(VideoTool.PIP).toggle(VideoTool.MINI).move(2, 0),
+            bottom = draft.bottom.move(3, 0).toggle(VideoTool.NEXT).toggle(VideoTool.PLAY),
+            page = draft.page.toggle(VideoTool.PLAYER).toggle(VideoTool.BACK).move(3, 0),
+        )
+        assertEquals(original, draft.layout())
+        assertEquals(listOf(VideoTool.MINI, VideoTool.SPEED), changed.layout().pinned)
+        assertEquals(listOf(VideoTool.AUDIO, VideoTool.BACK, VideoTool.PLAY), changed.layout().bottom)
+        assertEquals(listOf(VideoTool.BACK) + VideoToolbar.web, changed.layout().inline)
+        assertEquals(listOf(VideoTool.MINI, VideoTool.SPEED, VideoTool.PIP),
+            changed.top.toggle(VideoTool.PIP).visible)
+        assertEquals(changed.layout(), VideoDraft(changed.layout()).layout())
+    }
+
+    @Test fun changingOrCancellingATimerInvalidatesTheOldAlarm() {
+        val timer = PauseTimer(false)
+        var pauses = 0
+        timer.schedule(15, 100L)
+        val first = timer.deadline
+        assertEquals(900_100L, first)
+        timer.schedule(30, 200L)
+        timer.fire(first) { pauses++ }
+        val second = timer.deadline
+        timer.schedule(0, 300L)
+        timer.fire(second) { pauses++ }
+        assertEquals(0, pauses)
+        timer.schedule(60, 400L)
+        val third = timer.deadline
+        repeat(2) { timer.fire(third) { pauses++ } }
+        assertEquals(1, pauses)
+        assertEquals(0L, timer.deadline)
+        assertEquals(0, timer.preset)
+    }
 }

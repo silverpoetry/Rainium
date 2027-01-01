@@ -100,12 +100,12 @@ fun LibraryScaffold(
         }
     }
     if (glass) {
-        val source = if (LocalLiquidGlass.current) rememberGlassSource { drawRect(colors.background) } else null
+        val source = rememberHeaderSource(colors.background, collapsed)
         Scaffold(
             modifier = Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection),
             containerColor = Color.Transparent, contentColor = colors.onSurface, contentWindowInsets = WindowInsets(0),
             topBar = {
-                CompositionLocalProvider(LocalGlassSource provides source) {
+                CompositionLocalProvider(LocalHeaderSource provides source) {
                     ScrollHeader(colors.background, hidden) {
                         GlassTopAppBar(
                             title = label, isContentScrolled = collapsed, expandable = false,

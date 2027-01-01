@@ -31,6 +31,11 @@ internal class SourceMedia(
     private var dismissed = false
     private var expanded = false
     private var generation = 0L
+    private var surfaceRevision = 0L
+    // Only the selected, playing document decoder owns an external output.
+    // A detected element or an independent decoder never keeps a page alive.
+    var playingOutput: VideoOutput? = null
+        private set
     private var videos = emptyMap<UUID, Item>()
     private var picked: UUID? = null
     private var audible = emptySet<UUID>()
@@ -49,6 +54,7 @@ internal class SourceMedia(
         picked = null
         audible = emptySet()
         current = null
+        playingOutput = null
         dismissed = false
         expanded = false
         detect()
@@ -57,7 +63,8 @@ internal class SourceMedia(
     fun visible(value: Boolean) {
         active = value
         if (!value) {
-            generation++
+            surfaceRevision++
+            if (!expanded) generation++
             main.removeCallbacks(scan)
         } else detect()
     }
@@ -165,21 +172,26 @@ internal class SourceMedia(
             override val output = layer.view
             private var closed = false
             private var dimensions: Pair<Int, Int>? = null
+            private var boundRevision = -1L
             override fun command(operation: DocumentPlayer.Operation, positionMs: Int, complete: (DocumentFrame?) -> Unit) {
                 if (closed) return complete(null)
-                execute(item, operation.name, positionMs) { row ->
+                execute(item, operation.name, positionMs, layer) { row ->
                     val frame = row?.takeUnless { closed }?.let {
                         DocumentFrame(it.optInt("position"), it.optInt("duration"), it.optBoolean("paused"),
                             it.optBoolean("muted"), speed(it).toFloat(), it.optInt("width"), it.optInt("height"),
                             it.optInt("buffered"), it.optBoolean("waiting"), it.optBoolean("boosted"))
                     }
-                    if (frame == null || closed || current?.token != video.token) return@execute complete(null)
+                    if (closed || current?.token != video.token) return@execute complete(null)
+                    playingOutput = layer.takeIf { frame?.paused == false }
+                    if (frame == null) return@execute complete(null)
                     val size = frame.width to frame.height
-                    if (size == dimensions) return@execute complete(frame)
-                    // Only a new decoder geometry needs a new compositor binding.
+                    val revision = surfaceRevision
+                    if (!active || size == dimensions && boundRevision == revision) return@execute complete(frame)
+                    // Also rebind after a stopped window loses its compositor surface.
                     layer.bind { bound ->
                         if (!closed && bound && current?.token == video.token) {
                             dimensions = size
+                            boundRevision = revision
                             complete(frame)
                         } else complete(null)
                     }
@@ -189,6 +201,7 @@ internal class SourceMedia(
             override fun close() {
                 if (closed) return
                 closed = true
+                if (playingOutput === layer) playingOutput = null
                 layer.close()
                 if (current?.token != video.token) return
                 execute(item, "CLOSE") {}
@@ -239,8 +252,11 @@ internal class SourceMedia(
 
     private fun speed(row: JSONObject) = row.optDouble("speed", 1.0).takeIf { it.isFinite() && it > 0 } ?: 1.0
 
-    private fun execute(item: Item?, operation: String, position: Int = 0, done: (JSONObject?) -> Unit) {
-        if (!active || address.isEmpty() || item != null && videos[item.video.token]?.id != item.id) return done(null)
+    private fun execute(item: Item?, operation: String, position: Int = 0,
+        output: VideoOutput? = null, done: (JSONObject?) -> Unit) {
+        if (address.isEmpty() || item != null && videos[item.video.token]?.id != item.id) return done(null)
+        if (!active && (output == null || !expanded || item == null ||
+                operation !in setOf("PAUSE", "STATUS", "OPEN"))) return done(null)
         val before = generation
         var waiting = true
         val timeout = Runnable {
@@ -250,14 +266,16 @@ internal class SourceMedia(
         main.postDelayed(timeout, 2000)
         // The script receives only local enum names and integers. Page strings never enter code.
         val command = "('$operation',${item?.id ?: 0},${position.coerceAtLeast(0)})"
-        source.evaluatePage(address, SCRIPT + command) { response ->
-            if (!waiting) return@evaluatePage
+        val completed = java.util.function.Consumer<String?> { response ->
+            if (!waiting) return@Consumer
             main.removeCallbacks(timeout)
             waiting = false
             val json = if (response == null || before != generation) null
                 else runCatching { JSONObject(response) }.getOrNull()
             done(json)
         }
+        if (output == null) source.evaluatePage(address, SCRIPT + command, completed)
+        else output.evaluate(SCRIPT + command, completed)
     }
 
     private companion object {
@@ -276,11 +294,18 @@ internal class SourceMedia(
                 return state;
               }
               const ms = n => Number.isFinite(n) ? Math.min(2147483647, Math.round(n * 1000)) : 0;
-              const videos = document.getElementsByTagName('video');
+              // Preserve light DOM order. Consult Blink's document-local media
+              // registry lazily, without walking every node or opening roots.
+              function* candidates() {
+                const light = document.getElementsByTagName('video');
+                for (let i=0; i<Math.min(96,light.length); ++i) yield light[i];
+                const shadow = globalThis.__rainiumShadowVideos?.();
+                if (shadow) yield* shadow;
+              }
               const rows = [];
               let v, s;
-              for (let i=0; i<Math.min(96,videos.length); ++i) {
-                const node = videos[i], record = item(node);
+              for (const node of candidates()) {
+                const record = item(node);
                 if (id) {
                   if (id === record.id) { v = node; s = record; break; }
                 } else if (!node.error && (node.currentSrc || node.srcObject || node.readyState)) {

@@ -15,11 +15,12 @@ enum class ScrollTracking { OFF, GESTURES, OFFSETS }
 interface VideoOutput : AutoCloseable {
     val view: View
     fun bind(done: Consumer<Boolean>)
+    fun evaluate(script: String, done: Consumer<String?>)
 }
 
 interface SourceTabs {
-    /** While the player owns system controls, suppress the originating tab's second card. */
-    fun playerSession(active: Boolean) {}
+    /** Chromium is the only publisher of Android media sessions. */
+    fun publishPlayback(state: silverpoetry.rainium.platform.MediaPlaybackState?)
     fun videoOutput(address: String, id: Int): VideoOutput?
     fun attach(window: SourceViewport)
     fun detach()
@@ -60,7 +61,7 @@ interface SourceTabs {
     fun forget()
     fun defaultDesktop(enabled: Boolean)
     fun darkPages(automatic: Boolean)
-    fun suspendMedia()
+    fun suspendMedia(privateOnly: Boolean)
     fun profile(): SourceProfile?
     fun insetViewport(top: Int, bottom: Int, dock: Int)
     fun pixels(width: Int, height: Int, depth: Int, done: Consumer<Bitmap?>)
@@ -638,9 +639,15 @@ class SourceViewport(
     override fun enableVideoAssist(enabled: Boolean) = media.enable(enabled)
     override fun webAppearance(appearance: WebAppearance) = tabs.darkPages(appearance.automatic)
     private var allowBackgroundMedia = true
-    override fun backgroundMediaPlayback(enabled: Boolean) { allowBackgroundMedia = enabled }
+    override fun backgroundMediaPlayback(enabled: Boolean) {
+        allowBackgroundMedia = enabled
+    }
+    fun backgroundVideoOutput(): VideoOutput? = media.playingOutput.takeIf {
+        !closed && allowBackgroundMedia && state.selected?.mode == BrowsingMode.REGULAR
+    }
+
     fun stopped() {
-        if (!closed && !allowBackgroundMedia) tabs.suspendMedia()
+        if (!closed) tabs.suspendMedia(privateOnly = allowBackgroundMedia)
     }
     override fun certificateSource(request: CertificateWarning): CertificateSource? = null
     override fun respondToCertificate(request: CertificateWarning, action: CertificateWarning.Action) {}

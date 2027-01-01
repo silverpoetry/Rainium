@@ -219,8 +219,7 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         host.addContentView(frame, ViewGroup.LayoutParams(match, match))
         host.setBrowserWindow(session, { state }, commands, home, toolbar, searchModel,
             overlays = {}, container = frame, firstLayout = { initial }) {
-            host.mediaController = it
-            source.playerSession(it != null)
+            source.publishPlayback(it)
         }
         frame.doOnPreDraw { launch.firstLayout(frame) }
         frame.requestApplyInsets()

@@ -20,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
@@ -165,6 +166,14 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
                         .clickable(role = Role.Button) { finish { if (!run(tool)) dismiss() } })
             }
         }
+        val percent = remember(initial.key) { browser.pageZoom() }
+        if (percent != null && commands.enabled(BrowserCommand.TEXT_SIZE)) {
+            NextSiteGroup {
+                SiteValueRow(ImageVector.vectorResource(R.drawable.ic_page), "网页缩放", "$percent%") {
+                    finish { if (!run(BrowserCommand.TEXT_SIZE)) dismiss() }
+                }
+            }
+        }
         val colors = MaterialTheme.colorScheme
         val type = MaterialTheme.typography
         @Composable fun permissions(label: String, features: List<SiteFeature>) {
@@ -194,13 +203,6 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
                 }
             }
         }
-        val percent = remember(initial.key) { browser.pageZoom() }
-        if (percent != null && commands.enabled(BrowserCommand.TEXT_SIZE)) {
-            DialogGroup {
-                DialogLink("网页缩放", androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ic_page),
-                    summary = "$percent%") { finish { if (!run(BrowserCommand.TEXT_SIZE)) dismiss() } }
-            }
-        }
         permissions("网站权限", accessPermissions)
         permissions("设备与网络", devicePermissions)
         if (pageControls.any { it in current.values }) {
@@ -213,8 +215,7 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
             }
         }
         if (reload) {
-            Spacer(Modifier.height(12.dp))
-            DialogGroup {
+            NextSiteGroup {
                 DialogLink("重新加载网页", Icons.Outlined.Refresh, summary = "让更改在当前页面生效") {
                     finish {
                         dismiss()
@@ -318,6 +319,13 @@ private fun SiteValue.status(privateNotifications: Boolean): String = when {
     asks -> "使用时询问"
     enabled -> "已允许"
     else -> "已拒绝"
+}
+
+/** A section label owns its own spacing. Unlabelled sibling cards share this gap. */
+@Composable
+private fun NextSiteGroup(content: @Composable ColumnScope.() -> Unit) {
+    Spacer(Modifier.height(12.dp))
+    DialogGroup(content)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

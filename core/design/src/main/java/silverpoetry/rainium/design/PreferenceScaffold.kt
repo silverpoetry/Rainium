@@ -7,8 +7,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
-import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -21,14 +19,10 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.TopAppBar
 
-private val LocalGlassHeader = staticCompositionLocalOf { false }
-
 @Composable
 fun PreferenceBarButton(onClick: () -> Unit, content: @Composable () -> Unit) {
-    if (LocalGlassHeader.current && LocalLiquidGlass.current && LocalGlassSource.current != null) {
-        FloatingIcon(onClick, Modifier.size(44.dp), content = content)
-    } else if (LocalGlassHeader.current) GlassIconButton(onClick = onClick, content = content)
-    else IconButton(onClick = onClick, content = content)
+    val face = if (LocalHeaderSource.current != null) Modifier.size(44.dp).headerControl() else Modifier
+    IconButton(onClick = onClick, modifier = face, content = content)
 }
 
 /** The page and its animated parent cover the window. Only their interactive
@@ -73,12 +67,12 @@ fun PreferenceScaffold(
             Modifier.nestedScroll(behavior.nestedScrollConnection))
         if (scrollState != null && glassEnabled && supportsGlass()) {
             val paper = MaterialTheme.colorScheme.surfaceContainerLow
-            val source = if (LocalLiquidGlass.current) rememberGlassSource { drawRect(paper) } else null
+            val source = rememberHeaderSource(paper, scrollState.canScrollBackward)
             Scaffold(modifier = frame, containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 contentWindowInsets = WindowInsets(0),
                 topBar = {
-                    CompositionLocalProvider(LocalGlassHeader provides true, LocalGlassSource provides source) {
+                    CompositionLocalProvider(LocalHeaderSource provides source) {
                         ScrollHeader(paper, scrollState.canScrollBackward) {
                             GlassTopAppBar(
                                 title = title, expandable = large, scrollBehavior = behavior,
