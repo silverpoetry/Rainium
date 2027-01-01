@@ -25,8 +25,14 @@ import kotlin.math.abs
 // ink contrast and interaction vary. Never lens an already refracted layer.
 internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popup: Boolean = false,
     pull: Float = 0f, clear: Boolean = false) {
-    val bevelWidth = minOf(10.5.dp.toPx(), size.minDimension * .28f)
-    val compression = .63f + .10f * pull
+    val depth = minOf(13.dp.toPx(), size.minDimension * .29f)
+    val displacement = depth * (1.14f + .24f * pull)
+    val edgeRadius = when {
+        clear -> 0.dp
+        popup -> if (strong) 16.dp else 10.dp
+        strong -> 6.dp
+        else -> 3.5.dp
+    }.toPx()
     val radius = when {
         clear -> 0.dp
         popup -> if (strong) 14.dp else 9.dp
@@ -39,14 +45,14 @@ internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popu
         strong -> .44f
         else -> .64f
     }
-    padding = maxOf(padding, radius)
-    // Keep fine text and the rim at the display's resolution. Larger menus
-    // can use coarser texels because their content needs more separation.
-    if (popup) downscaleFactor = minOf(1.5.dp.toPx(), 4f, radius * .28f).coerceAtLeast(1f)
-    lens(bevelWidth, compression, dark, radius, detail)
+    padding = maxOf(padding, displacement * 1.18f + edgeRadius)
+    // The edge and centre sample the same texture. Keep floating controls
+    // at full resolution and limit the texel pitch on larger menus.
+    downscaleFactor = if (popup) minOf(1.5.dp.toPx(), 4f, radius * .28f).coerceAtLeast(1f) else 1f
+    lens(depth, displacement, dark, edgeRadius, radius, detail)
 }
 
-internal const val glassRimAlpha = .17f
+internal const val glassRimAlpha = .52f
 
 internal fun glassFloatShadow(dark: Boolean) = Shadow(
     radius = 8.dp, color = Color.Black, alpha = if (dark) .16f else .075f,
@@ -87,6 +93,6 @@ internal fun Modifier.liquidSurface(
             liquidBase(strong, dark, popup, abs(drag?.invoke() ?: 0f).coerceIn(0f, 1f), clear)
         },
         onDrawSurface = { if (tint.alpha > 0f) drawRect(tint) },
-        onDrawFront = { drawEdgeStroke(shape, stroke.value, alpha = if (popup) .5f else glassRimAlpha) },
+        onDrawFront = { drawEdgeStroke(shape, stroke.value, alpha = if (popup) .75f else glassRimAlpha) },
     ).then(feedback)
 }
