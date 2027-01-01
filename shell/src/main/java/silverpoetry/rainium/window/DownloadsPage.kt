@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import silverpoetry.rainium.design.DialogLink
 import silverpoetry.rainium.design.LocalMiuix
+import silverpoetry.rainium.design.PreferenceBarButton
 import silverpoetry.rainium.design.PreferenceScaffold
 import silverpoetry.rainium.design.BrowserField
 import silverpoetry.rainium.design.BrowserSearchField
@@ -79,7 +80,7 @@ internal enum class FileAction { DETAILS, COPY_LINK, SHARE_LINK, EDIT_LINK, LINK
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: BrowsingMode, address: String?,
-    proposed: String?, consumed: () -> Unit, dismiss: () -> Unit, rendering: RenderLifecycle) {
+    proposed: String?, consumed: () -> Unit, dismiss: () -> Unit, rendering: RenderLifecycle, blur: Boolean) {
     val context = LocalContext.current
     val manager = remember(context) { AndroidDownloads(context) }
     val previews = remember(manager, mode) {
@@ -129,7 +130,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
     val picker = if (chooseFile) rememberDocumentRoute() else null
     val previewMotion = rememberPageMotion(preview != null)
     val colors = MaterialTheme.colorScheme
-    val paper = colors.surface
+    val paper = collectionPaper()
     val listRendering = rendering
         .behind(picker?.selection?.value != null, picker?.motion, paper)
         .behind(preview != null, previewMotion, paper)
@@ -414,7 +415,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
     val miuix = LocalMiuix.current
     val title = if (selecting) "已选 " + chosen.size else "下载"
     val navigation: @Composable () -> Unit = {
-        IconButton(::back) {
+        PreferenceBarButton(::back) {
             if (selecting) Icon(painterResource(R.drawable.ic_close), "退出选择")
             else Icon(painterResource(Glyphs.drawable.ic_back), "返回")
         }
@@ -454,38 +455,50 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
             }
         }
     }
+    val transfers = rememberLazyListState()
     feedback.Host(Modifier.fillMaxSize()) { layer ->
-        Surface(layer.fillMaxSize().renderContent(listRendering), color = collectionPaper()) {
-            PreferenceScaffold(title, expand = !selecting && (miuix || filter == null),
-                navigation = navigation, actions = { Row(verticalAlignment = Alignment.CenterVertically, content = commands) },
+        Surface(layer.fillMaxSize().renderContent(listRendering), color = paper) {
+            PreferenceScaffold(
+                title, expand = !selecting && (miuix || filter == null),
+                isContentScrolled = { transfers.canScrollBackward },
+                glassEnabled = !selecting && blur,
+                paper = paper, navigation = navigation,
+                actions = { Row(verticalAlignment = Alignment.CenterVertically, content = commands) },
                 materialBar = {
                     TopAppBar(title = { Text(title, maxLines = 1) }, windowInsets = WindowInsets(0),
                         navigationIcon = navigation, actions = commands)
-                }) {
-                Column(Modifier.widthIn(max = 744.dp).fillMaxWidth().weight(1f)) {
-                    if (miuix || filter != null) BrowserSearchField(filter.orEmpty(),
-                        { filter = if (miuix && it.isEmpty()) null else it }, "按文件名搜索",
-                        modifier = Modifier.padding(horizontal = preferenceGutter).padding(top = if (miuix) 12.dp else 6.dp,
-                            bottom = 6.dp),
-                        enabled = !selecting, onClose = if (miuix) null else ({ filter = null }))
+                },
+                pinnedContent = {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                        Column(Modifier.widthIn(max = 744.dp).fillMaxWidth()) {
+                            if (miuix || filter != null) BrowserSearchField(filter.orEmpty(),
+                                { filter = if (miuix && it.isEmpty()) null else it }, "按文件名搜索",
+                                modifier = Modifier.padding(horizontal = preferenceGutter).padding(top = if (miuix) 12.dp else 6.dp,
+                                    bottom = 6.dp),
+                                enabled = !selecting, onClose = if (miuix) null else ({ filter = null }))
 
-                    if (!privateMode && !selecting) {
-                        DownloadNotificationStatus(open = notificationsVisible, showWarning = filter == null) {
-                            notificationsVisible = false
+                            if (!privateMode && !selecting) {
+                                DownloadNotificationStatus(open = notificationsVisible, showWarning = filter == null) {
+                                    notificationsVisible = false
+                                }
+                            }
+                            if (privateMode) Text("仅显示无痕下载任务。已保存的文件可在系统下载目录查看。", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            if (!privateMode && unavailable.isNotEmpty()) Row(
+                                Modifier.fillMaxWidth().padding(horizontal = preferenceGutter),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(unavailable.joinToString("、") + "暂时无法刷新", Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                                TextButton({ revision++ }) { Text("重试") }
+                            }
+                            if (jobs == null || removing) BrowserProgress(Modifier.fillMaxWidth())
                         }
                     }
-                    if (privateMode) Text("仅显示无痕下载任务。已保存的文件可在系统下载目录查看。", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    if (!privateMode && unavailable.isNotEmpty()) Row(
-                        Modifier.fillMaxWidth().padding(horizontal = preferenceGutter),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(unavailable.joinToString("、") + "暂时无法刷新", Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        TextButton({ revision++ }) { Text("重试") }
-                    }
-                    if (jobs == null || removing) BrowserProgress(Modifier.fillMaxWidth())
-                    if (empty) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                },
+            ) { inset ->
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    if (empty) Box(Modifier.fillMaxSize().padding(inset), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(Icons.Outlined.FileDownload, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(if (requested.isNotEmpty()) "没有匹配的文件" else "暂无下载任务", Modifier.padding(16.dp),
@@ -494,9 +507,10 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                         }
                     }
                     val groups = remember(rows) { rows.groupBy { it.state == TransferState.COMPLETE } }
-                    val transfers = rememberLazyListState()
-                    LazyColumn(Modifier.scrollSemantics(transfers), state = transfers,
-                        contentPadding = PaddingValues(bottom = 24.dp)) {
+                    LazyColumn(
+                        Modifier.widthIn(max = 744.dp).fillMaxSize().scrollSemantics(transfers), state = transfers,
+                        contentPadding = PaddingValues(top = inset.calculateTopPadding(), bottom = 24.dp),
+                    ) {
                         if (awaiting.isNotEmpty()) {
                             item("pending-files", contentType = "section") {
                                 Text("待确认保存", Modifier.padding(start = if (miuix) 28.dp else 20.dp,

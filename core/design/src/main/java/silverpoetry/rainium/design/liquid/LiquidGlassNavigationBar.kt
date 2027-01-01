@@ -45,7 +45,6 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -365,19 +364,14 @@ internal fun IosLiquidGlassNavigationBar(
         Box(Modifier.matchParentSize().graphicsLayer { translationX = panelOffset }
                 .dropShadow(
                     shape = pillShape,
-                    shadow = Shadow(
-                        radius = 10.dp,
-                        color = Color.Black,
-                        // Lighter in light theme to avoid a visible gray fringe.
-                        alpha = if (isDark) 0.2f else 0.1f,
-                    ),
+                    shadow = glassFloatShadow(isDark),
                 )
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { pillShape },
                     effects = { liquidBase(strong, isDark) },
                     onDrawFront = {
-                        drawEdgeStroke(shape = pillShape, stroke = baseStroke.value, alpha = .52f)
+                        drawEdgeStroke(shape = pillShape, stroke = baseStroke.value, alpha = glassRimAlpha)
                     },
                 )
                 .then(interactiveHighlight.modifier))
@@ -409,7 +403,7 @@ internal fun IosLiquidGlassNavigationBar(
                             drawEdgeStroke(
                                 shape = pillShape,
                                 stroke = pillStroke.value,
-                                alpha = dampedDrag.pressProgress,
+                                alpha = dampedDrag.pressProgress * .55f,
                             )
                         },
                         layerBlock = {

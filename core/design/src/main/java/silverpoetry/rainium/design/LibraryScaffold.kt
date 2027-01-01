@@ -62,12 +62,12 @@ fun LibraryScaffold(
     val miuix = LocalMiuix.current
     val colors = MaterialTheme.colorScheme
     val label = selection ?: if (collapsed) title else ""
-    val glass = miuix && !selecting && feedbackGlassEnabled() && supportsGlass()
+    val overlay = miuix && !selecting
     // Once pinned, filters are foreground controls. Keep the same composition
-    // and horizontal scroll state when transferring them out of the blur source.
+    // and horizontal scroll state as the toolbar takes over their placement.
     val currentFilters by rememberUpdatedState(filters)
     val filterRow = remember { movableContentOf { currentFilters?.invoke() } }
-    val pinned = glass && hidden && filters != null
+    val pinned = overlay && hidden && filters != null
     val rows: @Composable (Modifier) -> Unit = { viewport ->
         // Both children have constant constraints throughout a drag. Only placement
         // changes, including while entering selection. Never resize the sibling page.
@@ -99,8 +99,8 @@ fun LibraryScaffold(
             }
         }
     }
-    if (glass) {
-        val source = rememberHeaderSource(colors.background, collapsed)
+    if (overlay) {
+        val source = rememberHeaderSource(colors.background, collapsed && feedbackGlassEnabled() && supportsGlass())
         Scaffold(
             modifier = Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection),
             containerColor = Color.Transparent, contentColor = colors.onSurface, contentWindowInsets = WindowInsets(0),
@@ -120,8 +120,9 @@ fun LibraryScaffold(
             val top = padding.calculateTopPadding()
             CompositionLocalProvider(LocalLibraryOverlap provides top) {
                 val clip = if (hidden) Modifier else Modifier.clipToBounds()
-                HeaderBackdrop(source, colors.background, padding) { body ->
-                    rows(Modifier.fillMaxSize().then(body).padding(top = top).then(clip))
+                HeaderBackdrop(source, colors.background, padding, collapsed,
+                    collapseProgress = { state.collapsedFraction }) {
+                    rows(Modifier.fillMaxSize().padding(top = top).then(clip))
                 }
             }
         }

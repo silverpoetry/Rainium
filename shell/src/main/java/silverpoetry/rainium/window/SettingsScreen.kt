@@ -21,6 +21,7 @@ import silverpoetry.rainium.design.MiuixLink
 import silverpoetry.rainium.design.PreferenceScaffold
 import silverpoetry.rainium.design.PreferenceBarButton
 import silverpoetry.rainium.design.preferenceGutter
+import silverpoetry.rainium.design.browserVerticalScroll
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -410,9 +411,27 @@ internal fun SettingsPageFrame(
     expand: Boolean = back != null, actions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    SettingsPageLayout(title, backLabel, back, modifier, expand = expand, glassEnabled = glassEnabled,
+        isContentScrolled = { scrollState?.canScrollBackward == true }, actions = actions) { padding ->
+        val viewport = Modifier.fillMaxSize()
+        Column(
+            (if (scrollState == null) viewport else viewport.browserVerticalScroll(scrollState)).padding(padding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun SettingsPageLayout(
+    title: String, backLabel: String, back: (() -> Unit)?, modifier: Modifier = Modifier,
+    expand: Boolean = back != null, glassEnabled: Boolean = false,
+    isContentScrolled: () -> Boolean, actions: (@Composable () -> Unit)? = null,
+    content: @Composable (PaddingValues) -> Unit,
+) {
     PreferenceScaffold(
         title = title, modifier = modifier, expand = expand,
-        scrollState = scrollState, glassEnabled = glassEnabled,
+        isContentScrolled = isContentScrolled, glassEnabled = glassEnabled,
         navigation = if (back == null) null else ({
             PreferenceBarButton(onClick = back) { Icon(painterResource(Icons.drawable.ic_back), backLabel) }
         }),

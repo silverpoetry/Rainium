@@ -103,6 +103,21 @@ class AddressAndBackdropTest {
         assertTrue(checkNotNull(pageBandCrop(2240, 1400, 2f, 80, 48, false)).bottomPixels > 0)
     }
 
+    @Test fun liquidDockKeepsTheSameNativeCropAtHigherSamplingResolution() {
+        for (top in listOf(0, 100)) {
+            val ordinary = checkNotNull(pageBandCrop(1080, 2340, 2.75f, 40, 205, false, top))
+            val clear = checkNotNull(pageBandCrop(1080, 2340, 2.75f, 40, 205, false, top, detailedStrip = true))
+            assertEquals(ordinary, clear.copy(columns = ordinary.columns, rows = ordinary.rows))
+            assertTrue(clear.columns > ordinary.columns)
+            assertTrue(clear.rows > ordinary.rows)
+        }
+        val wide = checkNotNull(pageBandCrop(8192, 2340, 4f, 180, 0, false, detailedStrip = true))
+        assertEquals(960, wide.columns)
+        assertEquals(288, wide.rows)
+        assertEquals(pageBandCrop(1080, 2340, 2.75f, 40, 205, true),
+            pageBandCrop(1080, 2340, 2.75f, 40, 205, true, detailedStrip = true))
+    }
+
     @Test fun onlyPopupsMayUseTheLargerCaptureBudget() {
         for (full in listOf(true, false)) {
             assertNull(pageBandCrop(1080, 200, 3f, 60, 200, full))

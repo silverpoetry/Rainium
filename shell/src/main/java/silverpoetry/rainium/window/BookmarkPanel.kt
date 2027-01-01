@@ -162,8 +162,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = preferenceGutter)) {
             if (openFailed) Text("部分网址无法打开", color = MaterialTheme.colorScheme.error)
             key(pane, query, revision, folder, treeRevision) {
-                val underCategories = folders.isNotEmpty() && !openFailed
-                BookmarkRows(store, pane, loaded, dockSpace, underCategories, if (mode) picked.keys else null,
+                BookmarkRows(store, pane, loaded, dockSpace, if (mode) picked.keys else null,
                     { row -> mode = true; toggle(row) }, homePins,
                     { if (open(it)) dismiss() else openFailed = true }, if (readOnly) null else ({ selected = it }))
             }
@@ -241,7 +240,7 @@ private fun BookmarkCategories(pane: BookPane, folders: List<String>) {
 
 @Composable
 private fun BookmarkRows(store: Bookmarks, pane: BookPane, loaded: MutableState<BookmarkPage?>,
-    dockSpace: androidx.compose.ui.unit.Dp, underCategories: Boolean, selected: Set<Long>?,
+    dockSpace: androidx.compose.ui.unit.Dp, selected: Set<Long>?,
     toggle: (SavedBookmark) -> Unit, homePins: HomePins?, open: (Bookmark) -> Unit, edit: ((SavedBookmark) -> Unit)?) {
     val query = pane.query
     val folder = pane.folder
@@ -282,7 +281,7 @@ private fun BookmarkRows(store: Bookmarks, pane: BookPane, loaded: MutableState<
         failed -> TextButton(onClick = { attempt++ }) { Text("读取失败，点按重试") }
         shown == null -> LibraryLoading()
         shown.items.isEmpty() && shown.unreadable == 0 -> Text(if (query.isBlank()) "还没有书签" else "没有匹配的书签", Modifier.padding(16.dp))
-        else -> LibraryRows(pane.position, dockSpace, topSpace = 8.dp, underCategories = underCategories) {
+        else -> LibraryRows(pane.position, dockSpace, topSpace = 8.dp) {
             if (shown.unreadable > 0) item(key = "unreadable") {
                 LibraryIssue(shown.unreadable, "书签")
             }

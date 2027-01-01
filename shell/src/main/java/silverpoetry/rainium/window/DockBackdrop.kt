@@ -162,8 +162,9 @@ internal fun rememberDockBackdrop(
     if (overlayOnly && !coverWindow) return null
 
     val density = LocalDensity.current.density
+    val detailedStrip = LocalLiquidGlass.current
     return key(browser, state.selected, state.documentEpoch, state.appearanceRevision,
-        viewport, density, bottomInset, siteInset, topInset, overlayOnly) {
+        viewport, density, bottomInset, siteInset, topInset, overlayOnly, detailedStrip) {
         var band by remember { mutableStateOf<Band?>(null) }
         var root by remember { mutableStateOf(IntOffset.Zero) }
         val backing = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 1f)
@@ -208,7 +209,7 @@ internal fun rememberDockBackdrop(
                 // A destroyed Surface may never complete an outstanding copy.
                 // Do not strand the sole consumer or accept a late result on return.
                 val frame = withTimeoutOrNull(450) {
-                    pageBand(browser, density, bottomInset, siteInset, coverWindow, topInset)
+                    pageBand(browser, density, bottomInset, siteInset, coverWindow, topInset, detailedStrip)
                 } ?: return false
                 // Settled scroll and load callbacks can describe the same frame.
                 // Recycle only unpresented copies. RenderThread owns any published pixels.
@@ -255,7 +256,7 @@ internal data class PageBandCrop(val top: Int, val depth: Int, val columns: Int,
 /** The native viewport already excludes siteInset. Use it once to locate the
  * visible edge in pane coordinates, never a second time in the native crop. */
 internal fun pageBandCrop(width: Int, height: Int, density: Float, bottomInset: Int, siteInset: Int,
-    full: Boolean, topInset: Int = 0): PageBandCrop? {
+    full: Boolean, topInset: Int = 0, detailedStrip: Boolean = false): PageBandCrop? {
     val end = height - siteInset
     if (width < 2 || end < 2) return null
     // Include the dock, notices and blur kernel. Only popups need the full page.
@@ -265,20 +266,27 @@ internal fun pageBandCrop(width: Int, height: Int, density: Float, bottomInset: 
         fromTop -> minOf(end, topInset + ((WebRailOverhang.value + 24f) * density).roundToInt(), 8192).coerceAtLeast(2)
         else -> minOf(end, bottomInset + (154 * density).roundToInt())
     }
-    val scale = if (full) density * 1.5f else density
-    val columns = (width / scale).roundToInt().coerceIn(1, 696)
-    val rows = (depth / scale).roundToInt().coerceIn(1, if (full) 832 else 192)
+    // A small liquid-glass strip needs more detail than a blurred menu backdrop.
+    // Keep one bounded copy, without increasing the capture area or cadence.
+    val detailed = detailedStrip && !full
+    val scale = when {
+        full -> density * 1.5f
+        detailed -> (density / 1.5f).coerceAtLeast(1f)
+        else -> density
+    }
+    val columns = (width / scale).roundToInt().coerceIn(1, if (detailed) 960 else 696)
+    val rows = (depth / scale).roundToInt().coerceIn(1, if (full) 832 else if (detailed) 288 else 192)
     return PageBandCrop(if (fromTop) 0 else end - depth, depth, columns, rows, full, fromTop)
 }
 
 /** Blink can be a child surface absent from both Compose and Java PixelCopy. */
 private suspend fun pageBand(browser: BrowserViewport, density: Float, bottomInset: Int, siteInset: Int,
-    full: Boolean, topInset: Int): Band? {
+    full: Boolean, topInset: Int, detailedStrip: Boolean): Band? {
     val pane = browser.view
     if (!pane.isShown) return null
     val width = pane.width
     val height = pane.height
-    val crop = pageBandCrop(width, height, density, bottomInset, siteInset, full, topInset) ?: return null
+    val crop = pageBandCrop(width, height, density, bottomInset, siteInset, full, topInset, detailedStrip) ?: return null
     val (top, depth, columns, rows) = crop
     val position = IntArray(2)
     pane.getLocationInWindow(position)

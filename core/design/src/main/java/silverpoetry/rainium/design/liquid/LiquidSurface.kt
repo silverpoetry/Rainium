@@ -25,31 +25,32 @@ import kotlin.math.abs
 // ink contrast and interaction vary. Never lens an already refracted layer.
 internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popup: Boolean = false,
     pull: Float = 0f, clear: Boolean = false) {
-    val depth = minOf(13.dp.toPx(), size.minDimension * .29f)
-    val displacement = depth * (1.14f + .24f * pull)
+    val bevelWidth = minOf(10.5.dp.toPx(), size.minDimension * .28f)
+    val compression = .63f + .10f * pull
     val radius = when {
         clear -> 0.dp
-        popup -> if (strong) 16.dp else 10.dp
-        strong -> 6.dp
-        else -> 3.5.dp
+        popup -> if (strong) 14.dp else 9.dp
+        strong -> 4.5.dp
+        else -> 2.75.dp
     }.toPx()
-    padding = maxOf(padding, displacement * 1.18f + radius)
-    // Read the padded, downsampled scene directly. A prior RenderEffect can
-    // return transparent texels outside its clip when the next effect bends UVs.
-    // Bound the texel pitch in physical pixels as well as dp. The clear
-    // contour must not inherit the low resolution of a large blur kernel.
-    if (radius > 0f) {
-        // The wider kernel also needs a wider texel: a sparse ring of
-        // samples at full resolution produces repeated strokes on text.
-        val pitch = when {
-            popup -> 3.dp.toPx()
-            strong -> minOf(2.dp.toPx(), 6f)
-            else -> minOf(1.dp.toPx(), 2.5f)
-        }
-        downscaleFactor = maxOf(1f, minOf(pitch, radius * .34f))
+    val detail = when {
+        clear -> 1f
+        popup -> if (strong) .14f else .24f
+        strong -> .44f
+        else -> .64f
     }
-    lens(depth, displacement, dark, radius)
+    padding = maxOf(padding, radius)
+    // Keep fine text and the rim at the display's resolution. Larger menus
+    // can use coarser texels because their content needs more separation.
+    if (popup) downscaleFactor = minOf(1.5.dp.toPx(), 4f, radius * .28f).coerceAtLeast(1f)
+    lens(bevelWidth, compression, dark, radius, detail)
 }
+
+internal const val glassRimAlpha = .17f
+
+internal fun glassFloatShadow(dark: Boolean) = Shadow(
+    radius = 8.dp, color = Color.Black, alpha = if (dark) .16f else .075f,
+)
 
 @Composable
 internal fun Modifier.liquidSurface(
@@ -70,13 +71,11 @@ internal fun Modifier.liquidSurface(
     val tint = when {
         popup && lightContent -> scheme.surface.copy(alpha = .56f)
         popup -> (if (dark) scheme.surfaceContainer else scheme.surface).copy(alpha = .69f)
-        lightContent -> Color(0xFF303136).copy(alpha = .30f)
+        lightContent -> Color(0xFF303136).copy(alpha = .14f)
         else -> Color.Transparent
     }
     val stroke = rememberGravityRotatedStroke(iosIndicatorSpecular, -45f)
-    val elevation = if (shadow) Modifier.dropShadow(shape, Shadow(
-        radius = 10.dp, color = Color.Black, alpha = if (dark) .2f else .1f,
-    )) else Modifier
+    val elevation = if (shadow) Modifier.dropShadow(shape, glassFloatShadow(dark)) else Modifier
     val feedback = if (popup) Modifier else {
         val scope = rememberCoroutineScope()
         val highlight = remember(scope) { InteractiveHighlight(scope) }
@@ -88,6 +87,6 @@ internal fun Modifier.liquidSurface(
             liquidBase(strong, dark, popup, abs(drag?.invoke() ?: 0f).coerceIn(0f, 1f), clear)
         },
         onDrawSurface = { if (tint.alpha > 0f) drawRect(tint) },
-        onDrawFront = { drawEdgeStroke(shape, stroke.value, alpha = if (popup) .75f else .52f) },
+        onDrawFront = { drawEdgeStroke(shape, stroke.value, alpha = if (popup) .5f else glassRimAlpha) },
     ).then(feedback)
 }

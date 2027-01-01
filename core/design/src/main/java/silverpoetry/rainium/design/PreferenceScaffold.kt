@@ -1,6 +1,5 @@
 package silverpoetry.rainium.design
 
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
@@ -10,6 +9,8 @@ import androidx.compose.runtime.snapshotFlow
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
@@ -17,7 +18,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.TopAppBar
 
 @Composable
 fun PreferenceBarButton(onClick: () -> Unit, content: @Composable () -> Unit) {
@@ -32,15 +32,18 @@ fun PreferenceScaffold(
     title: String, modifier: Modifier = Modifier,
     expand: Boolean = true,
     collapseOnScroll: Boolean = true,
-    // Only the simple column variant delegates scrolling here. Lazy lists own their viewport.
-    scrollState: ScrollState? = null,
+    isContentScrolled: () -> Boolean,
     glassEnabled: Boolean = false,
+    paper: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     navigation: (@Composable () -> Unit)?,
     actions: (@Composable () -> Unit)? = null,
     materialBar: @Composable () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
+    pinnedContent: @Composable () -> Unit = {},
+    content: @Composable (PaddingValues) -> Unit,
 ) {
     val miuix = LocalMiuix.current
+    val scrolled = isContentScrolled()
+    val currentScroll by rememberUpdatedState(isContentScrolled)
     val safe = WindowInsets.safeDrawing
     BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(
         safe.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
@@ -48,27 +51,27 @@ fun PreferenceScaffold(
         val usable = maxHeight - with(density) { safe.getTop(this).toDp() }
         val large = expand && maxWidth >= 326.dp && usable >= 490.dp && density.fontScale <= 1.36f
         val behavior = if (miuix && large && collapseOnScroll) MiuixScrollBehavior(
-            canScroll = { scrollState == null || !scrollState.canScrollBackward },
+            canScroll = { !currentScroll() },
         ) else null
-        if (behavior != null && scrollState != null) {
+        if (behavior != null) {
             // Saving a list position, changing the style and leaving a child page
             // can recreate the bar without any nested-scroll callbacks. A scrolled
             // list always owns the collapsed title, even on a short return fling.
             val header = behavior.state
-            LaunchedEffect(header, scrollState) {
+            LaunchedEffect(header) {
                 snapshotFlow {
                     val limit = header.heightOffsetLimit
-                    if (scrollState.canScrollBackward && limit < 0f && limit > -Float.MAX_VALUE &&
+                    if (currentScroll() && limit < 0f && limit > -Float.MAX_VALUE &&
                         header.heightOffset > limit) limit else null
                 }.collect { limit -> if (limit != null) header.heightOffset = limit }
             }
         }
         val frame = Modifier.fillMaxSize().then(if (behavior == null) Modifier else
             Modifier.nestedScroll(behavior.nestedScrollConnection))
-        if (scrollState != null && glassEnabled && supportsGlass()) {
-            val paper = MaterialTheme.colorScheme.surfaceContainerLow
-            val source = rememberHeaderSource(paper, scrollState.canScrollBackward)
-            Scaffold(modifier = frame, containerColor = Color.Transparent,
+        if (miuix) {
+            val source = rememberHeaderSource(paper, scrolled && glassEnabled && supportsGlass())
+            Scaffold(
+                modifier = frame, containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 contentWindowInsets = WindowInsets(0),
                 topBar = {
@@ -77,37 +80,25 @@ fun PreferenceScaffold(
                             title = title, expandable = large, scrollBehavior = behavior,
                             defaultWindowInsetsPadding = true,
                             backdrop = source?.layer, backgroundAlpha = { 0f },
-                            isContentScrolled = scrollState.canScrollBackward,
+                            isContentScrolled = scrolled,
                             navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
+                            bottomContent = pinnedContent,
                         )
                     }
-                }
+                },
             ) { inset ->
-                HeaderBackdrop(source, paper, inset) { body ->
-                    Column(Modifier.fillMaxSize().then(body).browserVerticalScroll(scrollState).padding(inset),
-                        horizontalAlignment = Alignment.CenterHorizontally, content = content)
+                val progress = behavior?.let { { it.state.collapsedFraction } }
+                HeaderBackdrop(source, paper, inset, scrolled, progress) { content(inset) }
+            }
+        } else {
+            Column(frame.windowInsetsPadding(safe.only(WindowInsetsSides.Top)),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                materialBar()
+                pinnedContent()
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+                    content(PaddingValues())
                 }
             }
-            return@BoxWithConstraints
-        }
-        Column(
-            frame.windowInsetsPadding(safe.only(WindowInsetsSides.Top)),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (miuix) {
-                val colors = MaterialTheme.colorScheme
-                TopAppBar(
-                    title = title, largeTitle = title, expandable = large,
-                    color = colors.surfaceContainerLow, titleColor = colors.onSurface,
-                    largeTitleColor = colors.onSurface, defaultWindowInsetsPadding = false,
-                    navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
-                    scrollBehavior = behavior,
-                    titlePadding = 28.dp, navigationIconPadding = 12.dp, actionIconPadding = 12.dp,
-                )
-            } else materialBar()
-            if (scrollState == null) content()
-            else Column(Modifier.fillMaxWidth().weight(1f).browserVerticalScroll(scrollState),
-                horizontalAlignment = Alignment.CenterHorizontally, content = content)
         }
     }
 }

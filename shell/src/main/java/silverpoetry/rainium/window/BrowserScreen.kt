@@ -915,14 +915,14 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                             // through the real rail height, including tab rows
                             // and cutouts, without moving or intercepting HTML.
                             glass?.source?.let { source ->
-                                silverpoetry.rainium.design.LiquidEdge(source, edge?.top ?: colors.surface,
+                                silverpoetry.rainium.design.WebRailBackground(source, edge?.top ?: colors.surface,
                                     Modifier.matchParentSize().layout { measurable, constraints ->
                                         val h = constraints.maxHeight
                                         val w = constraints.maxWidth
                                         val strip = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(
                                             w, h + silverpoetry.rainium.design.WebRailOverhang.roundToPx()))
                                         layout(w, h) { strip.place(0, 0) }
-                                    }, webRail = true)
+                                    })
                             }
                             StatusLegibility(statusHeight, edge?.top, darkStatusIcons)
                         }
@@ -1337,7 +1337,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     if (searchModel != null && searchMotion != null) PageSlide(searchMotion, searchSettingsOpen) {
         SearchSettings(searchModel, back = {
             if (engineSettings) engineSettings = false else actions.dismiss()
-        }, active = searchSettingsOpen, manageOnly = preferencesOpen && !guideOpen && !engineSettings)
+        }, active = searchSettingsOpen, manageOnly = preferencesOpen && !guideOpen && !engineSettings,
+            glassEnabled = actions.options[Option.DOCK_BLUR])
     }
     if (toolbarStore != null && toolbarMotion != null) PageSlide(toolbarMotion, editingBar) {
         val page = barPage ?: return@PageSlide
@@ -1359,7 +1360,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     }
     if (downloadsMotion != null) PageSlide(downloadsMotion, inDownloads) {
         DownloadsPage(browser, state.selected, mode, state.address.takeIf { commands.enabled(SHARE) },
-            actions.downloadAddress, actions::takeDownloadAddress, actions::dismiss, rendering)
+            actions.downloadAddress, actions::takeDownloadAddress, actions::dismiss, rendering, actions.options[Option.DOCK_BLUR])
     }
     if (libraryMotion != null) LibraryNavigation(actions, state, browser, commands, homePins,
         libraryMotion, inLibrary, canShowLibrary)

@@ -1,8 +1,14 @@
 package silverpoetry.rainium.design
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -24,8 +30,7 @@ internal val LocalHeaderSource = compositionLocalOf<GlassSource?> { null }
  * button, the title or the page behind a sheet in its own reflection. */
 @Composable
 internal fun rememberHeaderSource(paper: Color, active: Boolean): GlassSource? {
-    val source = rememberGlassSource { drawRect(paper) }
-    return source.takeIf { active }
+    return if (active) rememberGlassSource { drawRect(paper) } else null
 }
 
 /** Both materials see exactly the same scene as the space between buttons. */
@@ -43,22 +48,44 @@ fun Modifier.headerControl(): Modifier {
         )
 }
 
-/** Record the scroll edge and the list together. Cutting through the edge
- * with a raw-list lens would bring back the glyphs under every action.
- * Only the narrow header strip receives blur. Foreground controls are siblings. */
+/**
+ * Put the page-color fade over the scrolling body and below all fixed controls.
+ * Button backdrops capture this composed scene, so glass cannot expose the raw list.
+ */
 @Composable
 internal fun HeaderBackdrop(
-    source: GlassSource?, paper: Color, inset: PaddingValues, content: @Composable (Modifier) -> Unit,
+    source: GlassSource?,
+    paper: Color,
+    inset: PaddingValues,
+    scrolled: Boolean,
+    collapseProgress: (() -> Float)? = null,
+    content: @Composable () -> Unit,
 ) {
-    val body = if (source != null) rememberGlassSource { drawRect(paper) } else null
+    val progress: () -> Float = if (collapseProgress == null) {
+        val fade = animateFloatAsState(
+            if (scrolled) 1f else 0f, tween(100, easing = LinearEasing), label = "scroll header",
+        )
+        val animatedProgress: () -> Float = { fade.value }
+        animatedProgress
+    } else collapseProgress
     Box(Modifier.glassSource(source)) {
-        content(Modifier.glassSource(body))
-        if (body != null) {
-            LiquidEdge(body, paper, Modifier.matchParentSize().layout { measurable, constraints ->
-                val height = (inset.calculateTopPadding() + ScrollEdgeFade).roundToPx().coerceAtMost(constraints.maxHeight)
-                val band = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
-                layout(band.width, constraints.maxHeight) { band.place(0, 0) }
-            })
-        }
+        content()
+        Spacer(Modifier.matchParentSize().drawWithCache {
+            val height = (inset.calculateTopPadding() + 22.dp).toPx().coerceAtMost(size.height)
+            // Use the surface band from HyperEars for every native scroll header.
+            val brush = Brush.verticalGradient(
+                0f to paper,
+                .45f to paper.copy(alpha = .96f),
+                .60f to paper.copy(alpha = .92f),
+                .70f to paper.copy(alpha = .84f),
+                .80f to paper.copy(alpha = .64f),
+                1f to paper.copy(alpha = 0f),
+                endY = height.coerceAtLeast(1f),
+            )
+            onDrawBehind {
+                val alpha = progress().coerceIn(0f, 1f)
+                if (height > 0f && alpha > 0f) drawRect(brush, size = Size(size.width, height), alpha = alpha)
+            }
+        })
     }
 }

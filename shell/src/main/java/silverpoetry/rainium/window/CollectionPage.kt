@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -152,38 +151,17 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
     Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = colors.onSurface) {
         Box(Modifier.fillMaxSize()) {
             val liquid = LocalLiquidGlass.current && source != null
-            val edgeSource = if (liquid) rememberGlassSource() else null
-            // The rail, raised thumb and search button all sit ABOVE the
-            // softened page edge. Never refract a raw duplicate of the list.
-            Box(Modifier.fillMaxSize().glassSource(source)) {
-                // The pager clips at the window edge. Limit only the reading column in each page.
-                // Keep the one sibling across swipes so a drag never rebuilds its list and subscriptions.
-                HorizontalPager(pager, Modifier.fillMaxSize().scrollSemantics(pager).glassSource(edgeSource).background(paper),
-                    beyondViewportPageCount = if (both) 1 else 0,
-                    userScrollEnabled = both && !selecting) { index ->
-                    val past = if (both) index == 1 else selectedHistory
-                    // Keep both pages warm. Only the committed destination owns reading order.
-                    // A cancelled drag never hands its controls to the other page.
-                    val exposure = if (past == history) Modifier else Modifier.clearAndSetSemantics {}
-                    Box(Modifier.fillMaxSize().then(exposure).windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                    ), contentAlignment = Alignment.TopCenter) {
-                        Box(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
-                            page(past, pages[if (past) 1 else 0])
-                        }
-                    }
-                }
-                if (!selecting) {
-                    val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-                    val band = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((if (liquid) 108.dp else 100.dp) + bottomInset)
-                    if (edgeSource != null) {
-                        LiquidEdge(edgeSource, paper, band, bottom = true)
-                    } else {
-                        val fade = remember(paper) {
-                            Brush.verticalGradient(listOf(paper.copy(alpha = 0f),
-                                paper.copy(alpha = .65f), paper.copy(alpha = .94f)))
-                        }
-                        Spacer(band.background(fade))
+            // Sample only the pager. The controls apply their material inside their own shapes.
+            HorizontalPager(pager, Modifier.fillMaxSize().scrollSemantics(pager).glassSource(source).background(paper),
+                beyondViewportPageCount = if (both) 1 else 0,
+                userScrollEnabled = both && !selecting) { index ->
+                val past = if (both) index == 1 else selectedHistory
+                val exposure = if (past == history) Modifier else Modifier.clearAndSetSemantics {}
+                Box(Modifier.fillMaxSize().then(exposure).windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                ), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
+                        page(past, pages[if (past) 1 else 0])
                     }
                 }
             }
@@ -307,12 +285,14 @@ internal fun CollectionPage(
                     }
                 }) {
                 val lift = LocalLiquidGlass.current && LocalMiuix.current && !selecting && supportsGlass()
-                content(if (lift) 94.dp else LibraryBarSpace)
+                val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+                content(bottomInset + (if (lift) 94.dp else LibraryBarSpace))
             }
         }
         if (selecting) {
-            val bar = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 6.dp)
-                .widthIn(max = 300.dp).fillMaxWidth()
+            val bar = Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .padding(horizontal = 12.dp, vertical = 6.dp).widthIn(max = 300.dp).fillMaxWidth()
             CompositionLocalProvider(LocalGlassSource provides selectionSource) {
                 FloatingSurface(bar, MaterialTheme.colorScheme.surface) {
                     Row(Modifier.fillMaxWidth().heightIn(min = LibraryBarHeight),
@@ -378,13 +358,11 @@ private val listShape = RoundedCornerShape(listRadius)
  * as content padding. The first row, scroll anchor and bottom inset stay put. */
 @Composable
 internal fun LibraryRows(
-    state: LazyListState, dockSpace: Dp, topSpace: Dp = 0.dp, underCategories: Boolean = false, grouped: Boolean = false,
+    state: LazyListState, dockSpace: Dp, topSpace: Dp = 0.dp, grouped: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     val miuix = LocalMiuix.current
-    // The glass bar already measured its entire pinned filter row.
-    val bar = LocalLibraryOverlap.current
-    val overlap = if (miuix && underCategories && bar == 0.dp) 40.dp else bar
+    val overlap = LocalLibraryOverlap.current
     val surface = if (miuix) Modifier.librarySurface(state, overlap, grouped) else Modifier
     LazyColumn(Modifier.fillMaxWidth().scrollSemantics(state).then(surface), state = state,
         contentPadding = PaddingValues(top = topSpace + overlap, bottom = dockSpace + 8.dp),
@@ -393,16 +371,11 @@ internal fun LibraryRows(
 
 @Composable
 private fun Modifier.librarySurface(state: LazyListState, overlap: Dp, grouped: Boolean): Modifier {
-    val paper = collectionPaper()
     val card = MaterialTheme.colorScheme.surface
-    val bar = LocalLibraryOverlap.current
     val inset = with(LocalDensity.current) { overlap.roundToPx() }
-    val header = with(LocalDensity.current) { bar.roundToPx() }
-    val ramp = with(LocalDensity.current) { 16.dp.roundToPx() }
-    val distance by remember(state, inset, ramp) {
+    val distance by remember(state, inset) {
         derivedStateOf {
-            val limit = maxOf(inset, ramp)
-            if (state.firstVisibleItemIndex > 0) limit else state.firstVisibleItemScrollOffset.coerceAtMost(limit)
+            if (state.firstVisibleItemIndex > 0) inset else state.firstVisibleItemScrollOffset.coerceAtMost(inset)
         }
     }
     return padding(top = 6.dp).layout { measurable, constraints ->
@@ -410,21 +383,10 @@ private fun Modifier.librarySurface(state: LazyListState, overlap: Dp, grouped: 
         layout(list.width, list.height - inset) { list.place(0, -inset) }
     }.clip(listShape).drawWithCache {
         val radius = CornerRadius(listRadius.toPx())
-        val height = (inset + ramp).toFloat().coerceAtMost(size.height)
-        val fade = Brush.verticalGradient(
-            0f to paper, .45f to paper.copy(alpha = .94f), .74f to paper.copy(alpha = .65f),
-            1f to paper.copy(alpha = 0f), startY = header.toFloat(), endY = maxOf(header + 1f, height),
-        )
-        // Only the first few pixels of scroll change the drawing. No per-row
-        // masking, offscreen blending or backdrop capture is needed.
         onDrawWithContent {
-            val travel = distance
-            val top = (inset - travel).coerceAtLeast(0).toFloat()
+            val top = (inset - distance).coerceIn(0, size.height.toInt()).toFloat()
             if (!grouped) drawRoundRect(card, Offset(0f, top), Size(size.width, size.height - top), radius)
             drawContent()
-            if (travel > 0 && (header == 0 || inset > header)) drawRect(fade,
-                topLeft = Offset(0f, header.toFloat()), size = Size(size.width, (height - header).coerceAtLeast(0f)),
-                alpha = (travel.toFloat() / ramp).coerceAtMost(1f))
         }
     }
 }
