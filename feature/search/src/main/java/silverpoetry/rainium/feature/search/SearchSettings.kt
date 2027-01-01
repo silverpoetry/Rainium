@@ -40,7 +40,6 @@ import silverpoetry.rainium.search.*
 @Composable
 fun SearchSettings(
     model: SearchModel, back: () -> Unit, active: Boolean = true, manageOnly: Boolean = false,
-    glassEnabled: Boolean = false,
 ) {
     val title = if (manageOnly) "管理搜索引擎" else "搜索设置"
     val state by model.state.collectAsStateWithLifecycle()
@@ -67,7 +66,6 @@ fun SearchSettings(
         PreferenceScaffold(
             title = title, modifier = Modifier.padding(insets).widthIn(max = if (manageOnly) 720.dp else 1080.dp),
             isContentScrolled = { engineScroll.canScrollBackward || !manageOnly && choiceScroll.canScrollBackward },
-            glassEnabled = glassEnabled,
             navigation = { PreferenceBarButton(onClick = leave) { Icon(painterResource(R.drawable.ic_back), "返回") } },
             actions = previewAction, materialBar = {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

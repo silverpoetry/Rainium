@@ -85,18 +85,10 @@ private fun CategoryPill(
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    // Only the pinned row has a header source. Inline and editing chips
-    // retain their solid surface, as does the active accent.
-    val floating = !selected && LocalHeaderSource.current != null
-    val face = if (floating) modifier.headerControl() else modifier
-    MiuixButton(onClick, face.widthIn(max = 212.dp), enabled = enabled,
+    MiuixButton(onClick, modifier.widthIn(max = 212.dp), enabled = enabled,
         cornerRadius = 24.dp, minHeight = 40.dp, minWidth = 60.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
-        colors = MiuixButtons.buttonColors(color = when {
-            selected -> colors.primary
-            floating -> androidx.compose.ui.graphics.Color.Transparent
-            else -> colors.surface
-        }),
+        colors = MiuixButtons.buttonColors(color = if (selected) colors.primary else colors.surfaceContainerLowest),
         content = content)
 }
 

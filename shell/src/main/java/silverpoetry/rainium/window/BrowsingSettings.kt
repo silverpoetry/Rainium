@@ -65,7 +65,7 @@ internal fun PlayerPreferencesPage(options: BrowserPreferences, backLabel: Strin
     BackHandler(enabled = editing && !LocalMiuix.current, onBack = close)
     SettingsStack(if (editing) VideoEditorKey else null, onBack = close, index = {
         SettingsPageFrame(SettingPage.VIDEO.title, backLabel, back,
-            scrollState = rememberScrollState(), glassEnabled = options[Option.DOCK_BLUR]) {
+            scrollState = rememberScrollState()) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 PlayerSettingGroups(options) { editing = true }

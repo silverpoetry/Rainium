@@ -132,7 +132,7 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
     BackHandler(enabled = active) { back() }
     val index: @Composable () -> Unit = {
         SettingsIndex(query, screens, matchingInfo, split, destination.takeIf { split }, menuScroll,
-            catalog?.selected(SearchScope.GLOBAL)?.name, active, actions.options[Option.DOCK_BLUR],
+            catalog?.selected(SearchScope.GLOBAL)?.name, active,
             onQuery = { query = it.take(64); selected = null; dataPage = null; extensionId = null },
             back = ::back, about = ::about,
             open = { page ->
@@ -150,7 +150,7 @@ internal fun SettingsScreen(actions: BrowserActions, catalog: SearchCatalog?, ba
             val updates = actions.updates
             val scope = rememberCoroutineScope()
             SettingsPageFrame(page.title, "返回设置", if (split) null else ::back,
-                scrollState = rememberScrollState(), glassEnabled = actions.options[Option.DOCK_BLUR]) {
+                scrollState = rememberScrollState()) {
                 Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = preferenceGutter)
                     .padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     SettingsGroup("Rainium · " + silverpoetry.rainium.browser.RainiumRelease.DISPLAY) {
@@ -261,13 +261,13 @@ private fun SettingsLayout(
 private fun SettingsIndex(
     query: String, screens: List<SettingPage>, matchingInfo: Boolean,
     split: Boolean, current: SettingPage?, menuScroll: ScrollState,
-    engine: String?, active: Boolean, glass: Boolean,
+    engine: String?, active: Boolean,
     onQuery: (String) -> Unit, back: () -> Unit, about: () -> Unit, open: (SettingPage) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
     SettingsPageFrame("设置", "返回浏览器", back, expand = !split,
-        scrollState = menuScroll, glassEnabled = glass,
+        scrollState = menuScroll,
         actions = { PreferenceBarButton(about) { Icon(MaterialIcons.Outlined.Info, "关于与诊断") } }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = preferenceGutter)
             .padding(top = if (LocalMiuix.current && !split) 12.dp else 0.dp)
@@ -320,7 +320,7 @@ private fun SettingsCategory(
     } else if (current == SettingPage.VIDEO) {
         PlayerPreferencesPage(actions.options, "返回设置", back)
     } else SettingsPageFrame(current.title, "返回设置", back,
-        scrollState = rememberScrollState(), glassEnabled = actions.options[Option.DOCK_BLUR]) {
+        scrollState = rememberScrollState()) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
             .padding(horizontal = preferenceGutter)
             .padding(top = if (LocalMiuix.current && back != null) 16.dp else 0.dp, bottom = 24.dp),
@@ -407,11 +407,11 @@ internal fun HistoryOptions(options: BrowserPreferences) {
 @Composable
 internal fun SettingsPageFrame(
     title: String, backLabel: String, back: (() -> Unit)?, modifier: Modifier = Modifier,
-    scrollState: ScrollState? = null, glassEnabled: Boolean = false,
+    scrollState: ScrollState? = null,
     expand: Boolean = back != null, actions: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    SettingsPageLayout(title, backLabel, back, modifier, expand = expand, glassEnabled = glassEnabled,
+    SettingsPageLayout(title, backLabel, back, modifier, expand = expand,
         isContentScrolled = { scrollState?.canScrollBackward == true }, actions = actions) { padding ->
         val viewport = Modifier.fillMaxSize()
         Column(
@@ -425,13 +425,13 @@ internal fun SettingsPageFrame(
 @Composable
 internal fun SettingsPageLayout(
     title: String, backLabel: String, back: (() -> Unit)?, modifier: Modifier = Modifier,
-    expand: Boolean = back != null, glassEnabled: Boolean = false,
+    expand: Boolean = back != null,
     isContentScrolled: () -> Boolean, actions: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     PreferenceScaffold(
         title = title, modifier = modifier, expand = expand,
-        isContentScrolled = isContentScrolled, glassEnabled = glassEnabled,
+        isContentScrolled = isContentScrolled,
         navigation = if (back == null) null else ({
             PreferenceBarButton(onClick = back) { Icon(painterResource(Icons.drawable.ic_back), backLabel) }
         }),

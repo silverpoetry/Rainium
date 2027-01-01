@@ -42,7 +42,7 @@ internal fun LicensePage(actions: BrowserActions, back: (() -> Unit)?, close: ()
     var failed by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     SettingsPageLayout(SettingPage.LICENSES.title, "返回设置", back,
-        glassEnabled = actions.options[Option.DOCK_BLUR], isContentScrolled = { list.canScrollBackward }) { inset ->
+        isContentScrolled = { list.canScrollBackward }) { inset ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize().scrollSemantics(list), state = list,
                 contentPadding = PaddingValues(start = preferenceGutter, end = preferenceGutter,

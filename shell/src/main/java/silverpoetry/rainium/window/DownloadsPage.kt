@@ -16,6 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import silverpoetry.rainium.design.DialogLink
 import silverpoetry.rainium.design.LocalMiuix
 import silverpoetry.rainium.design.PreferenceBarButton
+import silverpoetry.rainium.design.preferenceBarControl
 import silverpoetry.rainium.design.PreferenceScaffold
 import silverpoetry.rainium.design.BrowserField
 import silverpoetry.rainium.design.BrowserSearchField
@@ -80,7 +81,7 @@ internal enum class FileAction { DETAILS, COPY_LINK, SHARE_LINK, EDIT_LINK, LINK
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: BrowsingMode, address: String?,
-    proposed: String?, consumed: () -> Unit, dismiss: () -> Unit, rendering: RenderLifecycle, blur: Boolean) {
+    proposed: String?, consumed: () -> Unit, dismiss: () -> Unit, rendering: RenderLifecycle) {
     val context = LocalContext.current
     val manager = remember(context) { AndroidDownloads(context) }
     val previews = remember(manager, mode) {
@@ -426,14 +427,14 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
             TextButton(onClick = {
                 selected = if (all) emptySet() else rows.mapTo(linkedSetOf()) { it.key }
             }, enabled = !removing) { Text(if (all) "全不选" else "全选") }
-            IconButton({ pending = TransferSelection(chosen) }, enabled = !removing) {
+            PreferenceBarButton({ pending = TransferSelection(chosen) }, enabled = !removing) {
                 Icon(Icons.Outlined.DeleteOutline, "移除所选下载")
             }
         } else {
-            IconButton({ chooseFile = true }) { Icon(ImageVector.vectorResource(R.drawable.ic_folder), "打开本地文件") }
+            PreferenceBarButton({ chooseFile = true }) { Icon(ImageVector.vectorResource(R.drawable.ic_folder), "打开本地文件") }
             if (!miuix) IconButton({ filter = if (filter == null) "" else null }) { Icon(painterResource(Glyphs.drawable.ic_search), "搜索下载") }
-            if (canAdd && !addInBody) IconButton({ url = "" }) { Icon(painterResource(Glyphs.drawable.ic_add), "新建下载") }
-            if (!privateMode) Box {
+            if (canAdd && !addInBody) PreferenceBarButton({ url = "" }) { Icon(painterResource(Glyphs.drawable.ic_add), "新建下载") }
+            if (!privateMode) Box(Modifier.preferenceBarControl()) {
                 CommandMenuButton(toolsVisible, { toolsVisible = it }, "下载选项", icon = {
                     Icon(Icons.Outlined.MoreVert, null)
                 }) {
@@ -461,7 +462,6 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
             PreferenceScaffold(
                 title, expand = !selecting && (miuix || filter == null),
                 isContentScrolled = { transfers.canScrollBackward },
-                glassEnabled = !selecting && blur,
                 paper = paper, navigation = navigation,
                 actions = { Row(verticalAlignment = Alignment.CenterVertically, content = commands) },
                 materialBar = {

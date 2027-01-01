@@ -61,7 +61,6 @@ private fun DataSettingsPage(
     val title = page?.label ?: SettingPage.DATA.title
     SettingsPageFrame(title, if (page == null) "返回设置" else "返回隐私与数据", back,
         scrollState = if (page == null || page == DataPage.PRIVATE) rememberScrollState() else null,
-        glassEnabled = actions.options[Option.DOCK_BLUR],
         modifier = Modifier.semantics { paneTitle = title }) {
         val bounds = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = silverpoetry.rainium.design.preferenceGutter)
         if (page == null || page == DataPage.PRIVATE) {

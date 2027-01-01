@@ -54,6 +54,24 @@ class LabTests(unittest.TestCase):
             frame.paste(ink, (365, 843, 383, 845))
             self.assertTrue(menu_visible(frame))
 
+    def test_library_checks_visible_controls_and_neutral_glass(self):
+        from PIL import Image
+        from verify_library import verify
+        frame = Image.new("RGB", (1200, 2608), "white")
+        for x in (90, 300, 540, 820):
+            frame.paste("black", (x, 225, x + 20, 255))
+        verify(frame, "collapsed")
+        frame.paste("white", (90, 225, 110, 255))
+        with self.assertRaisesRegex(AssertionError, "folder"):
+            verify(frame, "collapsed")
+        with self.assertRaisesRegex(AssertionError, "softened text"):
+            verify(frame, "dock")
+        frame.paste("gray", (288, 2385, 304, 2417))
+        verify(frame, "dock")
+        frame.paste("red", (226, 2420, 230, 2430))
+        with self.assertRaisesRegex(AssertionError, "rim"):
+            verify(frame, "dock")
+
     def test_shadow_must_reach_past_both_the_control_and_its_parent(self):
         from verify_toolbar_shadow import check_profile
         self.assertEqual(check_profile([241, 242, 242, 244, 246, 247, 247, 247]), (5, 2))

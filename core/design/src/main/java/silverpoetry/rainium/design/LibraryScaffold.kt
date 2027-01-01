@@ -2,7 +2,6 @@ package silverpoetry.rainium.design
 
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.graphics.Color
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import silverpoetry.rainium.design.liquid.IosLiquidGlassNavigationBar
 import silverpoetry.rainium.design.liquid.LiquidTab
 import androidx.compose.animation.core.animateFloatAsState
@@ -22,7 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -33,121 +32,99 @@ import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** The list extends under the floating controls, while the first row keeps its original position. */
-val LocalLibraryOverlap = staticCompositionLocalOf { 0.dp }
-
-/** One nested scroll connection per page. The field and large title move together.
- * The pinned toolbar never takes ownership of the collapsible state's range. */
+/** One measured header per pane. The title field changes height, while the
+ * category row and its lazy items keep their parent, focus and scroll owner. */
 @Composable
 fun LibraryScaffold(
-    title: String, selection: String?, editing: Boolean, startCollapsed: Boolean,
+    title: String, selection: String?, editing: Boolean, isContentScrolled: () -> Boolean,
     navigation: @Composable (Boolean) -> Unit,
     actions: @Composable RowScope.(Boolean) -> Unit,
     search: @Composable () -> Unit,
     filters: (@Composable () -> Unit)? = null,
-    content: @Composable () -> Unit,
+    content: @Composable (PaddingValues) -> Unit,
 ) {
     val selecting = selection != null
+    val startCollapsed = remember { isContentScrolled() }
     val state = rememberTopAppBarState(
         initialHeightOffsetLimit = -1f,
         initialHeightOffset = if (startCollapsed) -1f else 0f,
     )
-    val behavior = MiuixScrollBehavior(state = state, canScroll = { !selecting })
-    val collapsed by remember { derivedStateOf { state.collapsedFraction >= .75f } }
-    val hidden by remember { derivedStateOf { state.collapsedFraction >= 1f } }
-    val compact = selecting || collapsed
+    val canCollapse by rememberUpdatedState(!selecting && !editing)
+    val behavior = MiuixScrollBehavior(state = state, canScroll = { canCollapse })
+    val collapsed by remember(state) { derivedStateOf { state.collapsedFraction >= .75f } }
+    val hidden by remember(state) { derivedStateOf { state.collapsedFraction >= 1f } }
+    val compact = selecting || (collapsed && !editing)
     val expansion = animateFloatAsState(if (selecting) 0f else 1f, tween(200), label = "libraryHeader")
-    LaunchedEffect(editing) { if (editing) state.heightOffset = 0f }
+    // Selection locks the title but still allows scrolling the results.
+    // Reconcile on exit, even if the body moved without a nested scroll.
+    LaunchedEffect(editing, selecting) {
+        if (editing) state.heightOffset = 0f
+        else if (!selecting && isContentScrolled()) state.heightOffset = state.heightOffsetLimit
+    }
 
     val miuix = LocalMiuix.current
     val colors = MaterialTheme.colorScheme
-    val label = selection ?: if (collapsed) title else ""
-    val overlay = miuix && !selecting
-    // Once pinned, filters are foreground controls. Keep the same composition
-    // and horizontal scroll state as the toolbar takes over their placement.
-    val currentFilters by rememberUpdatedState(filters)
-    val filterRow = remember { movableContentOf { currentFilters?.invoke() } }
-    val pinned = overlay && hidden && filters != null
-    val rows: @Composable (Modifier) -> Unit = { viewport ->
-        // Both children have constant constraints throughout a drag. Only placement
-        // changes, including while entering selection. Never resize the sibling page.
-        Layout(modifier = viewport, content = {
-            Column(Modifier.fillMaxWidth().onSizeChanged {
-                val fraction = state.collapsedFraction
-                state.heightOffsetLimit = -it.height.toFloat()
-                state.heightOffset = fraction * state.heightOffsetLimit
-            }.then(if (selecting || hidden) Modifier.clearAndSetSemantics { } else Modifier)) {
-                if (miuix || !editing) {
-                    Text(title, Modifier.padding(start = 28.dp, top = 10.dp, bottom = 16.dp),
-                        style = if (miuix) MiuixTheme.textStyles.title1 else MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Normal, maxLines = 1)
-                }
-                search()
-            }
-            Column(Modifier.fillMaxSize()) {
-                if (!pinned && filters != null) filterRow()
-                content()
-            }
-        }) { children, constraints ->
-            val heading = children[0].measure(constraints.copy(minHeight = 0))
-            val body = children[1].measure(constraints)
-            layout(constraints.maxWidth, constraints.maxHeight) {
-                val visible = ((heading.height + state.heightOffset).coerceIn(0f, heading.height.toFloat()) *
-                    expansion.value).roundToInt()
-                if (visible > 0) heading.placeRelativeWithLayer(0, visible - heading.height)
-                body.placeRelativeWithLayer(0, visible)
-            }
-        }
-    }
-    if (overlay) {
-        val source = rememberHeaderSource(colors.background, collapsed && feedbackGlassEnabled() && supportsGlass())
-        Scaffold(
-            modifier = Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection),
-            containerColor = Color.Transparent, contentColor = colors.onSurface, contentWindowInsets = WindowInsets(0),
-            topBar = {
-                CompositionLocalProvider(LocalHeaderSource provides source) {
-                    GlassTopAppBar(
-                        title = label, isContentScrolled = collapsed, expandable = false,
-                        backdrop = source?.layer, backgroundAlpha = { 0f },
-                        bottomContent = { if (pinned) filterRow() },
+    val label = selection ?: if (compact) title else ""
+    Scaffold(
+        modifier = Modifier.fillMaxSize(), containerColor = Color.Transparent,
+        contentColor = colors.onSurface, contentWindowInsets = WindowInsets(0),
+        topBar = {
+            Column(Modifier.fillMaxWidth()) {
+                if (miuix) {
+                    SmallTopAppBar(title = label, color = Color.Transparent, titleColor = colors.onSurface,
+                        defaultWindowInsetsPadding = true, navigationIconPadding = 12.dp, actionIconPadding = 12.dp,
                         navigationIcon = { navigation(compact) },
                         actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically) { actions(compact) } },
-                    )
+                            verticalAlignment = Alignment.CenterVertically) { actions(compact) } })
+                } else {
+                    Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        .padding(horizontal = 4.dp).heightIn(min = 52.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        navigation(false)
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            Text(label, style = MaterialTheme.typography.titleLarge)
+                        }
+                        actions(false)
+                    }
                 }
-            },
-        ) { padding ->
-            val top = padding.calculateTopPadding()
-            CompositionLocalProvider(LocalLibraryOverlap provides top) {
-                val clip = if (hidden) Modifier else Modifier.clipToBounds()
-                HeaderBackdrop(source, colors.background, padding, collapsed,
-                    collapseProgress = { state.collapsedFraction }) {
-                    rows(Modifier.fillMaxSize().padding(top = top).then(clip))
+                // Report only the visible height. Never translate a full-height
+                // viewport below the dock, or move filters between subcompositions.
+                Column(Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
+                    val heading = measurable.measure(constraints)
+                    val offset = if (editing) 0f else state.heightOffset
+                    val visible = ((heading.height + offset).coerceIn(0f, heading.height.toFloat()) *
+                        expansion.value).roundToInt()
+                    layout(heading.width, visible) {
+                        if (visible > 0) heading.placeRelative(0, visible - heading.height)
+                    }
+                }.onSizeChanged {
+                    val fraction = state.collapsedFraction
+                    state.heightOffsetLimit = -it.height.coerceAtLeast(1).toFloat()
+                    state.heightOffset = fraction * state.heightOffsetLimit
+                }.then(if (selecting || (hidden && !editing)) Modifier.clearAndSetSemantics { } else Modifier)) {
+                    if (miuix || !editing) {
+                        Text(title, Modifier.padding(start = 28.dp, top = 10.dp, bottom = 16.dp),
+                            style = if (miuix) MiuixTheme.textStyles.title1 else MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.Normal, maxLines = 1)
+                    }
+                    search()
                 }
+                filters?.invoke()
             }
+        },
+    ) { inset ->
+        // Only the vertical results can collapse the heading. Horizontal chip
+        // motion and the text field's bring-into-view requests stay independent.
+        // Keep the list origin fixed through selection as well. Swapping
+        // viewport padding for item padding animates rows across the title.
+        val frame = if (miuix) Modifier else Modifier.padding(inset).clipToBounds()
+        Box(Modifier.fillMaxSize().then(frame).nestedScroll(behavior.nestedScrollConnection)) {
+            if (miuix) {
+                HeaderFade(colors.background, inset, compact, collapseProgress = {
+                    if (editing) 0f else 1f - (1f - state.collapsedFraction) * expansion.value
+                }) { content(inset) }
+            } else content(PaddingValues())
         }
-        return
-    }
-    Column(Modifier.fillMaxSize().nestedScroll(behavior.nestedScrollConnection)) {
-        if (miuix) {
-            SmallTopAppBar(title = label, color = colors.background, titleColor = colors.onSurface,
-                defaultWindowInsetsPadding = true, navigationIconPadding = 12.dp, actionIconPadding = 12.dp,
-                navigationIcon = { navigation(compact) },
-                actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically) { actions(compact) } })
-        } else {
-            Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
-                .padding(horizontal = 4.dp).heightIn(min = 52.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                navigation(false)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(label, style = MaterialTheme.typography.titleLarge)
-                }
-                actions(false)
-            }
-        }
-
-        rows(Modifier.fillMaxWidth().weight(1f).clipToBounds())
     }
 }
 

@@ -20,20 +20,22 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 
 @Composable
-fun PreferenceBarButton(onClick: () -> Unit, content: @Composable () -> Unit) {
-    val face = if (LocalHeaderSource.current != null) Modifier.size(44.dp).headerControl() else Modifier
-    IconButton(onClick = onClick, modifier = face, content = content)
+fun Modifier.preferenceBarControl(): Modifier =
+    if (LocalHeaderRaised.current) headerControl() else this
+
+@Composable
+fun PreferenceBarButton(onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.preferenceBarControl(), content = content)
 }
 
 /** The page and its animated parent cover the window. Only their interactive
- * contents consume insets. The glass band starts at the physical window edge. */
+ * contents consume insets. The fade starts at the physical window edge. */
 @Composable
 fun PreferenceScaffold(
     title: String, modifier: Modifier = Modifier,
     expand: Boolean = true,
     collapseOnScroll: Boolean = true,
     isContentScrolled: () -> Boolean,
-    glassEnabled: Boolean = false,
     paper: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     navigation: (@Composable () -> Unit)?,
     actions: (@Composable () -> Unit)? = null,
@@ -69,17 +71,16 @@ fun PreferenceScaffold(
         val frame = Modifier.fillMaxSize().then(if (behavior == null) Modifier else
             Modifier.nestedScroll(behavior.nestedScrollConnection))
         if (miuix) {
-            val source = rememberHeaderSource(paper, scrolled && glassEnabled && supportsGlass())
             Scaffold(
                 modifier = frame, containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 contentWindowInsets = WindowInsets(0),
                 topBar = {
-                    CompositionLocalProvider(LocalHeaderSource provides source) {
+                    CompositionLocalProvider(LocalHeaderRaised provides scrolled) {
                         GlassTopAppBar(
                             title = title, expandable = large, scrollBehavior = behavior,
                             defaultWindowInsetsPadding = true,
-                            backdrop = source?.layer, backgroundAlpha = { 0f },
+                            backdrop = null, backgroundAlpha = { 0f },
                             isContentScrolled = scrolled,
                             navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
                             bottomContent = pinnedContent,
@@ -88,7 +89,7 @@ fun PreferenceScaffold(
                 },
             ) { inset ->
                 val progress = behavior?.let { { it.state.collapsedFraction } }
-                HeaderBackdrop(source, paper, inset, scrolled, progress) { content(inset) }
+                HeaderFade(paper, inset, scrolled, progress) { content(inset) }
             }
         } else {
             Column(frame.windowInsetsPadding(safe.only(WindowInsetsSides.Top)),

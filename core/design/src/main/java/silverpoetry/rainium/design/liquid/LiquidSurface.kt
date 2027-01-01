@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import silverpoetry.rainium.design.LocalStrongGlassBlur
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.material.drawEdgeStroke
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -26,33 +27,21 @@ import kotlin.math.abs
 internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popup: Boolean = false,
     pull: Float = 0f, clear: Boolean = false) {
     val depth = minOf(13.dp.toPx(), size.minDimension * .29f)
-    val displacement = depth * (1.14f + .24f * pull)
-    val edgeRadius = when {
-        clear -> 0.dp
-        popup -> if (strong) 16.dp else 10.dp
-        strong -> 6.dp
-        else -> 3.5.dp
-    }.toPx()
+    val strength = .76f + .18f * pull.coerceIn(0f, 1f)
     val radius = when {
         clear -> 0.dp
         popup -> if (strong) 14.dp else 9.dp
-        strong -> 4.5.dp
-        else -> 2.75.dp
+        strong -> 3.8.dp
+        else -> 1.8.dp
     }.toPx()
-    val detail = when {
-        clear -> 1f
-        popup -> if (strong) .14f else .24f
-        strong -> .44f
-        else -> .64f
-    }
-    padding = maxOf(padding, displacement * 1.18f + edgeRadius)
-    // The edge and centre sample the same texture. Keep floating controls
-    // at full resolution and limit the texel pitch on larger menus.
-    downscaleFactor = if (popup) minOf(1.5.dp.toPx(), 4f, radius * .28f).coerceAtLeast(1f) else 1f
-    lens(depth, displacement, dark, edgeRadius, radius, detail)
+    // Filter the source before bending it. The rim and the centre must
+    // address the same texels, even when the control straddles the screen.
+    padding = maxOf(padding, 1.5f * radius)
+    if (radius > 0f) blur(radius)
+    lens(depth, strength, dark, clear)
 }
 
-internal const val glassRimAlpha = .52f
+internal const val glassRimAlpha = .36f
 
 internal fun glassFloatShadow(dark: Boolean) = Shadow(
     radius = 8.dp, color = Color.Black, alpha = if (dark) .16f else .075f,

@@ -1337,8 +1337,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     if (searchModel != null && searchMotion != null) PageSlide(searchMotion, searchSettingsOpen) {
         SearchSettings(searchModel, back = {
             if (engineSettings) engineSettings = false else actions.dismiss()
-        }, active = searchSettingsOpen, manageOnly = preferencesOpen && !guideOpen && !engineSettings,
-            glassEnabled = actions.options[Option.DOCK_BLUR])
+        }, active = searchSettingsOpen, manageOnly = preferencesOpen && !guideOpen && !engineSettings)
     }
     if (toolbarStore != null && toolbarMotion != null) PageSlide(toolbarMotion, editingBar) {
         val page = barPage ?: return@PageSlide
@@ -1360,7 +1359,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     }
     if (downloadsMotion != null) PageSlide(downloadsMotion, inDownloads) {
         DownloadsPage(browser, state.selected, mode, state.address.takeIf { commands.enabled(SHARE) },
-            actions.downloadAddress, actions::takeDownloadAddress, actions::dismiss, rendering, actions.options[Option.DOCK_BLUR])
+            actions.downloadAddress, actions::takeDownloadAddress, actions::dismiss, rendering)
     }
     if (libraryMotion != null) LibraryNavigation(actions, state, browser, commands, homePins,
         libraryMotion, inLibrary, canShowLibrary)

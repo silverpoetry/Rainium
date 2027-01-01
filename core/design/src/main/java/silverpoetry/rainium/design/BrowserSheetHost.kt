@@ -83,7 +83,6 @@ internal fun BrowserSheetHost(
         overlayBackdrop(sample = false)
         val paper = scheme.surfaceContainerLow
         val scrolled by remember(scrollOffset) { derivedStateOf { (scrollOffset?.invoke() ?: 0f) > 0.5f } }
-        val source = rememberHeaderSource(paper, scrolled && feedbackGlassEnabled() && supportsGlass())
         // Preserve the rounded silhouette above a long list. On displays
         // without status insets leave space for the system window affordance.
         val headroom = maxOf(28.dp, WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 6.dp)
@@ -101,15 +100,15 @@ internal fun BrowserSheetHost(
             sheetMaxWidth = maxWidth, outsideMargin = DpSize.Zero, insideMargin = DpSize(gutter, 0.dp),
             backgroundColor = paper, scrollOffset = scrollOffset, cornerRadius = SheetCorner,
             // In overlay mode MIUIX clips only the background slot. Clip the moving
-            // rows and the sampled header together, including during a fling.
+            // rows and the header together, including during a fling.
             foregroundSurface = { Modifier.squircleClip(SheetCorner, SheetCorner, 0.dp, 0.dp) },
             overlayHeader = standard,
             headerBackground = { _, _ -> },
             headerBottomContent = {
-                if (standard) SheetTitle(title, source, enabled, close)
+                if (standard) SheetTitle(title, scrolled, enabled, close)
             },
             content = { inset ->
-                if (standard) HeaderBackdrop(source, paper, inset, scrolled) { body(inset) }
+                if (standard) HeaderFade(paper, inset, scrolled) { body(inset) }
                 else body(inset)
             },
         )
@@ -147,9 +146,9 @@ private val SheetCorner = 34.dp
 /** Keep the entire close target. Share the empty lower half of the 24 dp handle
  * strip with the title row so the title and glyph sit on the same centre line. */
 @Composable
-private fun SheetTitle(title: String, source: GlassSource?, enabled: Boolean, close: () -> Unit) {
+private fun SheetTitle(title: String, scrolled: Boolean, enabled: Boolean, close: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val opacity = animateFloatAsState(if (source != null) 1f else 0f, tween(170), label = "sheet close surface")
+    val scale = animateFloatAsState(if (scrolled) 1f else 0f, tween(170), label = "sheet close surface")
     Box(Modifier.fillMaxWidth().layout { measurable, constraints ->
         val child = measurable.measure(constraints)
         val lift = 10.dp.roundToPx().coerceAtMost(child.height)
@@ -160,11 +159,11 @@ private fun SheetTitle(title: String, source: GlassSource?, enabled: Boolean, cl
             fontWeight = FontWeight.Medium, color = colors.onSurface, maxLines = 2,
             overflow = TextOverflow.Ellipsis)
         Box(Modifier.align(Alignment.CenterStart).size(48.dp), contentAlignment = Alignment.Center) {
-            val visible by remember(opacity) { derivedStateOf { opacity.value > 0f } }
-            if (visible) CompositionLocalProvider(LocalHeaderSource provides source) {
-                val face = Modifier.size(44.dp).graphicsLayer { alpha = opacity.value }
-                Spacer(face.headerControl())
-            }
+            val visible by remember(scale) { derivedStateOf { scale.value > 0f } }
+            if (visible) Spacer(Modifier.size(44.dp).graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }.headerControl())
             // Dialog hosts can inherit the page's foreground (including the white
             // video controls). Use the actual sheet palette in every browsing mode.
             IconButton(onClick = close, enabled = enabled, modifier = Modifier.fillMaxSize(),

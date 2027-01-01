@@ -1,7 +1,6 @@
 package silverpoetry.rainium.window
 
 import silverpoetry.rainium.design.readOnlyLabel
-import silverpoetry.rainium.design.preferenceGutter
 import silverpoetry.rainium.design.BrowserDialog
 import silverpoetry.rainium.design.CommandChoiceGroup
 import silverpoetry.rainium.design.LocalMiuix
@@ -12,9 +11,6 @@ import androidx.compose.material.icons.Icons as MenuIcons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import silverpoetry.rainium.design.PreferenceHeading
@@ -226,45 +222,40 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text("删除")
             }
-        }) { dockSpace ->
-        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = preferenceGutter)) {
-            if (!readOnly && !selecting && actions.panel == BrowserCommand.HISTORY) profile.result?.let { message ->
-                LaunchedEffect(message) {
-                    ui.feedback.show(message)
-                    if (profile.result == message) profile.acknowledge()
-                }
+        }) { inset ->
+        if (!readOnly && !selecting && actions.panel == BrowserCommand.HISTORY) profile.result?.let { message ->
+            LaunchedEffect(message) {
+                ui.feedback.show(message)
+                if (profile.result == message) profile.acknowledge()
             }
-            when {
-                failed -> TextButton({ revision++ }) { Text("无法访问浏览历史，点按重试") }
-                visible == null || page == null -> LibraryLoading()
-                page.items.isEmpty() && page.unreadable == 0 -> Text(if (query.isBlank()) "暂无浏览历史" else "未找到记录", Modifier.padding(16.dp))
-                else -> LibraryRows(pane.position, dockSpace, grouped = true) {
-                    if (page.unreadable > 0) item(key = "unreadable") {
-                        LibraryIssue(page.unreadable, "历史记录")
+        }
+        when {
+            failed -> TextButton({ revision++ }, modifier = Modifier.padding(inset)) { Text("无法访问浏览历史，点按重试") }
+            visible == null || page == null -> LibraryLoading(inset)
+            page.items.isEmpty() && page.unreadable == 0 ->
+                LibraryEmpty(pane.position, inset, if (query.isBlank()) "暂无浏览历史" else "未找到记录")
+            else -> LibraryRows(pane.position, inset) {
+                if (page.unreadable > 0) item(key = "unreadable") {
+                    LibraryIssue(page.unreadable, "历史记录")
+                }
+                for ((label, group) in visible.groups) {
+                    item(key = "group:$label", contentType = "group") {
+                        val title = Modifier.libraryMotion(this).padding(top = 12.dp)
+                        if (LocalMiuix.current) PreferenceHeading(label, title)
+                        else Text(label, title.padding(horizontal = 16.dp, vertical = 10.dp).semantics { heading() },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                     }
-                    for ((label, group) in visible.groups) {
-                        item(key = "group:$label", contentType = "group") {
-                            val title = Modifier.libraryMotion(this).padding(top = 12.dp)
-                            if (LocalMiuix.current) PreferenceHeading(label, title)
-                            else Text(label, title.padding(horizontal = 16.dp, vertical = 10.dp).semantics { heading() },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                        }
-                        itemsIndexed(group, key = { _, line -> "visit:" + line.visit.id }, contentType = { _, _ -> "visit" }) { index, line ->
-                            val start = if (index == 0) 18.dp else 0.dp
-                            val end = if (index == group.lastIndex) 18.dp else 0.dp
-                            val row = Modifier.libraryMotion(this).then(if (start == end && start == 0.dp) Modifier
-                                else Modifier.clip(RoundedCornerShape(start, start, end, end)))
-                                .background(MaterialTheme.colorScheme.surface)
-                            val visit = line.visit
-                            VisitRow(line, { if (selecting) pick(visit.id) else open(visit) },
-                                modifier = row, select = if (readOnly) null else ({ picked = setOf(visit.id); selecting = true }),
-                                remove = if (readOnly) null else ({ delete(visit.id) }), homePins = homePins,
-                                checked = if (selecting) visit.id in picked else null)
-                        }
+                    itemsIndexed(group, key = { _, line -> "visit:" + line.visit.id }, contentType = { _, _ -> "visit" }) { index, line ->
+                        val row = Modifier.libraryMotion(this).libraryCard(index == 0, index == group.lastIndex)
+                        val visit = line.visit
+                        VisitRow(line, { if (selecting) pick(visit.id) else open(visit) },
+                            modifier = row, select = if (readOnly) null else ({ picked = setOf(visit.id); selecting = true }),
+                            remove = if (readOnly) null else ({ delete(visit.id) }), homePins = homePins,
+                            checked = if (selecting) visit.id in picked else null)
                     }
-                    if (page.more && count < VisitHistory.MAX_ENTRIES) item(key = "more") {
-                        TextButton(onClick = pane::more, modifier = Modifier.fillMaxWidth()) { Text("显示更多") }
-                    }
+                }
+                if (page.more && count < VisitHistory.MAX_ENTRIES) item(key = "more") {
+                    TextButton(onClick = pane::more, modifier = Modifier.fillMaxWidth()) { Text("显示更多") }
                 }
             }
         }

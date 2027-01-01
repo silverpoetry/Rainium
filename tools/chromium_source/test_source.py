@@ -1,3 +1,4 @@
+import re
 import unittest
 from hashlib import sha256
 from pathlib import Path
@@ -182,41 +183,66 @@ class SourceTests(unittest.TestCase):
         self.assertIn('if (world_id == ISOLATED_WORLD_ID_CHROME_INTERNAL &&', observer)
         self.assertIn("RainiumInstallMediaLookup(context)", observer)
 
-    def test_pinned_actions_do_not_require_a_refractive_lens(self):
+    def test_scrolling_headers_are_opaque_and_independent_of_the_dock(self):
         from package_ui import ROOT
         design = ROOT / "core/design/src/main/java/silverpoetry/rainium/design"
         for page in ("LibraryScaffold", "PreferenceScaffold", "BrowserSheetHost"):
             owner = (design / (page + ".kt")).read_text(encoding="utf-8")
-            self.assertIn("rememberHeaderSource(", owner)
-            self.assertIn("LocalHeaderSource provides source", owner)
-            self.assertIn("HeaderBackdrop(source,", owner)
+            self.assertIn("HeaderFade(", owner)
+            self.assertNotIn("rememberHeaderSource", owner)
         header = (design / "HeaderFade.kt").read_text(encoding="utf-8")
-        self.assertNotIn("LocalLiquidGlass", header.split("fun Modifier.headerControl")[0])
-        self.assertIn("Box(Modifier.glassSource(source))", header)
-        backdrop = header.split("internal fun HeaderBackdrop", 1)[1]
-        self.assertLess(backdrop.index("content()\n"), backdrop.index("Brush.verticalGradient("))
-        self.assertIn("inset.calculateTopPadding() + 22.dp", backdrop)
-        collection = (ROOT / "shell/src/main/java/silverpoetry/rainium/window/CollectionPage.kt").read_text(encoding="utf-8")
+        self.assertIn("copy(alpha = 1f), CircleShape", header)
+        for token in ("glassSource(", "drawBackdrop(", "liquidSurface("):
+            self.assertNotIn(token, header)
+        self.assertIn("inset.calculateTopPadding() + 22.dp", header)
+        self.assertLess(header.index("content()\n"), header.index("Brush.verticalGradient("))
+        # Never move a lazy category row between Scaffold subcompositions on collapse.
+        library = (design / "LibraryScaffold.kt").read_text(encoding="utf-8")
+        self.assertNotIn("movableContentOf", library)
+        self.assertEqual(library.count("filters?.invoke()"), 1)
+        controls = (design / "BrowserControls.kt").read_text(encoding="utf-8")
+        pill = controls.split("private fun CategoryPill", 1)[1].split("@Composable", 1)[0]
+        self.assertNotIn("Color.Transparent", pill)
+        window = ROOT / "shell/src/main/java/silverpoetry/rainium/window"
+        collection = (window / "CollectionPage.kt").read_text(encoding="utf-8")
+        self.assertIn("WindowInsets.safeDrawing.asPaddingValues()", collection)
+        for page in ("BookmarkPanel", "HistoryPanel"):
+            host = (window / (page + ".kt")).read_text(encoding="utf-8")
+            self.assertNotIn(".imePadding()", host.split("CollectionPage(", 1)[1].split("@Composable", 1)[0])
         pager = collection.split("internal fun LibraryPager", 1)[1].split("internal fun CollectionPage", 1)[0]
         self.assertEqual(pager.count("glassSource("), 1)
         self.assertIn("glassSource(source).background(paper)", pager)
         self.assertIn("LocalGlassSource provides source", pager)
         self.assertNotIn("verticalGradient", pager)
         self.assertNotIn("LiquidEdge(", pager)
-        self.assertIn("backdrop = source.layer", header)
-        self.assertIn("liquidSurface(source.layer)", header)
+
+    def test_liquid_controls_share_one_continuous_sample(self):
+        from package_ui import ROOT
+        design = ROOT / "core/design/src/main/java/silverpoetry/rainium/design"
         liquid = (design / "liquid/LiquidSurface.kt").read_text(encoding="utf-8")
         base = liquid.split("fun BackdropEffectScope.liquidBase", 1)[1].split("@Composable", 1)[0]
-        self.assertLess(base.index("padding ="), base.index("lens("))
+        self.assertLess(base.index("blur(radius)"), base.index("lens("))
         shader = (design / "liquid/Lens.kt").read_text(encoding="utf-8")
         self.assertIn("backdropInputTextureSize", shader)
-        flat = "if (inset >= width) return legible(diffuse(coord, frost), 1.0);"
-        edge = "if (highlight > 0.0)"
         self.assertEqual(shader.count("uniform shader "), 1)
-        self.assertLess(shader.index(flat), shader.index("diffuse(uv, frost"))
-        before_edge, edge_pass = shader.split(edge, 1)
-        self.assertNotIn("scene(reflectedAt", before_edge)
-        self.assertIn("scene(reflectedAt - tangent) + scene(reflectedAt + tangent)", edge_pass.split("}", 1)[0])
+        self.assertEqual(shader.count("content.eval("), 1)
+        self.assertNotIn("edgeDiffuse", shader)
+        self.assertIn("strength * depth * t * (1.0 - smoothstep(0.0, 1.0, t))", shader)
+        # In units of rim depth, every sample stays between the original
+        # point and the physical contour. No folds as the finger lifts.
+        coefficients = re.search(r"val strength = ([0-9.]+)f \+ ([0-9.]+)f \* pull.coerceIn\(0f, 1f\)", base)
+        self.assertIsNotNone(coefficients)
+        initial, gain = map(float, coefficients.groups())
+        for pull in (0, 0.5, 1):
+            strength = initial + gain * pull
+            previous = -1
+            for i in range(1001):
+                t = i / 1000
+                sample = t - strength * t * (1 - t * t * (3 - 2 * t))
+                self.assertGreater(sample, previous)
+                self.assertTrue(0 <= sample <= t)
+                previous = sample
+            self.assertEqual(previous, 1)
         bar = (design / "liquid/LiquidGlassNavigationBar.kt").read_text(encoding="utf-8")
         self.assertEqual(bar.count("liquidBase("), 2)
         self.assertNotIn("lens(", bar)

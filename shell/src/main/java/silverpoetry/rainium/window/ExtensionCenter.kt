@@ -221,8 +221,7 @@ internal fun ExtensionCenter(actions: BrowserActions, back: (() -> Unit)?, close
         if (registry != null && target != null && selected == null && !manager.busy) select(null)
     }
     SettingsStack(selected?.let { ExtensionRoute(it.item.id) }, onBack = { select(null) }, index = {
-        SettingsPageFrame("扩展管理", if (direct) "返回浏览器" else "返回设置", back, scrollState = if (discover) storeScroll else mine,
-            glassEnabled = actions.options[Option.DOCK_BLUR]) {
+        SettingsPageFrame("扩展管理", if (direct) "返回浏览器" else "返回设置", back, scrollState = if (discover) storeScroll else mine) {
             ExtensionColumn {
                 val colors = MaterialTheme.colorScheme
                 SettingsTabs(listOf("我的扩展", "发现"), if (discover) 1 else 0) { discover = it == 1 }
@@ -283,8 +282,7 @@ internal fun ExtensionCenter(actions: BrowserActions, back: (() -> Unit)?, close
         }
     }) { route ->
         val entry = registry?.items?.find { it.item.id == route.id }
-        SettingsPageFrame("扩展详情", "扩展管理", { select(null) }, scrollState = rememberScrollState(),
-            glassEnabled = actions.options[Option.DOCK_BLUR]) {
+        SettingsPageFrame("扩展详情", "扩展管理", { select(null) }, scrollState = rememberScrollState()) {
             if (entry != null) ExtensionColumn {
                 ExtensionProfile(manager, entry, updates, ::open, close) { select(null) }
             }

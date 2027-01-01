@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
@@ -31,7 +32,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,7 +51,6 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
     val treeRevision = actions.treeRevision
     var selected by remember { mutableStateOf<SavedBookmark?>(null) }
     var adding by remember { mutableStateOf<Bookmark?>(null) }
-    var openFailed by remember { mutableStateOf(false) }
     fun reload() {
         selected = null
         adding = null
@@ -158,14 +157,11 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
             if (!readOnly) TextButton(enabled = enabled, onClick = { dialog = "移动" }) { Text("移动") }
             if (!readOnly) TextButton(enabled = enabled, onClick = { dialog = "删除" },
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("删除") }
-        }) { dockSpace ->
-        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = preferenceGutter)) {
-            if (openFailed) Text("部分网址无法打开", color = MaterialTheme.colorScheme.error)
-            key(pane, query, revision, folder, treeRevision) {
-                BookmarkRows(store, pane, loaded, dockSpace, if (mode) picked.keys else null,
-                    { row -> mode = true; toggle(row) }, homePins,
-                    { if (open(it)) dismiss() else openFailed = true }, if (readOnly) null else ({ selected = it }))
-            }
+        }) { inset ->
+        key(pane, query, revision, folder, treeRevision) {
+            BookmarkRows(store, pane, loaded, inset, if (mode) picked.keys else null,
+                { row -> mode = true; toggle(row) }, homePins,
+                { if (open(it)) dismiss() else feedback.show("部分网址无法打开") }, if (readOnly) null else ({ selected = it }))
         }
     }
     dialog?.let { action ->
@@ -193,7 +189,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
                     "移动" -> apply(target.trim())
                     "打开" -> {
                         dialog = null
-                        if (openTabs(picked.values.map { it.value })) dismiss() else openFailed = true
+                        if (openTabs(picked.values.map { it.value })) dismiss() else feedback.show("部分网址无法打开")
                     }
                     else -> apply(null)
                 }
@@ -209,7 +205,7 @@ private fun BookmarkCategories(pane: BookPane, folders: List<String>) {
     val miuix = LocalMiuix.current
     val current = pane.folder
     var choosing by remember { mutableStateOf(false) }
-    LazyRow(state = pane.folderPosition, modifier = Modifier.fillMaxWidth().zIndex(1f)
+    LazyRow(state = pane.folderPosition, modifier = Modifier.fillMaxWidth()
         .scrollSemantics(pane.folderPosition).selectableGroup(),
         contentPadding = PaddingValues(horizontal = preferenceGutter, vertical = if (miuix) 6.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(if (miuix) 12.dp else 8.dp)) {
@@ -240,7 +236,7 @@ private fun BookmarkCategories(pane: BookPane, folders: List<String>) {
 
 @Composable
 private fun BookmarkRows(store: Bookmarks, pane: BookPane, loaded: MutableState<BookmarkPage?>,
-    dockSpace: androidx.compose.ui.unit.Dp, selected: Set<Long>?,
+    inset: PaddingValues, selected: Set<Long>?,
     toggle: (SavedBookmark) -> Unit, homePins: HomePins?, open: (Bookmark) -> Unit, edit: ((SavedBookmark) -> Unit)?) {
     val query = pane.query
     val folder = pane.folder
@@ -278,16 +274,21 @@ private fun BookmarkRows(store: Bookmarks, pane: BookPane, loaded: MutableState<
     }
     val shown = page
     when {
-        failed -> TextButton(onClick = { attempt++ }) { Text("读取失败，点按重试") }
-        shown == null -> LibraryLoading()
-        shown.items.isEmpty() && shown.unreadable == 0 -> Text(if (query.isBlank()) "还没有书签" else "没有匹配的书签", Modifier.padding(16.dp))
-        else -> LibraryRows(pane.position, dockSpace, topSpace = 8.dp) {
+        failed -> TextButton(onClick = { attempt++ }, modifier = Modifier.padding(inset)) { Text("读取失败，点按重试") }
+        shown == null -> LibraryLoading(inset)
+        shown.items.isEmpty() && shown.unreadable == 0 ->
+            LibraryEmpty(pane.position, inset, if (query.isBlank()) "还没有书签" else "没有匹配的书签")
+        else -> LibraryRows(pane.position, inset) {
             if (shown.unreadable > 0) item(key = "unreadable") {
                 LibraryIssue(shown.unreadable, "书签")
             }
-            items(shown.items, key = { it.id }, contentType = { "bookmark" }) { row ->
+            itemsIndexed(shown.items, key = { _, row -> row.id }, contentType = { _, _ -> "bookmark" }) { index, row ->
+                val first = index == 0
+                val last = index == shown.items.lastIndex
+                val face = if (LocalMiuix.current) Modifier.libraryCard(first, last)
+                    .padding(top = if (first) 8.dp else 0.dp, bottom = if (last) 8.dp else 0.dp) else Modifier
                 BookmarkRow(row.value, { if (selected != null) toggle(row) else open(row.value) },
-                    modifier = Modifier.libraryMotion(this), edit = edit?.let { change -> { change(row) } }, homePins = homePins,
+                    modifier = Modifier.libraryMotion(this).then(face), edit = edit?.let { change -> { change(row) } }, homePins = homePins,
                     checked = selected?.contains(row.id), select = { toggle(row) })
             }
             if (shown.more) item(key = "more") {

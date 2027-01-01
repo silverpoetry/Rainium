@@ -7,13 +7,6 @@ import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Deselect
 import silverpoetry.rainium.design.R as Glyphs
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.offset
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -41,6 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -53,7 +47,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import silverpoetry.rainium.browser.BrowserCommand
@@ -165,8 +158,8 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                     }
                 }
             }
-            if (!selecting) {
-                CompositionLocalProvider(LocalGlassSource provides source) {
+            CompositionLocalProvider(LocalGlassSource provides source) {
+                if (!selecting) {
                     val safe = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
                     // The lens lifts past its track, even in a window without a gesture inset.
                     val bar = Modifier.align(Alignment.BottomCenter)
@@ -194,7 +187,10 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                         if (searching) {
                             focusManager.clearFocus()
                             ui.closeSearch(pane)
-                        } else ui.editing = true
+                        } else {
+                            pane.position.requestScrollToItem(0)
+                            ui.editing = true
+                        }
                     }
                     val glyph: @Composable () -> Unit = {
                         Icon(painterResource(if (searching) R.drawable.ic_close else Glyphs.drawable.ic_search),
@@ -214,9 +210,11 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                             }
                         }
                     }
-                    ui.feedback.Notice(Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
-                        .padding(horizontal = 16.dp).padding(bottom = LibraryBarSpace))
                 }
+                // Failed bulk actions leave selection open. Feedback belongs to
+                // the pane, regardless of which bottom bar is currently visible.
+                ui.feedback.Notice(Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
+                    .padding(horizontal = 16.dp).padding(bottom = LibraryBarSpace))
             }
         }
     }
@@ -228,7 +226,7 @@ internal fun CollectionPage(
     selection: String?, header: @Composable RowScope.(Boolean) -> Unit,
     selectionActions: @Composable RowScope.() -> Unit,
     filters: (@Composable () -> Unit)? = null,
-    content: @Composable (Dp) -> Unit,
+    content: @Composable (PaddingValues) -> Unit,
 ) {
     val pane = if (history) actions.library.visits else actions.library.books
     val active = actions.panel == (if (history) BrowserCommand.HISTORY else BrowserCommand.BOOKMARKS)
@@ -249,26 +247,25 @@ internal fun CollectionPage(
 
     val title = if (history) "历史记录" else "书签"
     val miuix = LocalMiuix.current
-    val restored = remember(pane) {
-        pane.position.firstVisibleItemIndex > 0 || pane.position.firstVisibleItemScrollOffset > 0
-    }
     val focus = remember { FocusRequester() }
-    var fieldFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(active, fieldFocused) {
-        if (fieldFocused && active) {
-            pane.position.interactionSource.interactions.collect {
-                if (it is DragInteraction.Start) {
-                    focusManager.clearFocus()
-                    ui.editing = false
-                }
-            }
+    val editing = ui.editing && active && !selecting
+    LaunchedEffect(editing) {
+        if (editing) {
+            // Search may already have lost focus to the IME's Done action.
+            // A vertical drag exits editing, retaining the current query.
+            pane.position.interactionSource.interactions.first { it is DragInteraction.Start }
+            focusManager.clearFocus()
+            ui.editing = false
         }
     }
     val selectionSource = if (selecting && active && actions.options[BrowserOption.DOCK_BLUR] && supportsGlass())
         rememberGlassSource() else null
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().glassSource(selectionSource)) {
-            LibraryScaffold(title, selection, editing = ui.editing && active, startCollapsed = restored, filters = filters,
+            LibraryScaffold(title, selection, editing = editing, filters = filters,
+                isContentScrolled = {
+                    pane.position.firstVisibleItemIndex > 0 || pane.position.firstVisibleItemScrollOffset > 0
+                },
                 navigation = { compact ->
                     NamedIconButton(if (selecting) "取消选择" else "返回", ::back, Modifier.libraryControl(compact)) {
                         Icon(painterResource(if (selecting) R.drawable.ic_close else Glyphs.drawable.ic_back), null)
@@ -277,16 +274,26 @@ internal fun CollectionPage(
                     if (miuix || searching) {
                         LibrarySearch(pane.query, if (history) "搜索历史记录" else "搜索书签",
                             Modifier.padding(horizontal = preferenceGutter).padding(top = 6.dp, bottom = 6.dp)
-                                .onFocusChanged { fieldFocused = it.hasFocus }.focusRequester(focus),
-                            requestEditing = ui.editing && active && !selecting, change = pane::search)
-                        LaunchedEffect(ui.editing, active) {
-                            if (ui.editing && active && !selecting) focus.requestFocus()
-                        }
+                                .onFocusChanged {
+                                    if (it.hasFocus && active && !selecting) ui.editing = true
+                                }.focusRequester(focus),
+                            requestEditing = editing, change = pane::search)
+                        LaunchedEffect(editing) { if (editing) focus.requestFocus() }
                     }
-                }) {
+                }) { headerInset ->
                 val lift = LocalLiquidGlass.current && LocalMiuix.current && !selecting && supportsGlass()
-                val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-                content(bottomInset + (if (lift) 94.dp else LibraryBarSpace))
+                // safeDrawing already includes the IME. Read both insets in
+                // measure so the list and the dock follow the same keyboard frame.
+                val safe = WindowInsets.safeDrawing.asPaddingValues()
+                val dock = (if (lift) 94.dp else LibraryBarSpace) + 8.dp
+                val gap = if (miuix) 6.dp else 0.dp
+                val inset = remember(headerInset, safe, dock, gap) {
+                    object : PaddingValues by headerInset {
+                        override fun calculateTopPadding() = headerInset.calculateTopPadding() + gap
+                        override fun calculateBottomPadding() = safe.calculateBottomPadding() + dock
+                    }
+                }
+                Box(Modifier.fillMaxSize().padding(horizontal = preferenceGutter)) { content(inset) }
             }
         }
         if (selecting) {
@@ -351,44 +358,20 @@ private fun LibraryTitle(text: String) {
         fontWeight = if (miuix) FontWeight.Medium else null)
 }
 
-private val listRadius = 18.dp
-private val listShape = RoundedCornerShape(listRadius)
-
-/** Extend the scroll viewport behind the pinned pills and return the same space
- * as content padding. The first row, scroll anchor and bottom inset stay put. */
+/** The list occupies the viewport. Only real rows draw the card, so the
+ * reserved space for the dock never becomes an empty tail on short results. */
 @Composable
-internal fun LibraryRows(
-    state: LazyListState, dockSpace: Dp, topSpace: Dp = 0.dp, grouped: Boolean = false,
-    content: LazyListScope.() -> Unit,
-) {
-    val miuix = LocalMiuix.current
-    val overlap = LocalLibraryOverlap.current
-    val surface = if (miuix) Modifier.librarySurface(state, overlap, grouped) else Modifier
-    LazyColumn(Modifier.fillMaxWidth().scrollSemantics(state).then(surface), state = state,
-        contentPadding = PaddingValues(top = topSpace + overlap, bottom = dockSpace + 8.dp),
-        content = content)
+internal fun LibraryRows(state: LazyListState, inset: PaddingValues, content: LazyListScope.() -> Unit) {
+    LazyColumn(Modifier.fillMaxSize().scrollSemantics(state), state = state,
+        contentPadding = inset, content = content)
 }
 
 @Composable
-private fun Modifier.librarySurface(state: LazyListState, overlap: Dp, grouped: Boolean): Modifier {
-    val card = MaterialTheme.colorScheme.surface
-    val inset = with(LocalDensity.current) { overlap.roundToPx() }
-    val distance by remember(state, inset) {
-        derivedStateOf {
-            if (state.firstVisibleItemIndex > 0) inset else state.firstVisibleItemScrollOffset.coerceAtMost(inset)
-        }
-    }
-    return padding(top = 6.dp).layout { measurable, constraints ->
-        val list = measurable.measure(constraints.offset(vertical = inset))
-        layout(list.width, list.height - inset) { list.place(0, -inset) }
-    }.clip(listShape).drawWithCache {
-        val radius = CornerRadius(listRadius.toPx())
-        onDrawWithContent {
-            val top = (inset - distance).coerceIn(0, size.height.toInt()).toFloat()
-            if (!grouped) drawRoundRect(card, Offset(0f, top), Size(size.width, size.height - top), radius)
-            drawContent()
-        }
-    }
+internal fun Modifier.libraryCard(first: Boolean, last: Boolean): Modifier {
+    val top = if (first) 18.dp else 0.dp
+    val bottom = if (last) 18.dp else 0.dp
+    val surface = if (first || last) clip(RoundedCornerShape(top, top, bottom, bottom)) else this
+    return surface.background(MaterialTheme.colorScheme.surface)
 }
 
 internal fun Modifier.libraryAction(checked: Boolean?, action: () -> Unit,
@@ -431,6 +414,14 @@ private fun LibraryDestinations(history: Boolean, onSwitch: (Boolean) -> Unit) {
 }
 
 @Composable
+internal fun LibraryEmpty(state: LazyListState, inset: PaddingValues, message: String) {
+    // Even an empty folder must let a downward drag reveal the search field.
+    LibraryRows(state, inset) {
+        item { Text(message, Modifier.padding(16.dp)) }
+    }
+}
+
+@Composable
 internal fun LibraryIssue(count: Int, entries: String) {
     Text("${count} 条${entries}无法读取，原记录已保留", Modifier.fillMaxWidth().padding(12.dp),
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -438,8 +429,8 @@ internal fun LibraryIssue(count: Int, entries: String) {
 
 /** Most reads finish on the next frame. Avoid flashing a progress bar for them. */
 @Composable
-internal fun LibraryLoading() {
+internal fun LibraryLoading(inset: PaddingValues) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(240); visible = true }
-    if (visible) BrowserProgress(Modifier.fillMaxWidth())
+    if (visible) BrowserProgress(Modifier.padding(inset).fillMaxWidth())
 }
