@@ -68,7 +68,7 @@ class DownloadPreviews(context: Context, private val manager: AndroidDownloads) 
         }
     }
 
-    @android.annotation.TargetApi(28)
+    @androidx.annotation.RequiresApi(28)
     private fun decode(source: ImageDecoder.Source, edge: Int): Bitmap =
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val (w, h) = previewBounds(info.size.width, info.size.height, edge)
@@ -76,7 +76,7 @@ class DownloadPreviews(context: Context, private val manager: AndroidDownloads) 
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
 
-    @android.annotation.TargetApi(28)
+    @androidx.annotation.RequiresApi(28)
     private fun media(uri: Uri, type: PreviewType, edge: Int): Bitmap? {
         resolver.openFileDescriptor(uri, "r")?.use { file ->
             val reader = MediaMetadataRetriever()

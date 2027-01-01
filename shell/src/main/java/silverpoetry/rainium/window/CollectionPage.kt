@@ -151,36 +151,43 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
     // second full-window fill beneath it while retaining Surface input handling.
     Surface(Modifier.fillMaxSize(), color = Color.Transparent, contentColor = colors.onSurface) {
         Box(Modifier.fillMaxSize()) {
-            // The pager clips at the window edge. Limit only the reading column in each page.
-            // Keep the one sibling across swipes so a drag never rebuilds its list and subscriptions.
-            HorizontalPager(pager, Modifier.fillMaxSize().scrollSemantics(pager).glassSource(source).background(paper),
-                beyondViewportPageCount = if (both) 1 else 0,
-                userScrollEnabled = both && !selecting) { index ->
-                val past = if (both) index == 1 else selectedHistory
-                // Keep both pages warm. Only the committed destination owns reading order.
-                // A cancelled drag never hands its controls to the other page.
-                val exposure = if (past == history) Modifier else Modifier.clearAndSetSemantics {}
-                Box(Modifier.fillMaxSize().then(exposure).windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-                ), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
-                        page(past, pages[if (past) 1 else 0])
+            val liquid = LocalLiquidGlass.current && source != null
+            val edgeSource = if (liquid) rememberGlassSource() else null
+            // The rail, raised thumb and search button all sit ABOVE the
+            // softened page edge. Never refract a raw duplicate of the list.
+            Box(Modifier.fillMaxSize().glassSource(source)) {
+                // The pager clips at the window edge. Limit only the reading column in each page.
+                // Keep the one sibling across swipes so a drag never rebuilds its list and subscriptions.
+                HorizontalPager(pager, Modifier.fillMaxSize().scrollSemantics(pager).glassSource(edgeSource).background(paper),
+                    beyondViewportPageCount = if (both) 1 else 0,
+                    userScrollEnabled = both && !selecting) { index ->
+                    val past = if (both) index == 1 else selectedHistory
+                    // Keep both pages warm. Only the committed destination owns reading order.
+                    // A cancelled drag never hands its controls to the other page.
+                    val exposure = if (past == history) Modifier else Modifier.clearAndSetSemantics {}
+                    Box(Modifier.fillMaxSize().then(exposure).windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    ), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = 820.dp).fillMaxSize()) {
+                            page(past, pages[if (past) 1 else 0])
+                        }
+                    }
+                }
+                if (!selecting) {
+                    val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+                    val band = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((if (liquid) 108.dp else 100.dp) + bottomInset)
+                    if (edgeSource != null) {
+                        LiquidEdge(edgeSource, paper, band, bottom = true)
+                    } else {
+                        val fade = remember(paper) {
+                            Brush.verticalGradient(listOf(paper.copy(alpha = 0f),
+                                paper.copy(alpha = .65f), paper.copy(alpha = .94f)))
+                        }
+                        Spacer(band.background(fade))
                     }
                 }
             }
             if (!selecting) {
-                val liquid = LocalLiquidGlass.current && source != null
-                val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
-                val band = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(100.dp + bottomInset)
-                if (liquid) {
-                    LiquidEdge(source, paper, band, bottom = true)
-                } else {
-                    val fade = remember(paper) {
-                        Brush.verticalGradient(listOf(paper.copy(alpha = 0f),
-                            paper.copy(alpha = .65f), paper.copy(alpha = .94f)))
-                    }
-                    Spacer(band.background(fade))
-                }
                 CompositionLocalProvider(LocalGlassSource provides source) {
                     val safe = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
                     // The lens lifts past its track, even in a window without a gesture inset.

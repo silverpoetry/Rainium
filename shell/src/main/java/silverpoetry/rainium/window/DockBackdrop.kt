@@ -84,24 +84,33 @@ internal fun pageInk(backdrop: DockBackdrop?, origin: IntOffset, area: IntSize):
     return white?.let { if (it) Color.White else Color.Black }
 }
 
+/** A small rank-one lattice samples each row and column stratum once.
+ * A rectangular grid can hit the same line of type across the entire bar
+ * and switch ink (and glass tint) on a one-pixel scroll. */
+internal inline fun controlTone(pixel: (Float, Float) -> Int): Float {
+    val count = 29
+    var sum = 0
+    for (i in 0 until count) {
+        val color = pixel(((i * 12) % count + .5f) / count, (i + .5f) / count)
+        sum += 54 * (color shr 16 and 255) + 183 * (color shr 8 and 255) + 19 * (color and 255)
+    }
+    return sum / (count * 256f * 255f)
+}
+
 private class Band(
     val pixels: Bitmap, val origin: IntOffset, val extent: IntSize, val full: Boolean,
 ) {
     val image = pixels.asImageBitmap()
-    // Bound the work to 15 pixels from the existing CPU bitmap, with no
-    // extra copies or window reads. All coordinates are in the same window.
+    // Sample the existing CPU bitmap. No additional frame capture or bitmap copy.
     fun tone(at: IntOffset, size: IntSize): Float? {
         if (pixels.config == Bitmap.Config.HARDWARE || size.width <= 0 || size.height <= 0) return null
         val from = at - origin
         if (from.y + size.height / 2 !in 0 until extent.height) return null
-        var sum = 0
-        for (row in 1..3) for (col in 1..5) {
-            val x = ((from.x + size.width * col / 6f) * pixels.width / extent.width).toInt().coerceIn(0, pixels.width - 1)
-            val y = ((from.y + size.height * row / 4f) * pixels.height / extent.height).toInt().coerceIn(0, pixels.height - 1)
-            val c = pixels.getPixel(x, y)
-            sum += 54 * (c shr 16 and 255) + 183 * (c shr 8 and 255) + 19 * (c and 255)
+        return controlTone { u, v ->
+            val x = ((from.x + size.width * u) * pixels.width / extent.width).toInt().coerceIn(0, pixels.width - 1)
+            val y = ((from.y + size.height * v) * pixels.height / extent.height).toInt().coerceIn(0, pixels.height - 1)
+            pixels.getPixel(x, y)
         }
-        return sum / (15f * 256f * 255f)
     }
 
     fun matches(other: Band): Boolean = origin == other.origin && extent == other.extent &&

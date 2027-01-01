@@ -106,23 +106,23 @@ fun LibraryScaffold(
             containerColor = Color.Transparent, contentColor = colors.onSurface, contentWindowInsets = WindowInsets(0),
             topBar = {
                 CompositionLocalProvider(LocalHeaderSource provides source) {
-                    ScrollHeader(colors.background, hidden) {
-                        GlassTopAppBar(
-                            title = label, isContentScrolled = collapsed, expandable = false,
-                            backdrop = source?.layer, backgroundAlpha = { 0f },
-                            bottomContent = { if (pinned) filterRow() },
-                            navigationIcon = { navigation(compact) },
-                            actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically) { actions(compact) } },
-                        )
-                    }
+                    GlassTopAppBar(
+                        title = label, isContentScrolled = collapsed, expandable = false,
+                        backdrop = source?.layer, backgroundAlpha = { 0f },
+                        bottomContent = { if (pinned) filterRow() },
+                        navigationIcon = { navigation(compact) },
+                        actions = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically) { actions(compact) } },
+                    )
                 }
             },
         ) { padding ->
             val top = padding.calculateTopPadding()
             CompositionLocalProvider(LocalLibraryOverlap provides top) {
                 val clip = if (hidden) Modifier else Modifier.clipToBounds()
-                rows(Modifier.fillMaxSize().glassSource(source).padding(top = top).then(clip))
+                HeaderBackdrop(source, colors.background, padding) { body ->
+                    rows(Modifier.fillMaxSize().then(body).padding(top = top).then(clip))
+                }
             }
         }
         return

@@ -17,3 +17,36 @@ internal fun Transfer.matchesForRemoval(current: Transfer): Boolean {
     if (active) return true
     return state == current.state && length == current.length && modifiedMillis == current.modifiedMillis
 }
+
+/** Resolve only selected IDs against their own provider. Do not use cached
+ * list rows, cross-provider deduplication, or a filename to authorize actions. */
+internal fun TransferSelection.verifiedKeys(
+    system: (List<Long>) -> List<Transfer>,
+    published: (List<Long>) -> List<Transfer>,
+    previous: () -> List<Transfer>,
+): Set<TransferKey> {
+    val verified = mutableSetOf<TransferKey>()
+    fun verify(batch: List<Transfer>, read: () -> List<Transfer>) {
+        val fresh = try {
+            read().associateBy { it.key }
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            throw cancelled
+        } catch (_: RuntimeException) {
+            return
+        }
+        for (item in batch) {
+            val actual = fresh[item.key] ?: continue
+            if (item.matchesForRemoval(actual)) verified += item.key
+        }
+    }
+    // Bound provider query arguments, including on devices with a low SQL limit.
+    for (batch in items.filter { it.key is TransferKey.SystemJob }.chunked(128)) {
+        verify(batch) { system(batch.map { (it.key as TransferKey.SystemJob).id }) }
+    }
+    for (batch in items.filter { it.key is TransferKey.Published }.chunked(128)) {
+        verify(batch) { published(batch.map { (it.key as TransferKey.Published).id }) }
+    }
+    val legacy = items.filter { it.key is TransferKey.Previous }
+    if (legacy.isNotEmpty()) verify(legacy, previous)
+    return verified
+}

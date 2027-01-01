@@ -122,7 +122,7 @@ half4 legible(half4 c, float body) {
     float contrast = mix(luma, 1.0 - luma, ink);
     // Leave highlights and deep shadows alone when the ink is already
     // legible. Roll only conflicting tones toward the required contrast.
-    float lift = (1.0 - smoothstep(0.0, 0.86, contrast)) * (0.50 - 0.12 * contrast) * body;
+    float lift = (1.0 - smoothstep(0.0, 0.86, contrast)) * (0.47 - 0.18 * contrast) * body;
     c.rgb = mix(c.rgb, half3(c.a * (1.0 - ink)), lift);
     return c;
 }
@@ -173,6 +173,6 @@ half4 main(float2 coord) {
     float light = 0.5 - 0.5 * dot(normal, float2(0.6, 0.8));
     float gleam = (0.08 + 0.30 * light) * (1.0 - smoothstep(0.0, 0.22, t));
     glass.rgb = mix(glass.rgb, half3(glass.a), gleam);
-    return legible(glass, 0.54 + 0.46 * smoothstep(0.0, 0.63, t));
+    return legible(glass, 0.12 + 0.88 * smoothstep(0.0, 0.75, t));
 }
 """

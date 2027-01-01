@@ -189,8 +189,11 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
         var retries = 0
         while (isActive) {
             val generation = revision
-            val last = jobs.orEmpty()
-            val snapshot = withContext(Dispatchers.IO) { manager.snapshot(last) }
+            val last = jobs
+            val snapshot = withContext(Dispatchers.IO) { manager.snapshot(last.orEmpty()) }
+            // A successful action can invalidate the fallback rows while a
+            // provider query is in flight. Never restore that old selection.
+            if (jobs !== last) continue
             val system = snapshot.rows
             val now = android.os.SystemClock.elapsedRealtime()
             jobRates.retain(system.filter { it.state == TransferState.RUNNING }.mapTo(hashSetOf()) { it.key })
@@ -319,8 +322,9 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                             else -> manager.hide(item)
                         }
                     }
-                    if (key is TransferKey.Published) store?.packages?.removed(key.id)
+                    jobs = jobs?.filterNot { it.key == key }
                     revision++
+                    if (key is TransferKey.Published) store?.packages?.removed(key.id)
                 }
                 else -> Unit
             }
@@ -373,7 +377,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
         RemoveDownloads(batch, cancel = { pending = null }) { delete ->
             pending = null
             removing = true
-            perform("部分记录已改变，请刷新后重试") {
+            perform("未能完成下载操作，请刷新后重试") {
                 val failed = linkedSetOf<TransferKey>()
                 try {
                     // Confirmed keys and operations are immutable. Never consume a newly completed row.
@@ -381,6 +385,8 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                     if (external.isNotEmpty()) failed += withContext(Dispatchers.IO) {
                         manager.removeSelected(external, delete)
                     }
+                    val removed = external.mapTo(hashSetOf()) { it.key } - failed
+                    if (removed.isNotEmpty()) jobs = jobs?.filterNot { it.key in removed }
                     for (record in external) {
                         val key = record.key as? TransferKey.Published ?: continue
                         if (key !in failed) store?.packages?.removed(key.id)
@@ -393,7 +399,8 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                     selected = failed
                     val count = batch.items.size - failed.size
                     feedback.show(when {
-                        failed.isNotEmpty() -> "已处理 " + count + " 项，" + failed.size + " 项已变化或未能移除"
+                        count == 0 -> "未能移除所选项目，请刷新后重试"
+                        failed.isNotEmpty() -> "已处理 $count 项，其余 ${failed.size} 项未能移除"
                         delete -> "已删除 " + batch.complete + " 个文件"
                         else -> "已移除 " + count + " 项下载记录"
                     })
@@ -469,8 +476,13 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                     }
                     if (privateMode) Text("仅显示无痕下载任务。已保存的文件可在系统下载目录查看。", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    if (!privateMode && unavailable.isNotEmpty()) TextButton({ revision++ }) {
-                        Text(unavailable.joinToString("、") + "暂时无法刷新，点按重试")
+                    if (!privateMode && unavailable.isNotEmpty()) Row(
+                        Modifier.fillMaxWidth().padding(horizontal = preferenceGutter),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(unavailable.joinToString("、") + "暂时无法刷新", Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        TextButton({ revision++ }) { Text("重试") }
                     }
                     if (jobs == null || removing) BrowserProgress(Modifier.fillMaxWidth())
                     if (empty) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

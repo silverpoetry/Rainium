@@ -47,7 +47,7 @@ private fun PublishedDownload(id: Long, actions: BrowserActions, modifier: Modif
     var opening by remember { mutableStateOf(false) }
     LaunchedEffect(id) {
         try {
-            name = withContext(Dispatchers.IO) { manager.publishedFile(id).first }
+            name = withContext(Dispatchers.IO) { manager.publishedFile(id).name }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: RuntimeException) { missing = true }
     }

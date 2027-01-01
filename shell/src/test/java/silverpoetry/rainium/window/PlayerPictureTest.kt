@@ -101,6 +101,17 @@ class PlayerPictureTest {
         assertNotNull(pill.idleRequest(0f, 24f))
     }
 
+    @Test fun aBrightCaptionOnDarkVideoDoesNotFlipTheWholeControl() {
+        for (offset in 0..36) {
+            val tone = controlTone { x, y ->
+                assertTrue(x > 0f && x < 1f && y > 0f && y < 1f)
+                if ((y * 180).toInt() in offset until offset + 48) 0xFFFFFF else 0x222222
+            }
+            assertTrue(useWhiteInk(tone, false))
+            assertFalse(useWhiteInk(1f - tone, true))
+        }
+    }
+
     @Test fun pageInkPreservesPolarityAcrossSmallToneChanges() {
         assertTrue(useWhiteInk(.18f, false))
         assertTrue(useWhiteInk(.51f, true))

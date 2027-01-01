@@ -164,7 +164,7 @@ fun BrowserSegments(
         if (LocalLiquidGlass.current && labels.size > 1) {
             IosLiquidGlassNavigationBar(
                 remember(labels) { labels.map { LiquidTab(it) } }, index, onSelect,
-                source.layer, height, modifier,
+                source.layer, modifier = modifier, height = height,
             )
             return
         }

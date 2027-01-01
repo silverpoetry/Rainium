@@ -73,20 +73,20 @@ fun PreferenceScaffold(
                 contentWindowInsets = WindowInsets(0),
                 topBar = {
                     CompositionLocalProvider(LocalHeaderSource provides source) {
-                        ScrollHeader(paper, scrollState.canScrollBackward) {
-                            GlassTopAppBar(
-                                title = title, expandable = large, scrollBehavior = behavior,
-                                defaultWindowInsetsPadding = true,
-                                backdrop = source?.layer, backgroundAlpha = { 0f },
-                                isContentScrolled = scrollState.canScrollBackward,
-                                navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
-                            )
-                        }
+                        GlassTopAppBar(
+                            title = title, expandable = large, scrollBehavior = behavior,
+                            defaultWindowInsetsPadding = true,
+                            backdrop = source?.layer, backgroundAlpha = { 0f },
+                            isContentScrolled = scrollState.canScrollBackward,
+                            navigationIcon = { navigation?.invoke() }, actions = { actions?.invoke() },
+                        )
                     }
                 }
             ) { inset ->
-                Column(Modifier.fillMaxSize().glassSource(source).browserVerticalScroll(scrollState).padding(inset),
-                    horizontalAlignment = Alignment.CenterHorizontally, content = content)
+                HeaderBackdrop(source, paper, inset) { body ->
+                    Column(Modifier.fillMaxSize().then(body).browserVerticalScroll(scrollState).padding(inset),
+                        horizontalAlignment = Alignment.CenterHorizontally, content = content)
+                }
             }
             return@BoxWithConstraints
         }

@@ -41,19 +41,13 @@ internal fun Context.openDownloadedFile(name: String, intent: Intent, choose: Bo
 /** Recheck publication and ownership at tap time, even on a cold notification start. */
 suspend fun BrowserActions.openPublishedFile(context: Context, id: Long, choose: Boolean,
     expectedName: String? = null, current: () -> Boolean) {
-    val (name, intent) = withContext(Dispatchers.IO) { AndroidDownloads(context).publishedFile(id) }
+    val (name, intent, length) = withContext(Dispatchers.IO) { AndroidDownloads(context).publishedFile(id) }
     if (!current()) return
     if (expectedName != null && name != expectedName) return showDownloads()
     if (!choose && name.endsWith(".crx", true)) {
         if (!regularPage) return showDownloads()
         val uri = intent.data ?: return showDownloads()
-        val reference = withContext(Dispatchers.IO) {
-            val item = AndroidDownloads(context).list().firstOrNull {
-                it.key == silverpoetry.rainium.downloads.TransferKey.Published(id)
-            } ?: return@withContext null
-            silverpoetry.rainium.browser.TransferReference.Saved(id, item.length.coerceAtLeast(0))
-        } ?: return showDownloads()
-        if (!current() || !regularPage) return
+        val reference = silverpoetry.rainium.browser.TransferReference.Saved(id, length.coerceAtLeast(0))
         val store = context.applicationContext as? silverpoetry.rainium.platform.ExtensionStore
         installLocalExtension(context, uri, store?.packages?.expectedId(reference))?.let {
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()

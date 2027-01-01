@@ -29,14 +29,25 @@ internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popu
     val displacement = depth * (1.14f + .24f * pull)
     val radius = when {
         clear -> 0.dp
-        popup -> if (strong) 24.dp else 14.dp
-        strong -> 14.dp
-        else -> 7.dp
+        popup -> if (strong) 16.dp else 10.dp
+        strong -> 6.dp
+        else -> 3.5.dp
     }.toPx()
     padding = maxOf(padding, displacement * 1.18f + radius)
     // Read the padded, downsampled scene directly. A prior RenderEffect can
     // return transparent texels outside its clip when the next effect bends UVs.
-    if (radius > 0f) downscaleFactor = maxOf(1f, minOf(3.dp.toPx(), radius * .34f))
+    // Bound the texel pitch in physical pixels as well as dp. The clear
+    // contour must not inherit the low resolution of a large blur kernel.
+    if (radius > 0f) {
+        // The wider kernel also needs a wider texel: a sparse ring of
+        // samples at full resolution produces repeated strokes on text.
+        val pitch = when {
+            popup -> 3.dp.toPx()
+            strong -> minOf(2.dp.toPx(), 6f)
+            else -> minOf(1.dp.toPx(), 2.5f)
+        }
+        downscaleFactor = maxOf(1f, minOf(pitch, radius * .34f))
+    }
     lens(depth, displacement, dark, radius)
 }
 

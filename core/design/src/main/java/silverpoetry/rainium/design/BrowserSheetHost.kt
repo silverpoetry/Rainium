@@ -105,14 +105,13 @@ internal fun BrowserSheetHost(
             // rows and the sampled header together, including during a fling.
             foregroundSurface = { Modifier.squircleClip(SheetCorner, SheetCorner, 0.dp, 0.dp) },
             overlayHeader = overlay,
-            bodyModifier = { Modifier.glassSource(source) },
-            headerBackground = { _, measuredHeight ->
-                if (overlay) HeaderFade(paper, scrolled, measuredHeight = measuredHeight)
-            },
+            headerBackground = { _, _ -> },
             headerBottomContent = {
                 if (standard) SheetTitle(title, source, scrolled && overlay, enabled, close)
             },
-            content = body,
+            content = { inset ->
+                HeaderBackdrop(source, paper, inset) { layer -> Box(layer) { body(inset) } }
+            },
         )
     } else {
         val state = rememberModalBottomSheetState(skipPartiallyExpanded = true,

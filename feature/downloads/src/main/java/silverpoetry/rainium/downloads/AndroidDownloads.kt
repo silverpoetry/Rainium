@@ -66,21 +66,17 @@ class AndroidDownloads(context: Context) {
         return AutoCloseable { resolver.unregisterContentObserver(observer) }
     }
 
-    /** Fresh reads for operations must fail closed. Only the list may retain a
-     * previous provider's snapshot during a transient binder or permission error. */
-    fun list() = readAll(null).rows
-    fun snapshot(last: List<Transfer>) = readAll(last)
-
-    private fun readAll(last: List<Transfer>?): DownloadSnapshot {
+    /** Only the displayed list may retain a previous provider snapshot. */
+    fun snapshot(last: List<Transfer>): DownloadSnapshot {
         val missing = mutableListOf<String>()
         fun source(name: String, owns: (TransferKey) -> Boolean, query: () -> List<Transfer>): List<Transfer> =
             try { query() } catch (failure: RuntimeException) {
-                if (last == null || failure is java.util.concurrent.CancellationException) throw failure
+                if (failure is java.util.concurrent.CancellationException) throw failure
                 missing += name
                 last.filter { owns(it.key) }
             }
-        val system = source("系统下载", { it is TransferKey.SystemJob }, ::systemJobs)
-        val media = source("已保存文件", { it is TransferKey.Published }, ::publishedFiles)
+        val system = source("系统下载", { it is TransferKey.SystemJob }) { systemJobs() }
+        val media = source("已保存文件", { it is TransferKey.Published }) { publishedFiles() }
         val legacy = source("旧版记录", { it is TransferKey.Previous }, previous::list)
         val skipped = cleared.all.keys
         // Deduplicate before applying hidden-row preferences, including after a refresh.
@@ -88,8 +84,12 @@ class AndroidDownloads(context: Context) {
         return DownloadSnapshot(rows.filterNot { it.recordId() in skipped }.sortedByDescending(Transfer::modifiedMillis), missing)
     }
 
-    private fun systemJobs(): List<Transfer> = buildList {
-        checkNotNull(service.query(DownloadManager.Query())).use { cursor ->
+    private fun systemJobs(ids: List<Long>? = null): List<Transfer> = buildList {
+        val query = DownloadManager.Query()
+        if (ids != null) query.setFilterById(*ids.toLongArray())
+        checkNotNull(service.query(query)).use { cursor ->
+            // Empty vendor cursors may omit the projection entirely.
+            if (!cursor.moveToFirst()) return@use
             val id = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
             val title = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
             val state = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
@@ -97,8 +97,8 @@ class AndroidDownloads(context: Context) {
             val done = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
             val size = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
             val modified = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP)
-            val media = cursor.getColumnIndex("mediaprovider_uri")
-            while (cursor.moveToNext()) {
+            val media = runCatching { cursor.getColumnIndex("mediaprovider_uri") }.getOrDefault(-1)
+            do {
                 val status = when (cursor.getInt(state)) {
                     DownloadManager.STATUS_SUCCESSFUL -> TransferState.COMPLETE
                     DownloadManager.STATUS_FAILED -> TransferState.FAILED
@@ -115,15 +115,17 @@ class AndroidDownloads(context: Context) {
                 add(Transfer(TransferKey.SystemJob(cursor.getLong(id)), cursor.getString(title).orEmpty(),
                     status, cursor.getLong(done), cursor.getLong(size), cursor.getLong(modified),
                     issue = reasonCode?.let { systemIssue(status, it) }, mediaId = mediaId))
-            }
+            } while (cursor.moveToNext())
         }
     }
 
-    private fun publishedFiles(): List<Transfer> = buildList {
+    private fun publishedFiles(ids: List<Long>? = null): List<Transfer> = buildList {
         if (Build.VERSION.SDK_INT >= 29) {
             val fields = arrayOf("_id", "_display_name", "_size", "date_modified", "relative_path")
+            val filter = if (ids == null) "" else " AND _id IN (" + ids.joinToString(",") { "?" } + ")"
+            val args = arrayOf(app.packageName) + ids.orEmpty().map { it.toString() }
             checkNotNull(resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, fields,
-                "owner_package_name=? AND is_pending=0", arrayOf(app.packageName), null)).use { rows ->
+                "owner_package_name=? AND is_pending=0" + filter, args, null)).use { rows ->
                 while (rows.moveToNext()) {
                     val id = rows.getLong(0)
                     val size = rows.getLong(2)
@@ -134,17 +136,17 @@ class AndroidDownloads(context: Context) {
         }
     }
 
-    private fun readable(key: TransferKey, displayName: ((String) -> Unit)? = null): Pair<Uri, String> {
+    private fun readable(key: TransferKey, publication: ((String, Long) -> Unit)? = null): Pair<Uri, String> {
         val uri = when (key) {
             is TransferKey.Previous -> return previous.access(key)
             is TransferKey.SystemJob -> checkNotNull(service.getUriForDownloadedFile(key.id))
             is TransferKey.Published -> {
                 if (Build.VERSION.SDK_INT < 29) error("Published downloads require API 29")
                 val target = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, key.id)
-                checkNotNull(resolver.query(target, arrayOf("_id", MediaStore.MediaColumns.DISPLAY_NAME),
+                checkNotNull(resolver.query(target, arrayOf("_id", MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE),
                     "owner_package_name=? AND is_pending=0", arrayOf(app.packageName), null)).use {
                     check(it.moveToFirst())
-                    displayName?.invoke(fileLabel(checkNotNull(it.getString(1))))
+                    publication?.invoke(fileLabel(checkNotNull(it.getString(1))), it.getLong(2))
                 }
                 target
             }
@@ -160,11 +162,17 @@ class AndroidDownloads(context: Context) {
 
     fun unlink(item: Transfer) = previous.remove(item, keepRecord = true)
 
-    /** Resolve the name and owner together, including on the actual click. */
-    fun publishedFile(id: Long): Pair<String, Intent> {
+    data class PublishedFile(val name: String, val intent: Intent, val length: Long)
+
+    /** Resolve metadata and ownership together, even on a cold notification start. */
+    fun publishedFile(id: Long): PublishedFile {
         var name: String? = null
-        val content = readable(TransferKey.Published(id)) { name = it }
-        return checkNotNull(name) to viewIntent(content)
+        var length = 0L
+        val content = readable(TransferKey.Published(id)) { label, size ->
+            name = label
+            length = size
+        }
+        return PublishedFile(checkNotNull(name), viewIntent(content), length)
     }
 
     internal fun previewUri(key: TransferKey): Uri {
@@ -207,19 +215,19 @@ class AndroidDownloads(context: Context) {
         }
     }
 
-    /** Remove a row without deleting a public file. Only opaque IDs and the row's generation are kept. */
     fun hide(item: Transfer) {
-        check(!item.active && item.key !is TransferKey.Browser)
-        if (item.key is TransferKey.Previous) return previous.remove(item, keepRecord = false)
-        check(cleared.edit().putBoolean(item.recordId(), true).commit())
+        check(!item.active)
+        check(removeSelected(listOf(item), deleteFiles = false).isEmpty())
     }
 
-    /** Recheck after the user acts on a potentially stale row. Never call remove() on a
-     * finished download because Android would then remove its published file as well. */
     fun cancel(item: Transfer) {
-        val key = item.key as? TransferKey.SystemJob ?: error("No system task")
-        check(item.active)
-        cancelCurrent(key)
+        check(item.active && item.key is TransferKey.SystemJob)
+        check(removeSelected(listOf(item), deleteFiles = false).isEmpty())
+    }
+
+    fun delete(item: Transfer) {
+        check(item.state == TransferState.COMPLETE && item.key !is TransferKey.Previous)
+        check(removeSelected(listOf(item), deleteFiles = true).isEmpty())
     }
 
     private fun remove(job: TransferKey.SystemJob) { check(service.remove(job.id) == 1) }
@@ -249,16 +257,15 @@ class AndroidDownloads(context: Context) {
         }
     }
 
-    /** One provider scan and one durable edit per batch. Revalidate each item at the time of deletion. */
+    /** A failed source cannot authorize a deletion or block unrelated transfers. */
     fun removeSelected(items: List<Transfer>, deleteFiles: Boolean): Set<TransferKey> {
         val selection = TransferSelection(items)
         require(selection.items.none { it.key is TransferKey.Browser })
-        val current = list().associateBy { it.key }
+        val current = selection.verifiedKeys(::systemJobs, ::publishedFiles, previous::list)
         val failed = linkedSetOf<TransferKey>()
         val hide = mutableListOf<Transfer>()
         for (item in selection.items) {
-            val actual = current[item.key]
-            if (actual == null || !item.matchesForRemoval(actual)) {
+            if (item.key !in current || cleared.contains(item.recordId())) {
                 failed += item.key
                 continue
             }
@@ -269,6 +276,8 @@ class AndroidDownloads(context: Context) {
                     item.state == TransferState.COMPLETE && deleteFiles -> deleteCurrent(item)
                     else -> hide.add(item)
                 }
+            } catch (cancelled: java.util.concurrent.CancellationException) {
+                throw cancelled
             } catch (_: RuntimeException) {
                 failed += item.key
             }
@@ -294,13 +303,6 @@ class AndroidDownloads(context: Context) {
                 status == DownloadManager.STATUS_RUNNING)
         }
         remove(key)
-    }
-
-    fun delete(item: Transfer) {
-        // Recheck identity after confirmation, since the provider may have replaced the row.
-        check(item.state == TransferState.COMPLETE)
-        check(list().any { item.matchesForRemoval(it) })
-        deleteCurrent(item)
     }
 
     private fun deleteCurrent(item: Transfer) {

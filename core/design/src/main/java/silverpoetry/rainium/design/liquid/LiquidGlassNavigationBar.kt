@@ -185,8 +185,8 @@ internal fun IosLiquidGlassNavigationBar(
     selectedIndex: Int,
     onItemClick: (Int) -> Unit,
     backdrop: LayerBackdrop,
-    height: Dp = 64.dp,
     modifier: Modifier = Modifier,
+    height: Dp = 64.dp,
 ) {
     val isDark = MiuixTheme.colorScheme.surface.luminance() < .5f
     val thumbHeight = height - 8.dp
