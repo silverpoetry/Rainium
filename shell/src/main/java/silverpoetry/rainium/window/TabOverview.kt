@@ -292,7 +292,9 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
             drawRect(paper, live.topLeft, live.size, alpha = cardOpacity(progress.value, bitmap != null, home = false))
         }
         val safe = WindowInsets.safeDrawing
-        val contentInsets = if (floating) safe.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom) else safe
+        val bottomInset = safe.asPaddingValues().calculateBottomPadding()
+        val contentInsets = if (floating) safe.only(WindowInsetsSides.Horizontal)
+            else safe.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
         val topInset = if (floating) safe.asPaddingValues().calculateTopPadding() else 0.dp
         Box(Modifier.fillMaxSize().graphicsLayer {
             alpha = when {
@@ -357,7 +359,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                     searching -> 82.dp
                     else -> 72.dp
                 }
-                val bottomSpace = when {
+                val bottomSpace = bottomInset + when {
                     !floating -> 110.dp
                     upper || searching || selecting -> 24.dp
                     else -> 82.dp
@@ -450,7 +452,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                                 text = { Text(addLabel, Modifier.clearAndSetSemantics {}) },
                                 icon = { Icon(painterResource(Glyphs.drawable.ic_add), null) },
                                 onClick = { leave(null, create = true) },
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = bottomInset).padding(20.dp)
                                     .semantics { contentDescription = addLabel })
                         }
                     }
@@ -458,7 +460,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                 CompositionLocalProvider(LocalGlassSource provides source) {
                     if (!recent && !selecting && mode == BrowsingMode.REGULAR) {
                         TabUndo(actions, Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp)
-                            .padding(bottom = if (floating) bottomSpace else 94.dp).widthIn(max = 480.dp))
+                            .padding(bottom = if (floating) bottomSpace else bottomInset + 94.dp).widthIn(max = 480.dp))
                     }
                     if (floating) {
                         // Only the controls are inset. Let scrolling cards and shadows
@@ -467,7 +469,7 @@ internal fun TabOverview(browser: BrowserViewport, state: WindowState, actions: 
                         val entering = if (liveHome) Modifier.graphicsLayer {
                             alpha = ((progress.value - .14f) / .32f).coerceIn(0f, 1f)
                         } else Modifier
-                        Box(Modifier.matchParentSize().then(entering).windowInsetsPadding(safe.only(WindowInsetsSides.Top))) {
+                        Box(Modifier.matchParentSize().then(entering).windowInsetsPadding(safe.only(WindowInsetsSides.Vertical))) {
                             OverviewChrome(upper, groups, mode.ordinal, { actions.showTabGroup(BrowsingMode.entries[it]) },
                                 addLabel, { leave(null, create = true) }, openRecent.takeIf { closed.isNotEmpty() },
                                 done = {

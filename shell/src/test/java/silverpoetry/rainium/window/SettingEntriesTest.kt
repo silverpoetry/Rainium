@@ -18,7 +18,7 @@ class SettingEntriesTest {
 
     @Test fun navigationAndDownloaderSettingsAreSearchableInBothLayouts() {
         for (tablet in listOf(false, true)) {
-            for (term in listOf("上滑快捷方式", "液态玻璃", "折射", "主页编辑按钮", "从底部排列标签页", "单手操作")) {
+            for (term in listOf("上滑快捷方式", "液态玻璃", "折射", "柔光", "玻璃模糊程度", "通透", "主页编辑按钮", "从底部排列标签页", "单手操作")) {
                 assertTrue(term, SettingPage.BARS.matches(term, tablet))
             }
             for (query in listOf("保存前确认文件来源", "下载后再次确认", "确认保存", "保存安装包前再次确认", "文件类型")) {
@@ -59,7 +59,8 @@ class SettingEntriesTest {
 
     @Test fun everyPreferenceHasExactlyOneDestination() {
         val entries = settingsByPage.values.flatten()
-        val exposed = Option.entries.toSet() - setOf(Option.WEB_VIBRATION, Option.DETAILS, Option.ARTWORK)
+        val exposed = Option.entries.toSet() - setOf(Option.WEB_VIBRATION, Option.DETAILS, Option.ARTWORK,
+            Option.STRONG_GLASS_BLUR) // Legacy boolean, now read only for migration.
         assertEquals(exposed.size, entries.size)
         assertEquals(exposed, entries.map { it.key }.toSet())
         assertEquals(Option.entries.size, Option.entries.distinctBy { it.key }.size)

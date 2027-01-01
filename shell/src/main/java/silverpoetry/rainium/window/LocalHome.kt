@@ -217,8 +217,8 @@ private fun HomeCapsule(modifier: Modifier, privateMode: Boolean, content: @Comp
                 }
             }
         }
-        FloatingSurface(modifier.then(sample), if (privateMode) colors.surfaceContainerHigh else colors.surface) {
-            CompositionLocalProvider(LocalContentColor provides ink) {
+        CompositionLocalProvider(LocalWallpaperInk provides ink, LocalContentColor provides ink) {
+            FloatingSurface(modifier.then(sample), if (privateMode) colors.surfaceContainerHigh else colors.surface) {
                 Box(Modifier.clip(CircleShape), contentAlignment = Alignment.Center) { content() }
             }
         }

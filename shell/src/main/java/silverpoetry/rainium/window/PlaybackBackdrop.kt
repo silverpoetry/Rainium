@@ -13,9 +13,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.suspendCancellableCoroutine
 import silverpoetry.rainium.design.GlassSource
 import silverpoetry.rainium.design.glassSource
 import silverpoetry.rainium.design.rememberGlassSource
@@ -66,23 +64,12 @@ internal fun documentBackdrop(player: VideoPresentation, picture: Picture, frame
                 snapshotFlow { frames.value?.let { if (it.paused || it.waiting) it.position else -1 } }
                     .collectLatest { position ->
                         if (position == null) return@collectLatest
-                        var misses = 0
-                        do {
-                            val frame = suspendCancellableCoroutine<Bitmap?> { pending ->
-                                player.readBackdrop { result ->
-                                    pending.resume(result) { _, undelivered, _ -> undelivered?.recycle() }
-                                }
-                            }
-                            if (frame != null) {
-                                image = frame.asImageBitmap()
-                                misses = 0
-                                if (position >= 0) break
-                            } else if (++misses >= 3) {
-                                image = null
-                                break
-                            }
-                            delay(150L)
-                        } while (true)
+                        samplePlayback(still = position >= 0, read = {
+                            awaitBackdropCopy(Bitmap::recycle, request = player::readBackdrop)
+                        }) { frame ->
+                            frame.prepareToDraw()
+                            image = frame.asImageBitmap()
+                        }
                     }
             } finally {
                 image = null

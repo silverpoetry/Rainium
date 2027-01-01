@@ -171,9 +171,17 @@ internal class SourceMedia(
         return object : VideoPresentation {
             override val output = layer.view
             override fun readBackdrop(done: (android.graphics.Bitmap?) -> Unit) {
-                if (closed || !active || current?.token != video.token) return done(null)
+                // A resumed window can be active before its new surface has bound.
+                // Never let an old frame finish the single read for a paused video.
+                val revision = surfaceRevision
+                fun valid() = !closed && active && current?.token == video.token &&
+                    boundRevision == revision && surfaceRevision == revision
+                if (!valid()) return done(null)
                 layer.readBackdrop { image ->
-                    done(image.takeIf { active && !closed && current?.token == video.token })
+                    if (valid()) done(image) else {
+                        image?.recycle()
+                        done(null)
+                    }
                 }
             }
             private var closed = false

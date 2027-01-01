@@ -6,6 +6,7 @@ import silverpoetry.rainium.browser.BackupSection
 import silverpoetry.rainium.browser.HomeLayout
 import silverpoetry.rainium.browser.pictureKeys
 import silverpoetry.rainium.browser.BrowserOption
+import silverpoetry.rainium.browser.GlassSoftness
 import silverpoetry.rainium.browser.ToolbarKind
 import silverpoetry.rainium.search.iconKey
 import java.io.*
@@ -62,7 +63,7 @@ internal class RestorePoint(
             for (key in affected) {
                 out.writeUTF(key)
                 val bytes = if (key == OPTIONS) {
-                    ProfilePayload.optionBytes(BrowserOption.snapshot(preferences.all, includeDefaults = false))
+                    ProfilePayload.optionBytes(SavedOptions.snapshot(preferences.all, includeDefaults = false))
                 } else {
                     val file = resolve(key)
                     if (file.exists() && (!file.isFile || file.length() > remaining)) throw IOException("Cannot snapshot preferences")
@@ -139,10 +140,15 @@ internal class RestorePoint(
         forget()
     }
 
-    fun commitOptions(options: Map<BrowserOption, Boolean>, replace: Boolean = false) {
+    fun commitOptions(options: SavedOptions, replace: Boolean = false) {
         val changes = preferences.edit()
         if (replace) BrowserOption.entries.forEach { changes.remove(it.key) }
-        options.forEach { (key, enabled) -> changes.putBoolean(key.key, enabled) }
+        if (replace || BrowserOption.STRONG_GLASS_BLUR in options.flags) changes.remove(GlassSoftness.KEY)
+        options.flags.forEach { (key, enabled) -> changes.putBoolean(key.key, enabled) }
+        options.softness?.let {
+            changes.putInt(GlassSoftness.KEY, it)
+            if (!replace) changes.remove(BrowserOption.STRONG_GLASS_BLUR.key)
+        }
         // This is the IO transaction, so the disk result is required before committing the database.
         if (!changes.commit()) throw IOException("Preferences write failed")
     }

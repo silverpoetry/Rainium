@@ -17,12 +17,12 @@ import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
 @Composable
 @OptIn(InternalGraphicsResourceApi::class)
 fun WebRailBackground(source: GlassSource, paper: Color, modifier: Modifier) {
-    val strong = LocalStrongGlassBlur.current
+    val softness = if (LocalLiquidGlass.current) LocalGlassSoftness.current else null
     Spacer(modifier.drawBackdrop(
         backdrop = source.layer,
         shape = { RectangleShape },
         effects = {
-            progressiveBlur((if (strong) 23.dp else 15.dp).toPx(), gradient = WebRamp)
+            progressiveBlur((softness?.let { 8f + glassBlurDp(it) * 1.2f } ?: 15f).dp.toPx(), gradient = WebRamp)
             val height = size.height.coerceAtLeast(1f)
             val fade = 72.dp.toPx().coerceIn(1f, height)
             val slope = downscaleFactor.coerceAtLeast(1f) / fade

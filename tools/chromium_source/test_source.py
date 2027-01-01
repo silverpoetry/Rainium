@@ -227,10 +227,13 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(shader.count("uniform shader "), 1)
         self.assertEqual(shader.count("content.eval("), 1)
         self.assertNotIn("edgeDiffuse", shader)
-        self.assertIn("strength * depth * t * (1.0 - smoothstep(0.0, 1.0, t))", shader)
+        self.assertIn("strength * depth * t * bend", shader)
+        self.assertIn("shoulder / (shoulder + 0.52 * t * t)", shader)
+        self.assertNotIn("onDrawSurface", liquid)
+        self.assertIn("glassBlurDp(softness, popup)", base)
         # In units of rim depth, every sample stays between the original
         # point and the physical contour. No folds as the finger lifts.
-        coefficients = re.search(r"val strength = ([0-9.]+)f \+ ([0-9.]+)f \* pull.coerceIn\(0f, 1f\)", base)
+        coefficients = re.search(r"val strength = ([0-9.]+)f \+ ([0-9.]+)f \* press", base)
         self.assertIsNotNone(coefficients)
         initial, gain = map(float, coefficients.groups())
         for pull in (0, 0.5, 1):
@@ -238,7 +241,8 @@ class SourceTests(unittest.TestCase):
             previous = -1
             for i in range(1001):
                 t = i / 1000
-                sample = t - strength * t * (1 - t * t * (3 - 2 * t))
+                shoulder = (1 - t) ** 2
+                sample = t - strength * t * shoulder / (shoulder + .52 * t * t)
                 self.assertGreater(sample, previous)
                 self.assertTrue(0 <= sample <= t)
                 previous = sample
@@ -1250,6 +1254,9 @@ bool ChromeDownloadManagerDelegate::
         self.assertIn("playingOutput = layer.takeIf { frame?.paused == false }", media)
         self.assertIn("if (playingOutput === layer) playingOutput = null", media)
         self.assertIn("mPage == page && !mClosed && mAttached && !mTab.isOffTheRecord()", surface)
+        self.assertNotIn("mSampling", surface)
+        self.assertIn("sample != mSampleId", surface)
+        self.assertIn("boundRevision == revision && surfaceRevision == revision", media)
         self.assertIn("mHost.presentsVideo(mAttached)", activity)
         self.assertIn("mediaStoppedPlaying(int id) { finishPlayback(); }", activity)
         self.assertIn("mPlayingDocument.observe(null)", activity)

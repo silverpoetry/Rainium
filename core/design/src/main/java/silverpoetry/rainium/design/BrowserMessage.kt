@@ -89,6 +89,10 @@ fun FeedbackSurface(modifier: Modifier, content: @Composable () -> Unit) {
     val source = LocalGlassSource.current
     if (Build.VERSION.SDK_INT >= 33 && LocalMiuix.current && source != null) {
         CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+            if (LocalLiquidGlass.current) {
+                Box(modifier.browserGlass(RoundedCornerShape(24.dp))) { content() }
+                return@CompositionLocalProvider
+            }
             GlassFloatingToolbar(modifier = modifier, backdrop = source.layer, cornerRadius = 24.dp,
                 outSidePadding = PaddingValues(0.dp), material = GlassNavigationBarDefaults.material(),
                 fill = colors.surface, shadow = null) {

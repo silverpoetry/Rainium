@@ -46,7 +46,7 @@ internal fun LicensePage(actions: BrowserActions, back: (() -> Unit)?, close: ()
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize().scrollSemantics(list), state = list,
                 contentPadding = PaddingValues(start = preferenceGutter, end = preferenceGutter,
-                    top = inset.calculateTopPadding() + 16.dp, bottom = 16.dp),
+                    top = inset.calculateTopPadding() + 16.dp, bottom = inset.calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 item {
                     SettingsGroup("浏览器内核") {

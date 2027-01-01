@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import silverpoetry.rainium.browser.BrowserWindow
 import silverpoetry.rainium.browser.VideoAction
 import silverpoetry.rainium.browser.StartPage
+import silverpoetry.rainium.browser.GlassSoftness
 import silverpoetry.rainium.browser.PageReading
 import silverpoetry.rainium.browser.VideoPreferences
 
@@ -17,6 +18,19 @@ internal typealias Option = silverpoetry.rainium.browser.BrowserOption
 internal class BrowserPreferences(private val browser: BrowserWindow, private val store: SharedPreferences?) {
     private fun read() = Option.snapshot(store?.all.orEmpty())
     private var values by mutableStateOf(read())
+
+    var glassSoftness by mutableStateOf(GlassSoftness.read(store?.all.orEmpty()))
+        private set
+
+    fun chooseGlassSoftness(percent: Int) {
+        val next = percent.coerceIn(0, 100)
+        if (next == glassSoftness) return
+        store?.edit {
+            putInt(GlassSoftness.KEY, next)
+            remove(Option.STRONG_GLASS_BLUR.key)
+        }
+        glassSoftness = next
+    }
 
     var startPage by mutableStateOf(StartPage.read(store?.all?.get(StartPage.KEY)))
         private set
@@ -66,6 +80,7 @@ internal class BrowserPreferences(private val browser: BrowserWindow, private va
     init { applyDefaults() }
     fun reload() {
         values = read()
+        glassSoftness = GlassSoftness.read(store?.all.orEmpty())
         startPage = StartPage.read(store?.all?.get(StartPage.KEY))
         holdRate = readRate()
         tools = VideoToolbar.read(store?.all.orEmpty())

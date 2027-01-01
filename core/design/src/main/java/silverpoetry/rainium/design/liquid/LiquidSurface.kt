@@ -13,7 +13,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.dp
-import silverpoetry.rainium.design.LocalStrongGlassBlur
+import silverpoetry.rainium.design.LocalGlassSoftness
+import silverpoetry.rainium.design.glassBlurDp
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.blur
@@ -24,24 +25,20 @@ import kotlin.math.abs
 
 // Shared by floating controls and moving indicators. Only material density,
 // ink contrast and interaction vary. Never lens an already refracted layer.
-internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popup: Boolean = false,
-    pull: Float = 0f, clear: Boolean = false) {
-    val depth = minOf(13.dp.toPx(), size.minDimension * .29f)
-    val strength = .76f + .18f * pull.coerceIn(0f, 1f)
-    val radius = when {
-        clear -> 0.dp
-        popup -> if (strong) 14.dp else 9.dp
-        strong -> 3.8.dp
-        else -> 1.8.dp
-    }.toPx()
+internal fun BackdropEffectScope.liquidBase(softness: Float, dark: Boolean, popup: Boolean = false,
+    pull: Float = 0f, lensOnly: Boolean = false) {
+    val press = pull.coerceIn(0f, 1f)
+    val depth = minOf((15f + 2f * press).dp.toPx(), size.minDimension * (.34f + .035f * press))
+    val strength = .88f + .085f * press
+    val radius = glassBlurDp(softness, popup).dp.toPx()
     // Filter the source before bending it. The rim and the centre must
     // address the same texels, even when the control straddles the screen.
     padding = maxOf(padding, 1.5f * radius)
     if (radius > 0f) blur(radius)
-    lens(depth, strength, dark, clear)
+    lens(depth, strength, dark, lensOnly, popup)
 }
 
-internal const val glassRimAlpha = .36f
+internal const val glassRimAlpha = .47f
 
 internal fun glassFloatShadow(dark: Boolean) = Shadow(
     radius = 8.dp, color = Color.Black, alpha = if (dark) .16f else .075f,
@@ -56,19 +53,10 @@ internal fun Modifier.liquidSurface(
     shadow: Boolean = true,
     lightContent: Boolean = false,
 ): Modifier {
-    val clear = !lightContent && !popup && LocalWallpaperInk.current != null
-    val strong = LocalStrongGlassBlur.current
+    val softness = LocalGlassSoftness.current
     val scheme = MiuixTheme.colorScheme
-    val foreground = LocalPageInk.current?.takeUnless { popup }
+    val foreground = (LocalWallpaperInk.current ?: LocalPageInk.current)?.takeUnless { popup }
     val dark = lightContent || (foreground?.let { it.luminance() > .5f } ?: (scheme.surface.luminance() < .5f))
-    // Preserve the colour of the underlying material. A dense menu can need
-    // extra separation. A floating tool should not carry a fixed pale wash.
-    val tint = when {
-        popup && lightContent -> scheme.surface.copy(alpha = .56f)
-        popup -> (if (dark) scheme.surfaceContainer else scheme.surface).copy(alpha = .69f)
-        lightContent -> Color(0xFF303136).copy(alpha = .14f)
-        else -> Color.Transparent
-    }
     val stroke = rememberGravityRotatedStroke(iosIndicatorSpecular, -45f)
     val elevation = if (shadow) Modifier.dropShadow(shape, glassFloatShadow(dark)) else Modifier
     val feedback = if (popup) Modifier else {
@@ -79,9 +67,8 @@ internal fun Modifier.liquidSurface(
     return then(elevation).drawBackdrop(
         backdrop = backdrop, shape = { shape },
         effects = {
-            liquidBase(strong, dark, popup, abs(drag?.invoke() ?: 0f).coerceIn(0f, 1f), clear)
+            liquidBase(softness, dark, popup, abs(drag?.invoke() ?: 0f))
         },
-        onDrawSurface = { if (tint.alpha > 0f) drawRect(tint) },
         onDrawFront = { drawEdgeStroke(shape, stroke.value, alpha = if (popup) .75f else glassRimAlpha) },
     ).then(feedback)
 }

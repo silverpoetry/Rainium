@@ -509,7 +509,7 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                     val groups = remember(rows) { rows.groupBy { it.state == TransferState.COMPLETE } }
                     LazyColumn(
                         Modifier.widthIn(max = 744.dp).fillMaxSize().scrollSemantics(transfers), state = transfers,
-                        contentPadding = PaddingValues(top = inset.calculateTopPadding(), bottom = 24.dp),
+                        contentPadding = PaddingValues(top = inset.calculateTopPadding(), bottom = inset.calculateBottomPadding() + 24.dp),
                     ) {
                         if (awaiting.isNotEmpty()) {
                             item("pending-files", contentType = "section") {

@@ -47,8 +47,10 @@ fun PreferenceScaffold(
     val scrolled = isContentScrolled()
     val currentScroll by rememberUpdatedState(isContentScrolled)
     val safe = WindowInsets.safeDrawing
-    BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(
-        safe.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
+    // A scroll viewport must reach the bottom of the window. Reserve space
+    // inside its last item instead, including the IME when it is visible.
+    val bottom = safe.only(WindowInsetsSides.Bottom)
+    BoxWithConstraints(modifier.fillMaxSize().windowInsetsPadding(safe.only(WindowInsetsSides.Horizontal))) {
         val density = LocalDensity.current
         val usable = maxHeight - with(density) { safe.getTop(this).toDp() }
         val large = expand && maxWidth >= 326.dp && usable >= 490.dp && density.fontScale <= 1.36f
@@ -74,7 +76,7 @@ fun PreferenceScaffold(
             Scaffold(
                 modifier = frame, containerColor = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                contentWindowInsets = WindowInsets(0),
+                contentWindowInsets = bottom,
                 topBar = {
                     CompositionLocalProvider(LocalHeaderRaised provides scrolled) {
                         GlassTopAppBar(
@@ -97,7 +99,7 @@ fun PreferenceScaffold(
                 materialBar()
                 pinnedContent()
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
-                    content(PaddingValues())
+                    content(bottom.asPaddingValues())
                 }
             }
         }

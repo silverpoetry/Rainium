@@ -92,9 +92,9 @@ internal fun InterfacePreferences(
                 options.set(Option.LIQUID_BAR, it)
             }
             if (glassReady && options[Option.DOCK_BLUR] && options[Option.LIQUID_BAR]) {
-                SettingPair("玻璃模糊程度", "轻柔", "较强", options[Option.STRONG_GLASS_BLUR]) {
-                    options.set(Option.STRONG_GLASS_BLUR, it)
-                }
+                silverpoetry.rainium.design.GlassSoftnessSlider(
+                    options.glassSoftness, !writing, options::chooseGlassSoftness,
+                )
             }
         }
     }

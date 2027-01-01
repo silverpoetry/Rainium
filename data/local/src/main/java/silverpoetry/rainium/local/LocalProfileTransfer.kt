@@ -32,6 +32,7 @@ class LocalProfileTransfer(
                 val keys = BrowserOption.entries.filter { it.resetGroup == group }
                 val change = options.edit()
                 keys.forEach { change.remove(it.key) }
+                if (group == ResetGroup.APPEARANCE) change.remove(GlassSoftness.KEY)
                 if (group == ResetGroup.WEB) change.remove(StartPage.KEY).remove(silverpoetry.rainium.browser.PageReading.MANUAL_ZOOM)
                 if (group == ResetGroup.VIDEO) {
                     change.remove(VideoPreferences.HOLD_RATE).remove(VideoPreferences.TOOLS)
@@ -103,7 +104,7 @@ class LocalProfileTransfer(
         return TransferSummary(snapshot.describe())
     }
 
-    private fun readOptions() = BrowserOption.snapshot(options.all)
+    private fun readOptions() = SavedOptions.snapshot(options.all)
 
     override suspend fun preview(input: InputStream): ImportPlan {
         val snapshot = ProfilePayload.decode(TransferZip.read(input, staging))

@@ -3000,7 +3000,7 @@ static void JNI_TabContentManager_ReadVideoBackdrop(
           },
           std::move(callback)));
   request->set_area(gfx::Rect(width, height));
-  request->SetUniformScaleRatio(longest, std::min(longest, 224));
+  request->SetUniformScaleRatio(longest, std::min(longest, 384));
   compositor->RequestCopyOfOutputOnRootLayer(std::move(request));
 }
 

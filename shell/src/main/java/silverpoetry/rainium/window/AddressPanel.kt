@@ -82,7 +82,7 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
     source: InputSource, bookmarks: Bookmarks?, options: BrowserPreferences, anchorY: Float?, sharedText: String?,
     wide: Boolean, addressSlot: androidx.compose.ui.geometry.Rect?,
     navigate: (String) -> Boolean, close: () -> Unit, floating: Boolean, focusWidthDp: Int?,
-    toolbarGlass: GlassSource?, settingsOpen: Boolean, openSettings: (() -> Unit)?, paneOriginX: Float) {
+    toolbarGlass: GlassSource?, fieldInk: Color?, settingsOpen: Boolean, openSettings: (() -> Unit)?, paneOriginX: Float) {
     val keyboard = LocalSoftwareKeyboardController.current
     val manager = LocalFocusManager.current
     val address = remember { sharedText ?: state.failedInitialAddress ?: if (state.home) "" else state.address }
@@ -186,6 +186,7 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
     val home = source == InputSource.HOME && floating && addressSlot != null
     val hasGlass = LocalGlassSource.current != null
     val capsule = (floating || wide) && hasGlass
+    val inputInk = fieldInk?.takeIf { floating && toolbarGlass != null } ?: colors.onSurface
     val fieldFill = if (floating && wide) colors.tabletControl else colors.surface
     // IME insets are window-relative. A pane that ends above the keyboard
     // must not lose the height of a second, nonexistent keyboard.
@@ -197,7 +198,14 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
         if (it.key != Key.Escape || it.type != KeyEventType.KeyDown) false
         else { dismiss(); true }
     }) {
-        val shade = when { wide && floating -> .045f; hasGlass -> .16f; wide -> .20f; floating -> .26f; else -> .36f }
+        val shade = when {
+            floating && toolbarGlass != null && silverpoetry.rainium.design.LocalLiquidGlass.current -> 0f
+            wide && floating -> .045f
+            hasGlass -> .16f
+            wide -> .20f
+            floating -> .26f
+            else -> .36f
+        }
         // A popup can receive its full-page backdrop after the first frame.
         // Changing the material must not restart the editor's appearance.
         val reveal by androidx.compose.animation.core.animateFloatAsState(
@@ -335,14 +343,14 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
                                         modifier = Modifier.weight(1f).focusRequester(focus).semantics {
                                             if (error.isNotBlank()) describeError(error)
                                         },
-                                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = inputInk),
                                         cursorBrush = SolidColor(colors.primary),
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, autoCorrectEnabled = false),
                                         onKeyboardAction = { submit() },
                                         decorator = { editor ->
                                             Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
                                                 if (text.text.isEmpty()) Text(if (privateMode) "无痕搜索或输入网址" else "搜索或输入网址",
-                                                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    color = inputInk.copy(alpha = .76f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 editor()
                                             }
                                         })
@@ -440,7 +448,11 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
                             }
                         }
                     }
-                    CompositionLocalProvider(LocalGlassSource provides toolbarGlass) { input() }
+                    CompositionLocalProvider(
+                        LocalGlassSource provides toolbarGlass,
+                        silverpoetry.rainium.design.LocalPageInk provides inputInk,
+                        LocalContentColor provides inputInk,
+                    ) { input() }
                     if (!floating) choices()
                     else if (chooseEngine || error.isNotBlank()) {
                         Surface(Modifier.fillMaxWidth().padding(vertical = 5.dp).browserGlass(RoundedCornerShape(24.dp)),

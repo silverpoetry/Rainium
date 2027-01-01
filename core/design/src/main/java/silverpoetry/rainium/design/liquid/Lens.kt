@@ -20,7 +20,7 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 /** Sample a single filtered backdrop with a continuous outward lens. */
 @OptIn(InternalGraphicsResourceApi::class)
 internal fun BackdropEffectScope.lens(
-    refractionHeight: Float, strength: Float, dark: Boolean, clear: Boolean,
+    refractionHeight: Float, strength: Float, dark: Boolean, lensOnly: Boolean, popup: Boolean,
 ) {
     if (!isRuntimeShaderSupported() || refractionHeight <= 0f || strength <= 0f) return
     val radii = roundedRectCornerRadii() ?: return
@@ -47,7 +47,8 @@ internal fun BackdropEffectScope.lens(
         setFloatUniform("refractionHeight", scaledRefractionHeight)
         setFloatUniform("strength", strength)
         setFloatUniform("extent", input.width.toFloat(), input.height.toFloat())
-        setFloatUniform("ink", if (clear) -1f else if (dark) 1f else 0f)
+        setFloatUniform("ink", if (lensOnly) -1f else if (dark) 1f else 0f)
+        setFloatUniform("density", if (popup) 2.45f else 1.53f)
     }
 }
 
@@ -106,6 +107,7 @@ uniform float4 cornerRadii;
 uniform float refractionHeight;
 uniform float strength;
 uniform float ink;
+uniform float density;
 uniform float2 extent;
 
 $ROUNDED_RECT_SDF
@@ -115,9 +117,11 @@ $ROUNDED_RECT_SDF
 half4 legible(half4 c, float body) {
     if (ink < 0.0) return c;
     float luma = dot(c.rgb, half3(0.213, 0.715, 0.072)) / max(c.a, 0.001);
-    float contrast = mix(luma, 1.0 - luma, ink);
-    float lift = mix(0.32, 0.66, body) * (1.0 - 0.84 * contrast);
-    c.rgb = mix(c.rgb, half3(c.a * (1.0 - ink)), lift);
+    // Compress only tones that compete with the ink. No flat grey wash over
+    // black frames, no per-channel offsets, and no discontinuity at mid-grey.
+    float risk = clamp(mix(1.0 - luma, luma, ink), 0.0, 1.0);
+    float compression = mix(0.20, density, body) * risk;
+    c.rgb = mix(c.rgb, half3(c.a * (1.0 - ink)), compression / (1.0 + compression));
     return c;
 }
 
@@ -133,11 +137,16 @@ half4 main(float2 coord) {
     float depth = min(refractionHeight, radius);
     float t = clamp(inset / max(depth, 0.001), 0.0, 1.0);
     float2 normal = gradSdRoundedRect(p, halfSize, radius);
-    float shift = strength * depth * t * (1.0 - smoothstep(0.0, 1.0, t));
+    // A convex shoulder stretches a short band at the contour. Its
+    // attenuation decreases monotonically from 1 to 0 with a horizontal
+    // tangent at the join. The sample never folds back over a previous texel.
+    float shoulder = (1.0 - t) * (1.0 - t);
+    float bend = shoulder / (shoulder + 0.52 * t * t);
+    float shift = strength * depth * t * bend;
     float2 uv = clamp(coord + normal * shift, float2(0.5), extent - 0.5);
-    half4 glass = legible(content.eval(uv), smoothstep(0.0, 0.85, t));
+    half4 glass = legible(content.eval(uv), smoothstep(0.0, 0.73, t));
     float light = 0.5 - 0.5 * dot(normal, float2(0.6, 0.8));
-    float gleam = (0.06 + 0.22 * light) * (1.0 - smoothstep(0.0, 0.20, t));
+    float gleam = (0.045 + 0.30 * light) * (1.0 - smoothstep(0.0, 0.135, t));
     glass.rgb = mix(glass.rgb, half3(glass.a), gleam);
     return glass;
 }

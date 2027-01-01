@@ -110,7 +110,7 @@ fun BrowserScreen(browser: BrowserViewport, state: WindowState, catalog: SearchC
     CompositionLocalProvider(
         silverpoetry.rainium.design.LocalLiquidGlass provides
             (actions.options[Option.LIQUID_BAR] && actions.options[Option.DOCK_BLUR]),
-        silverpoetry.rainium.design.LocalStrongGlassBlur provides actions.options[Option.STRONG_GLASS_BLUR],
+        silverpoetry.rainium.design.LocalGlassSoftness provides (actions.options.glassSoftness / 100f),
         LocalSiteIcons provides icons,
         LocalShortcutStore provides homeStore.takeIf { visibleMode == BrowsingMode.REGULAR ||
             visibleMode == BrowsingMode.PRIVATE && actions.options[Option.PRIVATE_SITES] },
@@ -1267,7 +1267,10 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         wide, if (homeInput) homeAnchor.takeIf { window.floating || groupedTop } else addressSlot,
                         navigate, actions::dismiss,
                         floating = window.floating || groupedTop, focusWidthDp = fit.tabletBar?.editingWidth,
-                        toolbarGlass = toolbarGlass, settingsOpen = engineSettings,
+                        toolbarGlass = if (homeInput) glass?.source else toolbarGlass,
+                        fieldInk = if (homeInput) {
+                            homeAnchor?.let { photo?.inkAt(it.center.y.toInt(), it.left, it.width) } ?: artworkInk
+                        } else railInk ?: pageColor, settingsOpen = engineSettings,
                         paneOriginX = paneOrigin.x, openSettings = if (searchModel != null) ({ engineSettings = true }) else null)
                 }
             }

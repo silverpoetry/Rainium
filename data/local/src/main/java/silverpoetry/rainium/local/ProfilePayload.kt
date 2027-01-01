@@ -15,6 +15,21 @@ import java.io.StringReader
 import java.net.URI
 import java.io.InputStreamReader
 
+/** Old archives store the two possible levels as a boolean. Keep an
+ * absent level distinct from 0, especially for partial imports and rollback. */
+internal data class SavedOptions(val flags: Map<BrowserOption, Boolean>, val softness: Int?) {
+    val size get() = flags.size + if (softness == null) 0 else 1
+
+    companion object {
+        fun snapshot(values: Map<String, *>, includeDefaults: Boolean = true): SavedOptions {
+            val flags = BrowserOption.snapshot(values, includeDefaults)
+            val level = (values[GlassSoftness.KEY] as? Int)?.coerceIn(0, 100)
+            return SavedOptions(if (includeDefaults && level != null)
+                flags - BrowserOption.STRONG_GLASS_BLUR else flags, level)
+        }
+    }
+}
+
 /** Explicit allowlist of portable data. Nullable means absent, not "reset".
  * Never copy files from the Chromium profile or trust an imported destination path. */
 internal data class ProfilePayload @JvmOverloads constructor(
@@ -25,7 +40,7 @@ internal data class ProfilePayload @JvmOverloads constructor(
     val bars: List<Toolbar>? = null,
     val search: SearchCatalog? = null,
     val icons: Map<String, ByteArray> = emptyMap(),
-    val options: Map<BrowserOption, Boolean>? = null,
+    val options: SavedOptions? = null,
     val shortcuts: Map<String, ShortcutPicture> = emptyMap(),
     val privateWallpaper: ByteArray? = null,
 ) {
@@ -84,20 +99,26 @@ internal data class ProfilePayload @JvmOverloads constructor(
         const val BOOKMARK_LIMIT = 25_000
         private fun toolbarName(kind: ToolbarKind) = "toolbar-" + kind.name.lowercase() + ".json"
         private fun JSONObject.bytes() = toString().toByteArray()
-        internal fun optionBytes(flags: Map<BrowserOption, Boolean>): ByteArray {
+        internal fun optionBytes(options: SavedOptions): ByteArray {
             val json = JSONObject()
-            flags.forEach { (key, enabled) -> json.put(key.key, enabled) }
+            options.flags.forEach { (key, enabled) -> json.put(key.key, enabled) }
+            options.softness?.let { json.put(GlassSoftness.KEY, it) }
             return json.bytes()
         }
 
-        internal fun readOptions(bytes: ByteArray): Map<BrowserOption, Boolean> {
+        internal fun readOptions(bytes: ByteArray): SavedOptions {
             val json = json(bytes.decodeToString(throwOnInvalidSequence = true))
             val known = BrowserOption.entries.associateBy { it.key }
             // Retire the redundant layout flag at the archive boundary only.
             json.remove("floating_toolbar")
-            return json.keys().asSequence().associate { name ->
+            val level = if (json.has(GlassSoftness.KEY)) {
+                val value = json.remove(GlassSoftness.KEY)
+                require(value is Int && value in 0..100)
+                value
+            } else null
+            return SavedOptions(json.keys().asSequence().associate { name ->
                 requireNotNull(known[name]) to (json.get(name) as Boolean)
-            }
+            }, level)
         }
 
         private fun <T> lines(items: List<T>, encode: (T) -> JSONObject): ByteArray {
@@ -209,7 +230,7 @@ internal data class ProfilePayload @JvmOverloads constructor(
                 require(search?.engines?.any { it.id == id && !it.builtIn } == true)
                 id to image.image("image/png", 512)
             }.toMap()
-            val options = entries["options.json"]?.let(::readOptions)?.also { require(it.isNotEmpty()) }
+            val options = entries["options.json"]?.let(::readOptions)?.also { require(it.size > 0) }
             return ProfilePayload(bookmarks, history, home, photo, bars, search, icons, options, shortcuts, night)
         }
     }

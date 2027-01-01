@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -146,7 +147,15 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                         // output to accommodate controls, feedback, or the loading indicator.
                         // Include the black bars in the same source as the video. A transparent
                         // gap here gives the lens a hard alpha edge on wide screens.
-                        val backdrop = if (source == null) Modifier else Modifier.glassSource(source).background(Color.Black)
+                        // TextureView can swap buffers after a resume without invalidating
+                        // the recorded Compose layer. Observe only in draw, never recompose controls.
+                        val textureFrame = remember { mutableIntStateOf(0) }
+                        val sampling by rememberUpdatedState(source != null)
+                        val backdrop = if (source == null) Modifier else Modifier.glassSource(source)
+                            .drawWithContent {
+                                textureFrame.intValue
+                                drawContent()
+                            }.background(Color.Black)
                         Box(Modifier.fillMaxSize().then(pip.viewport).then(backdrop), contentAlignment = Alignment.Center) {
                             val current = frame
                             AndroidView(modifier = Modifier.pictureBounds(picture), update = { view ->
@@ -185,7 +194,11 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                                         }
 
                                         override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
-                                        override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
+                                        override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
+                                            if (sampling && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                                textureFrame.intValue++
+                                            }
+                                        }
                                         override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
                                             playback?.output(null)
                                             output[0]?.release()

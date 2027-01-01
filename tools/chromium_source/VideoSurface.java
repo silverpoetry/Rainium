@@ -37,12 +37,12 @@ final class VideoSurface implements VideoOutput {
     private boolean mAttached;
     private boolean mClosed;
     private int mRequest;
-    private boolean mSampling;
+    private long mSampleId;
 
     // A window or tab copy can include personal page content. This dedicated
     // compositor contains only the currently presented video surface.
     @Override public void readBackdrop(Consumer<@Nullable Bitmap> done) {
-        if (mClosed || !mAttached || mSampling || !mCurrent.getAsBoolean()) {
+        if (mClosed || !mAttached || !mCurrent.getAsBoolean()) {
             done.accept(null);
             return;
         }
@@ -51,13 +51,20 @@ final class VideoSurface implements VideoOutput {
             done.accept(null);
             return;
         }
-        mSampling = true;
+        // Compose serializes requests, but a canceled copy from a destroyed
+        // surface may never return. A new copy supersedes that generation.
+        long sample = ++mSampleId;
         int request = mRequest;
         TabContentManager.readVideoBackdrop(mWindow, view.getWidth(), view.getHeight(), image -> {
-            mSampling = false;
-            done.accept(!mClosed && mAttached && request == mRequest && mCurrent.getAsBoolean()
-                    && view.isShown() ? image : null);
+            if (sample != mSampleId || mClosed || !mAttached || request != mRequest
+                    || !mCurrent.getAsBoolean() || !view.isShown()) {
+                if (image != null) image.recycle();
+                done.accept(null);
+                return;
+            }
+            done.accept(image);
         });
+        mOutput.requestRender();
     }
 
     VideoSurface(WindowPort port, Tab tab, WebContents page, int id, BooleanSupplier current) {
@@ -125,6 +132,7 @@ final class VideoSurface implements VideoOutput {
     }
 
     private void detach() {
+        ++mSampleId;
         if (mAttached && mSurface != null) {
             TabContentManager.presentVideo(mOutput, mWindow, mSurface, 0, 0, false);
         }

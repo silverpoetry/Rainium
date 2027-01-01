@@ -23,10 +23,8 @@ import androidx.core.graphics.createBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
 import silverpoetry.rainium.browser.WindowLayout
 import silverpoetry.rainium.browser.WindowState
 import silverpoetry.rainium.design.GlassSource
@@ -208,9 +206,8 @@ internal fun rememberDockBackdrop(
                 withFrameNanos { backdrop.updates.tryReceive() }
                 // A destroyed Surface may never complete an outstanding copy.
                 // Do not strand the sole consumer or accept a late result on return.
-                val frame = withTimeoutOrNull(450) {
-                    pageBand(browser, density, bottomInset, siteInset, coverWindow, topInset, detailedStrip)
-                } ?: return false
+                val frame = pageBand(browser, density, bottomInset, siteInset, coverWindow, topInset, detailedStrip)
+                    ?: return false
                 // Settled scroll and load callbacks can describe the same frame.
                 // Recycle only unpresented copies. RenderThread owns any published pixels.
                 if (band?.matches(frame) == true) frame.pixels.recycle() else {
@@ -270,6 +267,9 @@ internal fun pageBandCrop(width: Int, height: Int, density: Float, bottomInset: 
     // Keep one bounded copy, without increasing the capture area or cadence.
     val detailed = detailedStrip && !full
     val scale = when {
+        // Expanding a field may move the capsule to the IME edge. Keep
+        // enough text detail in the full sample to avoid a sudden muddy bar.
+        full && detailedStrip -> density.coerceAtLeast(1f)
         full -> density * 1.5f
         detailed -> (density / 1.5f).coerceAtLeast(1f)
         else -> density
@@ -292,31 +292,26 @@ private suspend fun pageBand(browser: BrowserViewport, density: Float, bottomIns
     pane.getLocationInWindow(position)
     val origin = IntOffset(position[0], position[1] + top)
     val extent = IntSize(width, depth)
-    val frame = suspendCancellableCoroutine<Bitmap?> { continuation ->
-        fun finish(image: Bitmap?) {
-            continuation.resume(image) { _, undelivered, _ -> undelivered?.recycle() }
-        }
-        if (browser.requestPageBand(columns, rows, crop.bottomPixels, ::finish)) {
-            return@suspendCancellableCoroutine
-        }
+    val frame = awaitBackdropCopy(Bitmap::recycle) { finish ->
+        if (browser.requestPageBand(columns, rows, crop.bottomPixels, finish)) return@awaitBackdropCopy
         // Legacy ports may expose the actual page directly as a SurfaceView.
         // Never substitute the composite window which contains the controls.
         val surface = browser.pageEdgeSurface()
         if (surface == null || !surface.isShown || !surface.holder.surface.isValid) {
             finish(null)
-            return@suspendCancellableCoroutine
+            return@awaitBackdropCopy
         }
         surface.getLocationInWindow(position)
         val rect = Rect(0, 0, width, depth)
         rect.offset(origin.x - position[0], origin.y - position[1])
         if (rect.left < 0 || rect.top < 0 || rect.right > surface.width || rect.bottom > surface.height) {
             finish(null)
-            return@suspendCancellableCoroutine
+            return@awaitBackdropCopy
         }
         val sample = createBitmap(columns, rows)
         try {
             PixelCopy.request(surface, rect, sample, { status ->
-                if (status == PixelCopy.SUCCESS && continuation.isActive && browser.pageEdgeSurface() === surface &&
+                if (status == PixelCopy.SUCCESS && browser.pageEdgeSurface() === surface &&
                     surface.isShown && surface.holder.surface.isValid) finish(sample) else {
                     sample.recycle()
                     finish(null)

@@ -40,17 +40,16 @@ internal fun BrowserOverlayHost(blur: Boolean, content: @Composable () -> Unit) 
     }
 }
 
-/** A dropdown inside a sheet or dialog sees its immediate parent. MIUIX
- * renders popups outside this subtree. Record the panel only while a nested
- * consumer is active, without starting another scaffold or sampling the page. */
+/** A window-level dropdown can extend beyond every edge of a dialog
+ * or sheet. A panel-sized recording would be transparent there, and include
+ * the anchor's pressed state. Use the opaque menu material for this scope.
+ * Keep independent modality bookkeeping without recording the parent. */
 @Composable
 internal fun PanelBackdrop(content: @Composable () -> Unit) {
-    val source = if (LocalLayers.current?.source != null && supportsGlass()) rememberGlassSource() else null
-    val layers = remember(source) { OverlayLayers(source) }
-    CompositionLocalProvider(LocalLayers provides layers) {
-        Box(Modifier.glassSource(if (layers.readers > 0) source else null)
-            .then(if (layers.modals > 0) Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false }
-                else Modifier)) {
+    val layers = remember { OverlayLayers(null) }
+    CompositionLocalProvider(LocalLayers provides layers, LocalGlassSource provides null) {
+        Box(if (layers.modals > 0) Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false }
+            else Modifier) {
             content()
         }
     }

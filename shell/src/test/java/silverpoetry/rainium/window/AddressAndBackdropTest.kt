@@ -114,8 +114,10 @@ class AddressAndBackdropTest {
         val wide = checkNotNull(pageBandCrop(8192, 2340, 4f, 180, 0, false, detailedStrip = true))
         assertEquals(960, wide.columns)
         assertEquals(288, wide.rows)
-        assertEquals(pageBandCrop(1080, 2340, 2.75f, 40, 205, true),
-            pageBandCrop(1080, 2340, 2.75f, 40, 205, true, detailedStrip = true))
+        val popup = checkNotNull(pageBandCrop(1080, 2340, 2.75f, 40, 205, true))
+        val focused = checkNotNull(pageBandCrop(1080, 2340, 2.75f, 40, 205, true, detailedStrip = true))
+        assertEquals(popup.depth, focused.depth)
+        assertTrue(focused.columns in (popup.columns + 1)..696 && focused.rows in (popup.rows + 1)..832)
     }
 
     @Test fun onlyPopupsMayUseTheLargerCaptureBudget() {

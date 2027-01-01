@@ -85,7 +85,7 @@ import kotlin.math.sin
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
-import silverpoetry.rainium.design.LocalStrongGlassBlur
+import silverpoetry.rainium.design.LocalGlassSoftness
 
 internal data class LiquidTab(val label: String, val icon: ImageVector? = null)
 
@@ -189,7 +189,7 @@ internal fun IosLiquidGlassNavigationBar(
 ) {
     val isDark = MiuixTheme.colorScheme.surface.luminance() < .5f
     val thumbHeight = height - 8.dp
-    val strong = LocalStrongGlassBlur.current
+    val softness = LocalGlassSoftness.current
     val pillShape = remember { CircleShape }
     val accentColor = MiuixTheme.colorScheme.primary
     val tabContentColor = MiuixTheme.colorScheme.onSurface
@@ -369,7 +369,7 @@ internal fun IosLiquidGlassNavigationBar(
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { pillShape },
-                    effects = { liquidBase(strong, isDark) },
+                    effects = { liquidBase(softness, isDark) },
                     onDrawFront = {
                         drawEdgeStroke(shape = pillShape, stroke = baseStroke.value, alpha = glassRimAlpha)
                     },
@@ -397,7 +397,7 @@ internal fun IosLiquidGlassNavigationBar(
                         backdrop = backdrop,
                         shape = { pillShape },
                         effects = {
-                            liquidBase(strong, isDark, pull = dampedDrag.pressProgress.coerceIn(0f, 1f))
+                            liquidBase(softness, isDark, pull = dampedDrag.pressProgress.coerceIn(0f, 1f))
                         },
                         onDrawFront = {
                             drawEdgeStroke(
