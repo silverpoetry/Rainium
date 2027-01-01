@@ -8,7 +8,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import silverpoetry.rainium.browser.BrowserCommand
-import silverpoetry.rainium.design.panelVerticalScroll
+import silverpoetry.rainium.design.BrowserSheet
 
 /** The system owns the preview, copy action, recipients and cancellation. */
 internal fun Context.sendShare(url: String, pageTitle: String, image: Uri? = null): String? {
@@ -69,17 +68,15 @@ internal fun shareTitle(pageTitle: String, url: String, host: String): String {
 
 @Composable
 internal fun DesktopPanel(dismiss: () -> Unit, add: (Boolean) -> Unit) {
-    AdaptivePanel("添加到桌面", dismiss, handleHeader = true) {
-        Column(Modifier.fillMaxWidth().panelVerticalScroll(rememberScrollState())) {
-            DesktopOption(BrowserCommand.PIN_DESKTOP, "创建快捷方式", "用浏览器打开这个网页") { add(false) }
-            DesktopOption(BrowserCommand.DESKTOP, "安装网页应用", "在独立窗口中打开网站") { add(true) }
-        }
+    BrowserSheet("添加到桌面", dismiss, inset = 0.dp) { finish ->
+        DesktopOption(BrowserCommand.PIN_DESKTOP, "创建快捷方式", "用浏览器打开这个网页") { finish { add(false) } }
+        DesktopOption(BrowserCommand.DESKTOP, "安装网页应用", "在独立窗口中打开网站") { finish { add(true) } }
     }
 }
 
 @Composable
 private fun DesktopOption(icon: BrowserCommand, title: String, hint: String, choose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = choose).padding(horizontal = 24.dp, vertical = 14.dp),
+    Row(Modifier.fillMaxWidth().clickable(onClick = choose).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         ToolbarGlyph(icon, modifier = Modifier.size(24.dp))
         Column {

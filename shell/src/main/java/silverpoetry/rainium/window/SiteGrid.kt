@@ -1,10 +1,8 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.panelVerticalScroll
-import silverpoetry.rainium.design.BrowserDialog
+import silverpoetry.rainium.design.BrowserSheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,23 +36,20 @@ internal fun SiteGrid(
     var folder by remember(sites) { mutableStateOf<String?>(null) }
     val tiles = remember(sites) { layout.tiles() }
     folder?.let { label ->
-        BrowserDialog(onDismissRequest = { folder = null }, title = { Text(label) },
-            bodyScrolls = true, text = {
-                Column(Modifier.panelVerticalScroll(rememberScrollState())) {
-                    for (item in remember(sites, label) { sites.filter { it.folder == label } }) {
-                        Row(Modifier.fillMaxWidth().clickable { folder = null; navigate(item.url) }
-                            .heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            ShortcutFace(item.name, item.url, item.icon, 36.dp, pictures[item.pictureKey])
-                            Column {
-                                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(item.host, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+        BrowserSheet(label, { folder = null }) { finish ->
+            for (item in remember(sites, label) { sites.filter { it.folder == label } }) {
+                Row(Modifier.fillMaxWidth().clickable { finish { folder = null; navigate(item.url) } }
+                    .heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    ShortcutFace(item.name, item.url, item.icon, 36.dp, pictures[item.pictureKey])
+                    Column {
+                        Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(item.host, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            })
+            }
+        }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val density = LocalDensity.current

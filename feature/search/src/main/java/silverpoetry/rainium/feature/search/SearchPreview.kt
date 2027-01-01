@@ -1,10 +1,9 @@
 package silverpoetry.rainium.feature.search
 
+import silverpoetry.rainium.design.BrowserSheet
 import silverpoetry.rainium.design.browserHorizontalScroll
-import silverpoetry.rainium.design.panelVerticalScroll
 import silverpoetry.rainium.design.CategoryChip
 import silverpoetry.rainium.design.BrowserField
-import silverpoetry.rainium.design.BrowserDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -26,38 +25,34 @@ internal fun SearchPreview(catalog: SearchCatalog, close: () -> Unit) {
     var source by rememberSaveable { mutableStateOf(InputSource.ADDRESS_BAR) }
     val keyboard = LocalSoftwareKeyboardController.current
     val target = remember(text, source, catalog) { SearchResolver.resolve(text, source, catalog) }
-    BrowserDialog(
-        onDismissRequest = close,
-        title = { Text("搜索预览") },
-        bodyScrolls = true, text = {
-            Column(Modifier.fillMaxWidth().panelVerticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.browserHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (entry in InputSource.entries) {
-                        CategoryChip(when (entry) {
-                            InputSource.ADDRESS_BAR -> "地址栏"
-                            InputSource.HOME -> "主页"
-                            InputSource.POPUP -> "弹出搜索"
-                        }, entry == source) { source = entry }
-                    }
+    BrowserSheet("搜索预览", close) {
+        Column(Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.browserHorizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (entry in InputSource.entries) {
+                    CategoryChip(when (entry) {
+                        InputSource.ADDRESS_BAR -> "地址栏"
+                        InputSource.HOME -> "主页"
+                        InputSource.POPUP -> "弹出搜索"
+                    }, entry == source) { source = entry }
                 }
-                BrowserField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    label = "关键词或网址",
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
-                    keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }))
-                when (target) {
-                    Destination.Error.EMPTY -> Text("当前使用" + " " + catalog.selected(source.scope).name)
-                    Destination.Error.INVALID_ADDRESS -> Text("请检查网址或端口", color = MaterialTheme.colorScheme.error)
-                    Destination.Error.TOO_LONG -> Text("输入过长", color = MaterialTheme.colorScheme.error)
-                    Destination.Error.UNAVAILABLE_ENGINE -> Text("搜索引擎已移除")
-                    is Destination.Web -> ResultAddress("直接访问", target.url)
-                    is Destination.Query -> ResultAddress(target.engine.name + " 搜索", target.url)
-                }
-                Text("仅预览，不访问网站", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        },
-    )
+            BrowserField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = "关键词或网址",
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }))
+            when (target) {
+                Destination.Error.EMPTY -> Text("当前使用" + " " + catalog.selected(source.scope).name)
+                Destination.Error.INVALID_ADDRESS -> Text("请检查网址或端口", color = MaterialTheme.colorScheme.error)
+                Destination.Error.TOO_LONG -> Text("输入过长", color = MaterialTheme.colorScheme.error)
+                Destination.Error.UNAVAILABLE_ENGINE -> Text("搜索引擎已移除")
+                is Destination.Web -> ResultAddress("直接访问", target.url)
+                is Destination.Query -> ResultAddress(target.engine.name + " 搜索", target.url)
+            }
+            Text("仅预览，不访问网站", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable

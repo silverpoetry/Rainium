@@ -36,14 +36,15 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 
 /**
- * Shared modal layout. One scroll owner per body. Keep actions reachable with the IME,
+ * A decision or acknowledgement requires a footer. Use BrowserSheet for inspection and instant choices.
+ * Keep actions reachable with the IME,
  * constrain long page titles independently, and let large text wrap onto another line.
  * Protected prompts retain a separate secure window, including throughout dismissal.
  */
 @Composable
 fun BrowserDialog(
     onDismissRequest: () -> Unit,
-    confirmButton: (@Composable DialogActionScope.() -> Unit)? = null,
+    confirmButton: @Composable DialogActionScope.() -> Unit,
     dismissButton: (@Composable DialogActionScope.() -> Unit)? = null,
     icon: (@Composable () -> Unit)? = null,
     title: @Composable () -> Unit,
@@ -62,26 +63,6 @@ fun BrowserDialog(
         }
         val cap = (height * .24f).coerceIn(44.dp, 116.dp)
         val columns = if (miuix && width / LocalDensity.current.fontScale < 308.dp) 1 else 2
-        if (confirmButton == null && dismissButton == null) {
-            BrowserPanelFrame(
-                onClose = rememberDialogClose(onDismissRequest),
-                title = {
-                    if (icon == null) title()
-                    else Row(verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) { icon(); title() }
-                },
-            ) {
-                if (text != null) {
-                    val scroll = if (bodyScrolls) Modifier else Modifier.panelVerticalScroll(rememberScrollState())
-                    Box(Modifier.fillMaxWidth().padding(horizontal = pad).then(scroll)) {
-                        CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) {
-                            ProvideTextStyle(type.bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp), content = text)
-                        }
-                    }
-                }
-            }
-            return@BrowserModal
-        }
         Column(Modifier.fillMaxWidth().padding(top = if (compact) 12.dp else 22.dp, bottom = if (compact) 8.dp else if (miuix) 20.dp else 14.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = pad).heightIn(max = cap)
@@ -112,7 +93,7 @@ fun BrowserDialog(
             ) {
                 val width = if (miuix) Modifier.weight(1f) else Modifier
                 dismissButton?.invoke(DialogActionScope(width, false))
-                confirmButton?.invoke(DialogActionScope(width, true))
+                confirmButton.invoke(DialogActionScope(width, true))
             }
         }
     }
@@ -142,7 +123,7 @@ fun BrowserModal(
         }
     }
     Dialog(
-        onDismissRequest = { if (miuix) outside() else close { outside() } },
+        onDismissRequest = { close { outside() } },
         properties = DialogProperties(
             usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
             securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
@@ -212,7 +193,7 @@ internal fun modalSurfaceColor() = with(MaterialTheme.colorScheme) {
 private val LocalModalClose = compositionLocalOf<((() -> Unit) -> Unit)?> { null }
 
 @Composable
-fun rememberDialogClose(onClose: () -> Unit): () -> Unit {
+private fun rememberDialogClose(onClose: () -> Unit): () -> Unit {
     val close = LocalModalClose.current
     val latest by rememberUpdatedState(onClose)
     return remember(close) { { if (close == null) latest() else close { latest() } } }
@@ -249,8 +230,7 @@ private fun GlassModal(
     }
 }
 
-/** The positive slot can also be the only way out of a picker or information panel.
- * Only explicit primary actions get emphasis. Closing and navigating stay neutral. */
+/** Only explicit primary actions get emphasis. Acknowledgements and cancellations stay neutral. */
 class DialogActionScope internal constructor(private val width: Modifier, private val positive: Boolean) {
     @Composable
     fun Action(

@@ -1,10 +1,8 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.BrowserSheet
 import silverpoetry.rainium.design.browserVerticalScroll
-import silverpoetry.rainium.design.panelVerticalScroll
 import silverpoetry.rainium.design.BrowserButton
-import silverpoetry.rainium.design.BrowserDialog
-import silverpoetry.rainium.design.rememberDialogClose
 import android.view.View
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -129,26 +127,22 @@ private fun WarningDetails(
         -207 -> "ERR_CERT_INVALID"
         else -> "证书错误（${warning.error}）"
     }
-    BrowserDialog(
-        onDismissRequest = close,
-        title = { Text("连接详情") },
-        bodyScrolls = true, text = {
-            Column(Modifier.fillMaxWidth().panelVerticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                DetailLine("网站", "https://" + warning.authority)
-                DetailLine("错误代码", problem)
-                certificate?.let { cert ->
-                    val formatter = DateFormat.getDateInstance(DateFormat.MEDIUM)
-                    DetailLine("证书有效期", formatter.format(Date(cert.validFrom)) + " 至 " +
-                        formatter.format(Date(cert.validUntil)))
-                    DetailLine("SHA-256 指纹", cert.fingerprint.chunked(16).joinToString("\n"), true)
-                }
-                Text("请向网站管理员核对地址和证书。继续访问不会将证书安装到系统。",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = rememberDialogClose(original)) { Text("查看原始警告") }
+    BrowserSheet("连接详情", close) { finish ->
+        Column(Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            DetailLine("网站", "https://" + warning.authority)
+            DetailLine("错误代码", problem)
+            certificate?.let { cert ->
+                val formatter = DateFormat.getDateInstance(DateFormat.MEDIUM)
+                DetailLine("证书有效期", formatter.format(Date(cert.validFrom)) + " 至 " +
+                    formatter.format(Date(cert.validUntil)))
+                DetailLine("SHA-256 指纹", cert.fingerprint.chunked(16).joinToString("\n"), true)
             }
-        },
-    )
+            Text("请向网站管理员核对地址和证书。继续访问不会将证书安装到系统。",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { finish(original) }) { Text("查看原始警告") }
+        }
+    }
 }
 
 @Composable

@@ -12,7 +12,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -65,6 +64,7 @@ private fun SaveDialog(request: SavePrompt, reply: (Int, String) -> Unit) {
     var folderLabel by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var writing by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
     val valid = !writing && (!editable || DownloadName.valid(request.name, name))
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree == null) return@rememberLauncherForActivityResult
@@ -143,6 +143,37 @@ private fun SaveDialog(request: SavePrompt, reply: (Int, String) -> Unit) {
         "full", "missing" -> "请选择其他可用位置。"
         else -> null
     }
+    val folder = remember(context) { DownloadFolders.current(context).label }
+    fun display(path: String) = if (path == "内部存储") folder else path
+    fun chooseFolder() {
+        error = null
+        try {
+            picker.launch(folderUri)
+        } catch (_: android.content.ActivityNotFoundException) {
+            error = "无法打开系统文件选择器"
+        } catch (_: SecurityException) {
+            error = "系统不允许选择这个位置"
+        }
+    }
+    fun useLocation(index: Int) {
+        selected = index
+        folderUri = null
+        error = null
+        choosing = false
+    }
+    if (choosing) {
+        BrowserChoiceSheet("保存位置", { choosing = false }) { finish ->
+            request.locations.forEachIndexed { index, path ->
+                DialogChoice(display(path), selected == index) { finish { useLocation(index) } }
+            }
+            if (request.kind != "managed") {
+                DialogLink("另选文件夹", Icons.Outlined.FolderOpen, summary = "仅本次下载") {
+                    finish { choosing = false; chooseFolder() }
+                }
+            }
+        }
+        return
+    }
     fun cancel() { if (!writing) reply(-1, "") }
     BrowserDialog(::cancel, title = { Text(title) }, bodyScrolls = true, text = {
         Column(Modifier.fillMaxWidth().browserVerticalScroll(rememberScrollState()),
@@ -156,23 +187,19 @@ private fun SaveDialog(request: SavePrompt, reply: (Int, String) -> Unit) {
                         Text(if (!valid) "请缩短名称、移除特殊字符并保留原扩展名"
                             else if (request.bytes > 0) Formatter.formatFileSize(context, request.bytes) else "文件大小未知")
                     })
-                val folder = remember { DownloadFolders.current(context).label }
-                DialogGroup {
-                    Column(Modifier.selectableGroup()) {
-                        request.locations.forEachIndexed { index, path ->
-                            DialogChoice(path, selected == index, if (path == "内部存储") folder else null,
-                                enabled = !writing) { selected = index; error = null }
-                        }
-                        if (folderUri != null) DialogChoice(folderLabel, selected == DOCUMENT_TARGET, "仅此次下载",
-                            enabled = !writing) { selected = DOCUMENT_TARGET }
-                        if (request.kind != "managed") DialogLink("另选文件夹", Icons.Outlined.FolderOpen, !writing) {
-                            try {
-                                picker.launch(null)
-                            } catch (_: android.content.ActivityNotFoundException) {
-                                error = "无法打开系统文件选择器"
-                            } catch (_: SecurityException) {
-                                error = "系统不允许选择这个位置"
-                            }
+                val location = if (selected == DOCUMENT_TARGET) folderLabel
+                    else request.locations.getOrNull(selected)?.let(::display) ?: "请选择文件夹"
+                val multiple = request.locations.size > 1
+                if (!multiple && request.kind == "managed") {
+                    Text("保存到 $location", style = MaterialTheme.typography.bodyMedium)
+                } else DialogGroup {
+                    DialogLink("保存位置", Icons.Outlined.FolderOpen, !writing, summary = location) {
+                        if (multiple) choosing = true else chooseFolder()
+                    }
+                    if (selected == DOCUMENT_TARGET) {
+                        androidx.compose.material3.TextButton({ useLocation(request.selected) },
+                            enabled = !writing, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Text("使用默认位置", color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
@@ -183,12 +210,12 @@ private fun SaveDialog(request: SavePrompt, reply: (Int, String) -> Unit) {
             }
         }
     }, confirmButton = {
-        Action(::confirm, prominent = true, enabled = valid) {
+        Action(::confirm, prominent = true, enabled = valid, closeOnClick = selected != DOCUMENT_TARGET) {
             Text(when (request.kind) {
                 "open" -> "打开一次"
                 "conflict", "duplicate", "running" -> "保存副本"
                 else -> "下载"
             })
         }
-    }, dismissButton = { Action(::cancel) { Text("取消") } })
+    }, dismissButton = { Action(::cancel, enabled = !writing) { Text("取消") } })
 }

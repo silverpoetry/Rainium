@@ -1,7 +1,6 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.panelVerticalScroll
-import silverpoetry.rainium.design.rememberDialogClose
+import silverpoetry.rainium.design.BrowserSheet
 import silverpoetry.rainium.design.ActionStyle
 import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.BrowserProgress
@@ -13,7 +12,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -96,18 +94,21 @@ internal fun DownloadDetails(
         close()
     }
 
-    if (!inspected) {
+    // Details are useful immediately. Resolve the original link in its own row without
+    // opening a temporary modal and replacing it when the data arrives.
+    if (!inspected && action != FileAction.DETAILS) {
         var waiting by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { kotlinx.coroutines.delay(240); waiting = true }
         androidx.activity.compose.BackHandler(enabled = !waiting) { close() }
         if (waiting) BrowserDialog(close, title = { Text("正在读取下载信息") },
-            text = { BrowserProgress(Modifier.fillMaxWidth()) })
+            text = { BrowserProgress(Modifier.fillMaxWidth()) },
+            confirmButton = { Action(close, closeOnClick = true) { Text("取消") } })
         return
     }
 
     // Native lookups can answer synchronously inside DisposableEffect. Launch actions only
     // after composition observed the completed result, never with a link from an earlier frame.
-    LaunchedEffect(action, link) {
+    if (action != FileAction.DETAILS) LaunchedEffect(action, link) {
         if (link == null && action != FileAction.DETAILS) {
             action = FileAction.DETAILS
             return@LaunchedEffect
@@ -156,8 +157,8 @@ internal fun DownloadDetails(
     }
     val amount = Formatter.formatFileSize(context, item.done.coerceAtLeast(0L)) +
         if (item.state != TransferState.COMPLETE && item.length > 0) " / " + Formatter.formatFileSize(context, item.length) else ""
-    BrowserDialog(close, title = { Text("下载详情") }, bodyScrolls = true, text = {
-        Column(Modifier.fillMaxWidth().panelVerticalScroll(rememberScrollState()),
+    BrowserSheet("下载详情", close, inset = 0.dp) { finish ->
+        Column(Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val kind = remember(item.name) { downloadFileKind(fileLabel(item.name)) }
             if (previews != null && item.state == TransferState.COMPLETE && kind.preview != null &&
@@ -179,7 +180,9 @@ internal fun DownloadDetails(
                 }
             }
             DetailSection("下载链接") {
-                if (link == null) {
+                if (!inspected) {
+                    BrowserProgress(Modifier.fillMaxWidth())
+                } else if (link == null) {
                     Text("此文件没有可用的原始链接。")
                 } else {
                     Text(link.preview, maxLines = 3, overflow = TextOverflow.MiddleEllipsis,
@@ -187,21 +190,22 @@ internal fun DownloadDetails(
                     FlowRow(Modifier.fillMaxWidth().padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LinkButton("复制", "复制链接", Icons.Outlined.ContentCopy) { action = FileAction.COPY_LINK }
-                        LinkButton("分享", "分享链接", Icons.Outlined.Share) { action = FileAction.SHARE_LINK }
+                        LinkButton("复制", "复制链接", Icons.Outlined.ContentCopy) { finish { action = FileAction.COPY_LINK } }
+                        LinkButton("分享", "分享链接", Icons.Outlined.Share) { finish { action = FileAction.SHARE_LINK } }
                         if (!privateMode) LinkButton("编辑", "编辑链接并新建下载", Icons.Outlined.Edit) {
-                            action = FileAction.EDIT_LINK
+                            finish { action = FileAction.EDIT_LINK }
                         }
                     }
                 }
             }
             if (source != null) DetailSection("来源网页") {
                 Text(source.authority, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
-                val openSource = rememberDialogClose { close(); visit(source.value) }
-                DialogLink("打开来源网页", Icons.AutoMirrored.Outlined.OpenInNew, onClick = openSource)
+                DialogLink("打开来源网页", Icons.AutoMirrored.Outlined.OpenInNew) {
+                    finish { close(); visit(source.value) }
+                }
             }
         }
-    })
+    }
 }
 
 @Composable

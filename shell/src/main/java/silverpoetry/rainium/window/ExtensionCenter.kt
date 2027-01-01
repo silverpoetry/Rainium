@@ -1,9 +1,11 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.BrowserSheet
+import silverpoetry.rainium.design.BrowserChoiceSheet
+import silverpoetry.rainium.design.DialogChoice
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -147,17 +149,14 @@ internal fun ExtensionSuggestions(manager: ExtensionManager, open: (String) -> U
     val installed = manager.inventory?.items?.map { it.item.id }.orEmpty()
     var choice by remember { mutableStateOf<Recommendation?>(null) }
     choice?.let { extension ->
-        BrowserDialog(onDismissRequest = { choice = null }, title = { Text(extension.name) },
-            text = { Column {
-                SettingLink("Microsoft Edge 加载项", "在网页底部点安装", R.drawable.ic_globe) {
-                    choice = null
-                    open(extension.edgeUrl)
-                }
-                SettingLink("Chrome 网上应用店", "在商店页点添加至 Chrome", R.drawable.ic_globe) {
-                    choice = null
-                    open(extension.url)
-                }
-            } })
+        BrowserSheet(extension.name, { choice = null }, inset = 0.dp) { finish ->
+            SettingLink("Microsoft Edge 加载项", "在网页底部点安装", R.drawable.ic_globe) {
+                finish { choice = null; open(extension.edgeUrl) }
+            }
+            SettingLink("Chrome 网上应用店", "在商店页点添加至 Chrome", R.drawable.ic_globe) {
+                finish { choice = null; open(extension.url) }
+            }
+        }
     }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -400,26 +399,21 @@ private fun ExtensionProfile(manager: ExtensionManager, entry: ManagedExtension,
             if (actions.changeExtension(item, ExtensionChange.OPTIONS)) close() else manager.error = "无法打开扩展设置"
         }
     }
-    if (choose) BrowserDialog(onDismissRequest = { choose = false }, title = { Text("在无痕标签页中运行") },
-        text = {
-            Column {
-                Text("允许后，${item.name} 也能访问无痕网页。",
-                    style = MaterialTheme.typography.bodyMedium)
-                PrivateChoice.entries.forEach { choice ->
-                    val checked = choice == entry.privateChoice
-                    Row(Modifier.fillMaxWidth().selectable(checked, role = Role.RadioButton) {
-                        choose = false
-                        if (!checked) when (choice) {
-                            PrivateChoice.DEFAULT -> manager.perform { actions.changeExtension(item, ExtensionChange.INHERIT) }
-                            else -> manager.grant(entry, choice == PrivateChoice.ALLOW)
-                        }
-                    }.heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(checked, null)
-                        Text(choices[choice.ordinal], Modifier.padding(start = 14.dp))
+    if (choose) BrowserChoiceSheet("在无痕标签页中运行", { choose = false },
+        summary = "允许后，${item.name} 也能访问无痕网页。") { finish ->
+        PrivateChoice.entries.forEach { choice ->
+            val checked = choice == entry.privateChoice
+            DialogChoice(choices[choice.ordinal], checked) {
+                finish {
+                    choose = false
+                    if (!checked) when (choice) {
+                        PrivateChoice.DEFAULT -> manager.perform { actions.changeExtension(item, ExtensionChange.INHERIT) }
+                        else -> manager.grant(entry, choice == PrivateChoice.ALLOW)
                     }
                 }
             }
-        })
+        }
+    }
     SettingsGroup("关于") {
         SettingLink("安装来源", entry.sourceLabel, R.drawable.ic_info, enabled = false, arrow = false) {}
         val listing = when (entry.origin) {

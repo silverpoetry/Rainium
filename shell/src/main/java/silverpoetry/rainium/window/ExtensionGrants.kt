@@ -1,5 +1,7 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.BrowserChoiceSheet
+import silverpoetry.rainium.design.DialogChoice
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -117,22 +119,21 @@ internal fun ExtensionGrants(manager: ExtensionManager, entry: ManagedExtension)
     if (!enabled) return
     fun dismiss() { mode = "" }
     when (mode) {
-        "sites" -> BrowserDialog(onDismissRequest = ::dismiss, title = { Text("网站访问") },
-            text = {
-                Column {
-                    for ((option, title) in listOf(HostAccess.CLICK to "点击扩展时",
-                        HostAccess.SPECIFIC to "指定网站", HostAccess.ALL to "所有申请的网站")) {
-                        SettingLink(title, "", R.drawable.ic_globe, selected = site == option, arrow = false) {
-                            dismiss()
-                            if (site != option) when (option) {
-                                HostAccess.SPECIFIC -> mode = "add"
-                                HostAccess.ALL -> update(ExtensionChange.ALL)
-                                HostAccess.CLICK -> update(ExtensionChange.CLICK)
-                            }
+        "sites" -> BrowserChoiceSheet("网站访问", ::dismiss) { finish ->
+            for ((option, title) in listOf(HostAccess.CLICK to "点击扩展时",
+                HostAccess.SPECIFIC to "指定网站", HostAccess.ALL to "所有申请的网站")) {
+                DialogChoice(title, site == option) {
+                    finish {
+                        dismiss()
+                        if (site != option) when (option) {
+                            HostAccess.SPECIFIC -> mode = "add"
+                            HostAccess.ALL -> update(ExtensionChange.ALL)
+                            HostAccess.CLICK -> update(ExtensionChange.CLICK)
                         }
                     }
                 }
-            })
+            }
+        }
         "add" -> {
             var url by remember { mutableStateOf("") }
             val change = ExtensionChange.grant(url)

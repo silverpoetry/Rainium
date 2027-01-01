@@ -1,6 +1,5 @@
 package silverpoetry.rainium.window
 
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import silverpoetry.rainium.design.NamedIconButton
 import silverpoetry.rainium.design.BrowserProgress
 import silverpoetry.rainium.design.BrowserListItem
@@ -130,22 +129,14 @@ internal fun DownloadRow(item: Transfer, selecting: Boolean, selected: Boolean, 
                             menu = false
                             action(choice)
                         }
-                        if (needsFile) {
-                            CommandItem("关联原文件", Icons.Outlined.Link) { choose(FileAction.LINK) }
-                        } else if (done) {
-                            if (extension) CommandItem("安装扩展", Icons.Outlined.Extension) { choose(FileAction.INSTALL) }
-                            else CommandItem("打开", Icons.AutoMirrored.Outlined.OpenInNew) { choose(FileAction.OPEN) }
+                        // Tapping the row opens the file, installs an extension or reconnects its source.
+                        // Running tasks already expose pause, resume or retry beside this menu.
+                        if (done && !needsFile) {
                             CommandItem("用其他应用打开", Icons.Outlined.Apps) { choose(FileAction.OPEN_WITH) }
                             CommandItem("分享文件", Icons.Outlined.Share) { choose(FileAction.SHARE) }
                             CommandItem("另存为", Icons.Outlined.SaveAlt) { choose(FileAction.EXPORT) }
                             if (previous) CommandItem("取消关联", Icons.Outlined.LinkOff) { choose(FileAction.UNLINK) }
                         }
-                        if (isNative && item.state == TransferState.RUNNING && !item.finalizing)
-                            CommandItem("暂停下载", Icons.Outlined.Pause) { choose(FileAction.PAUSE) }
-                        if (failed && item.key is TransferKey.SystemJob)
-                            CommandItem("重新下载", Icons.Outlined.Refresh) { choose(FileAction.RETRY) }
-                        if (isNative && item.resumable && item.state != TransferState.RUNNING)
-                            CommandItem("继续下载", Icons.Outlined.PlayArrow) { choose(FileAction.RESUME) }
                         CommandItem("下载详情", Icons.Outlined.Info) { choose(FileAction.DETAILS) }
                         CommandDivider()
                         CommandItem("复制下载链接", Icons.Outlined.ContentCopy) { choose(FileAction.COPY_LINK) }

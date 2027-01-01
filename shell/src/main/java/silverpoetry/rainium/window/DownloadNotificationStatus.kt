@@ -1,5 +1,6 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.BrowserSheet
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -20,7 +21,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import silverpoetry.rainium.design.BrowserDialog
 import silverpoetry.rainium.design.DialogGroup
 import silverpoetry.rainium.design.DialogLink
 import silverpoetry.rainium.platform.DownloadFolders
@@ -39,17 +39,18 @@ internal fun DownloadPreferences() {
         it.save(context)
         target = it
     }
-    SettingLink("下载位置", location.label, R.drawable.ic_folder) { choose = true }
+    if (target !is DownloadTarget.App) {
+        SettingLink("默认下载位置", location.label, R.drawable.ic_folder) { choose = true }
+    }
     if (choose) DownloadLocations(folders, location, { location = it }, { choose = false })
     val host = context as? DownloadPromptHost
     val external = target is DownloadTarget.App
     var ask by remember(host, target) { mutableStateOf(host?.askBeforeSaving(external)) }
-    if (host != null) SettingsToggle("每次下载前询问",
+    if (host != null && target != DownloadTarget.System) SettingsToggle("每次下载前询问",
         when {
             ask == null -> "由浏览器策略管理"
             target is DownloadTarget.App -> if (ask == true) "把下载链接发给第三方下载器前，先让你确认。"
                 else "点击下载会直接把完整链接发给第三方下载器。链接可能包含临时凭证。"
-            target == DownloadTarget.System -> "仅适用于 Rainium 和第三方下载器。系统下载仍需确认。"
             else -> "每次下载时选择文件名和保存位置"
         },
         ask == true, enabled = ask != null) {
@@ -67,7 +68,7 @@ internal fun DownloadPreferences() {
 }
 
 @Composable
-internal fun DownloadNotificationStatus(preference: Boolean = false, open: Boolean = false,
+internal fun DownloadNotificationStatus(preference: Boolean = false, open: Boolean = false, showWarning: Boolean = true,
                                        onClose: () -> Unit = {}) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -91,7 +92,7 @@ internal fun DownloadNotificationStatus(preference: Boolean = false, open: Boole
     val warning = status?.warning
     if (preference) {
         SettingLink("下载通知", warning ?: "下载进度、完成提醒与系统权限", R.drawable.ic_download) { show = true }
-    } else if (warning != null) {
+    } else if (showWarning && warning != null) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.NotificationsOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -102,36 +103,38 @@ internal fun DownloadNotificationStatus(preference: Boolean = false, open: Boole
     if (!open && !show) return
     fun close() { show = false; error = false; onClose() }
     fun settings(channel: String? = null) { error = !context.openNotificationSettings(channel) }
-    fun label(value: Boolean?) = when {
-        status?.allowed == false -> "应用通知已关闭"
-        value == null -> "首次使用后可设置"
-        value -> "已开启"
-        else -> "已关闭"
-    }
-    BrowserDialog(::close, title = { Text("下载通知") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("仅管理 Rainium 的下载。系统下载和第三方下载器由对应应用发送通知。",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DialogGroup {
-                if (Notices.needsPermission(context)) {
-                    DialogLink("允许发送通知", Icons.Outlined.Notifications) {
-                        Notices.requested(context)
-                        permission.launch(Notices.PERMISSION)
-                    }
+    val ask = remember(context, revision) { Notices.shouldAsk(context) }
+    BrowserSheet("下载通知", ::close, inset = 0.dp) {
+        val channels = status?.takeIf { it.allowed == true }
+        DialogGroup {
+            if (ask) {
+                DialogLink("允许发送通知", Icons.Outlined.Notifications) {
+                    Notices.requested(context)
+                    permission.launch(Notices.PERMISSION)
                 }
+            } else {
                 DialogLink("系统通知设置", Icons.Outlined.Settings) { settings() }
             }
-            DialogGroup {
-                DialogLink("下载进度 · " + label(status?.progress), Icons.Outlined.Download) {
-                    settings(Notices.PROGRESS.takeIf { status?.progress != null && status?.allowed == true })
-                }
-                DialogLink("下载完成 · " + label(status?.result), Icons.Outlined.Done) {
-                    settings(Notices.RESULT.takeIf { status?.result != null && status?.allowed == true })
+            channels?.progress?.let { active ->
+                DialogLink("下载进度", Icons.Outlined.Download, summary = if (active) "已开启" else "已关闭") {
+                    settings(Notices.PROGRESS)
                 }
             }
-            if (error) Text("请在系统的应用信息中打开通知管理", color = MaterialTheme.colorScheme.error)
+            channels?.result?.let { active ->
+                DialogLink("下载完成", Icons.Outlined.Done, summary = if (active) "已开启" else "已关闭") {
+                    settings(Notices.RESULT)
+                }
+            }
         }
-    })
+        val note = when {
+            error -> "请在系统的应用信息中打开通知管理。"
+            status?.allowed == false -> "应用通知已关闭，开启后可管理下载提醒。"
+            channels?.progress == null && channels?.result == null -> "首次使用 Rainium 下载后，可单独设置进度和完成通知。"
+            else -> "仅适用于 Rainium。其他下载器的通知由对应应用管理。"
+        }
+        Text(note, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium,
+            color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 private fun Context.openNotificationSettings(channel: String?): Boolean {

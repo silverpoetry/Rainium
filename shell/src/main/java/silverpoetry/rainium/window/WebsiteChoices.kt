@@ -1,5 +1,6 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.BrowserChoiceSheet
 import silverpoetry.rainium.design.PageFeedback
 import silverpoetry.rainium.design.scrollSemantics
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -14,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -119,7 +119,7 @@ private fun WebsiteRecords(apps: Boolean, profile: BrowsingData, actions: Browse
             }
         } else {
             val result = mutableListOf<Choice>()
-            for (feature in SiteFeature.entries) {
+            for (feature in siteFeatureOrder) {
                 yield()
                 val values = profile.exceptions(feature)
                 if (values == null) {
@@ -204,6 +204,12 @@ private fun WebsiteRecords(apps: Boolean, profile: BrowsingData, actions: Browse
                         }
                         rows.forEach { row ->
                             HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant.copy(.45f))
+                            val entry = (row as? Choice.Web)?.row
+                            if (entry != null && entry.feature.permission && !entry.automatic &&
+                                (entry.secondary.isEmpty() || entry.secondary == "*" || entry.secondary == entry.origin)) {
+                                PermissionRow(entry.feature, row.subtitle) { editing = entry }
+                                return@forEach
+                            }
                             Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -218,13 +224,7 @@ private fun WebsiteRecords(apps: Boolean, profile: BrowsingData, actions: Browse
                                 }, modifier = Modifier.semantics {
                                     contentDescription = "拒绝跳转 " + subject
                                 }) { Text("拒绝") }
-                                val entry = (row as? Choice.Web)?.row
-                                if (entry != null && entry.feature.permission && !entry.automatic &&
-                                    (entry.secondary.isEmpty() || entry.secondary == "*" || entry.secondary == entry.origin)) {
-                                    TextButton({ editing = entry }, modifier = Modifier.semantics {
-                                        contentDescription = "更改权限 " + subject
-                                    }) { Text("更改") }
-                                } else TextButton({
+                                TextButton({
                                     confirmation = Revocation(if (apps) "恢复每次询问？" else "重置这项权限？", listOf(row))
                                 }, modifier = Modifier.semantics {
                                     contentDescription = (if (apps) "移除跳转 " else "重置权限 ") + subject
@@ -239,28 +239,26 @@ private fun WebsiteRecords(apps: Boolean, profile: BrowsingData, actions: Browse
     editing?.let { entry ->
         val feature = entry.feature
         val inherited = remember(entry, profile) { profile.permissionDefaults()?.get(feature) }
-        BrowserDialog(onDismissRequest = { editing = null }, title = { Text(feature.label) },
-            text = {
-                Column {
-                    Text(entry.origin.displaySite(), style = MaterialTheme.typography.bodyMedium)
-                    if (inherited == null || inherited.managed) {
-                        Text("此权限无法修改", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        val choices = siteChoices(feature, inherited.rule, entry.decision,
-                            "已允许".takeIf { entry.decision == SiteRule.ALLOW })
-                        choices.forEach { (rule, label) ->
-                            DialogChoice(label, entry.decision == rule) {
-                                editing = null
-                                if (rule != entry.decision) {
-                                    val ok = profile.changeException(entry, rule)
-                                    feedback.show(if (ok) "已更改" else "无法更改，请检查最新设置")
-                                    revision++
-                                }
+        BrowserChoiceSheet(feature.label, { editing = null }, summary = entry.origin.displaySite()) { finish ->
+            if (inherited == null || inherited.managed) {
+                Text("此权限无法修改", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                val choices = siteChoices(feature, inherited.rule, entry.decision,
+                    "已允许".takeIf { entry.decision == SiteRule.ALLOW })
+                choices.forEach { (rule, label) ->
+                    DialogChoice(label, entry.decision == rule) {
+                        finish {
+                            editing = null
+                            if (rule != entry.decision) {
+                                val ok = profile.changeException(entry, rule)
+                                feedback.show(if (ok) "已更改" else "无法更改，请检查最新设置")
+                                revision++
                             }
                         }
                     }
                 }
-            })
+            }
+        }
     }
     confirmation?.let { change ->
         val selected = change.values

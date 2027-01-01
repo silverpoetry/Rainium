@@ -1,8 +1,10 @@
 package silverpoetry.rainium.window
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -12,9 +14,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import silverpoetry.rainium.design.LocalPanelHeaderPadding
+import silverpoetry.rainium.design.BrowserLazySheet
 import silverpoetry.rainium.design.DialogChoice
 import silverpoetry.rainium.design.DialogGroup
+import silverpoetry.rainium.design.SheetSectionLabel
 import silverpoetry.rainium.platform.DownloadTarget
 import silverpoetry.rainium.platform.DownloadPromptHost
 
@@ -35,7 +38,8 @@ internal fun downloaderLabel(target: DownloadTarget): DownloaderLabel {
 @Composable
 internal fun DownloaderPreference(target: DownloadTarget, onChange: (DownloadTarget) -> Unit) {
     var choose by remember { mutableStateOf(false) }
-    SettingLink("默认下载器", downloaderLabel(target).text, R.drawable.ic_import) { choose = true }
+    val summary = if (target == DownloadTarget.System) "系统下载 · 每次确认" else downloaderLabel(target).text
+    SettingLink("默认下载器", summary, R.drawable.ic_import) { choose = true }
     if (choose) DownloaderPicker(target, true, { choose = false }) {
         onChange(it)
         choose = false
@@ -52,48 +56,45 @@ internal fun DownloaderPicker(
             try { DownloadTarget.choices(context) } catch (_: SecurityException) { emptyList() }
         }
     }
-    var selection by remember { mutableStateOf<DownloadTarget?>(null) }
     val title = if (defaults) "默认下载器" else "选择下载器"
-    AdaptivePanel(title, dismiss = { selection?.let(select) ?: dismiss() }, handleHeader = true) {
-        val close = LocalPanelClose.current ?: dismiss
-        fun choose(target: DownloadTarget) {
-            if (selection != null) return
-            selection = target
-            close()
+    val groups = remember(entries) { entries?.groupBy { it.target.view } }
+    val duplicates = remember(entries) { entries.orEmpty().groupingBy { it.name }.eachCount() }
+    val direct = defaults && (context as? DownloadPromptHost)?.askBeforeSaving(external = true) == false
+    BrowserLazySheet(title, dismiss, Modifier.selectableGroup()) { finish ->
+        item("built-in") {
+            DialogGroup {
+                DialogChoice("Rainium", current == DownloadTarget.Rainium, "沿用网页登录状态") {
+                    finish { select(DownloadTarget.Rainium) }
+                }
+                DialogChoice("系统下载", current == DownloadTarget.System, "由 Android 处理，每次下载前确认") {
+                    finish { select(DownloadTarget.System) }
+                }
+            }
         }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 490.dp).selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalPanelHeaderPadding.current)) {
-            if (defaults) item {
-                val direct = (context as? DownloadPromptHost)?.askBeforeSaving(external = true) == false
-                Text(if (direct) "选择第三方下载器后，点击下载会直接把完整链接交给它。"
-                    else "选择第三方下载器后，每次发送下载链接前会请你确认。",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            item {
-                DialogGroup {
-                    DialogChoice("Rainium", current == DownloadTarget.Rainium, "沿用网页登录状态") {
-                        choose(DownloadTarget.Rainium)
-                    }
-                    DialogChoice("系统下载", current == DownloadTarget.System, "交给 Android 下载服务") {
-                        choose(DownloadTarget.System)
+        if (groups.isNullOrEmpty()) {
+            item("status") { SheetSectionLabel(if (entries == null) "正在查找应用…" else "没有可接收下载链接的应用") }
+        } else {
+            for ((view, rows) in groups) {
+                item("section-$view") {
+                    SheetSectionLabel(if (view) "可打开下载链接的应用" else "可接收分享链接的应用")
+                    if (defaults && view == groups.keys.first()) {
+                        Text(if (direct) "第三方应用会直接收到完整下载链接，其中可能包含临时凭证。"
+                            else "发送完整下载链接前会先询问。",
+                            Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            }
-            val choices = entries
-            if (choices.isNullOrEmpty()) item {
-                Text(if (choices == null) "正在查找应用…" else "没有可接收下载链接的应用",
-                    Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
-            } else for ((view, rows) in choices.groupBy { it.target.view }) {
-                item {
-                    Text(if (view) "支持下载链接" else "可接收分享链接的应用",
-                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-                }
-                items(rows, key = { view.toString() + it.target.component.flattenToString() }) { entry ->
-                    DialogGroup {
-                        DialogChoice(entry.name, entry.target == current, entry.target.component.packageName) {
-                            choose(entry.target)
+                itemsIndexed(rows, key = { _, row -> row.target.component.flattenToString() }) { index, entry ->
+                    // Keep the list lazy, with one continuous surface per section.
+                    val top = if (index == 0) 18.dp else 0.dp
+                    val bottom = if (index == rows.lastIndex) 18.dp else 0.dp
+                    val colors = MaterialTheme.colorScheme
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom))
+                        .background(colors.surfaceContainerLowest)) {
+                        val pkg = entry.target.component.packageName
+                        DialogChoice(entry.name, entry.target == current,
+                            summary = pkg.takeIf { (duplicates[entry.name] ?: 0) > 1 }) {
+                            finish { select(entry.target) }
                         }
                     }
                 }

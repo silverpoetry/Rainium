@@ -10,17 +10,17 @@ import silverpoetry.rainium.documents.DocumentSource
 import silverpoetry.rainium.downloads.AndroidDownloads
 
 /** Only a user action can grant access. The recipient gets one read-only content URI. */
-internal fun Context.chooseFileReader(intent: Intent, privateMode: Boolean = false) {
+internal fun Context.chooseFileReader(intent: Intent, privateMode: Boolean = false, explicitChoice: Boolean = true) {
     require(intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "content")
     val view = Intent(Intent.ACTION_VIEW).setDataAndType(intent.data, intent.type)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     // Let Android resolve the MIME type, default reader and Once/Always choice.
     // Avoid returning to the same viewer if Rainium is itself the default.
-    if (!privateMode && view.resolveActivity(packageManager)?.packageName != packageName) {
+    if (!explicitChoice && !privateMode && view.resolveActivity(packageManager)?.packageName != packageName) {
         startActivity(view)
         return
     }
-    // Private files require an explicit recipient, even when a default is set.
+    // An explicit “Open with” or a private file always asks for a recipient, even with a default.
     val chooser = Intent.createChooser(view, if (privateMode) "其他应用可能保留打开记录" else "打开方式")
     val localReaders = packageManager.queryIntentActivities(
         Intent(view).setPackage(packageName), PackageManager.MATCH_DEFAULT_ONLY
@@ -35,7 +35,7 @@ internal fun Context.openDownloadedFile(name: String, intent: Intent, choose: Bo
     privateMode: Boolean = false, preview: (DocumentSource) -> Unit) {
     val file = intent.data?.takeUnless { choose || requiresExternalViewer(name) }
         ?.let { DocumentSource.identify(it, name, intent.type) }
-    if (file != null) preview(file) else chooseFileReader(intent, privateMode)
+    if (file != null) preview(file) else chooseFileReader(intent, privateMode, explicitChoice = choose)
 }
 
 /** Recheck publication and ownership at tap time, even on a cold notification start. */

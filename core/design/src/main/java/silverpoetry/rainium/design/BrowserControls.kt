@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -101,8 +102,18 @@ fun BrowserCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, mod
 
 @Composable
 fun BrowserRadioButton(selected: Boolean, onClick: (() -> Unit)?, enabled: Boolean = true) {
-    if (LocalMiuix.current) MiuixRadio(selected, onClick, enabled = enabled)
-    else RadioButton(selected, onClick, enabled = enabled)
+    if (!LocalMiuix.current) {
+        RadioButton(selected, onClick, enabled = enabled)
+    } else if (onClick != null) {
+        MiuixRadio(selected, onClick, enabled = enabled)
+    } else {
+        // A selectable row owns the hit target and press feedback. Never retain a departing
+        // check mark while another row is selected or let the label shift with selection.
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            if (selected) Icon(Icons.Outlined.Check, null,
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 1f else .38f))
+        }
+    }
 }
 
 @Composable

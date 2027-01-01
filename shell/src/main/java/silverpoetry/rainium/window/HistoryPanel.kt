@@ -20,7 +20,6 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,7 +32,6 @@ import silverpoetry.rainium.browser.DataCategory
 import silverpoetry.rainium.browser.DataPeriod
 import silverpoetry.rainium.browser.VisitHistory
 import silverpoetry.rainium.browser.VisitPage
-import silverpoetry.rainium.design.R as Icons
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -179,7 +177,8 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
     var more by remember { mutableStateOf(false) }
     CollectionPage(true, actions, ui, if (selecting) ::finish else dismiss,
         if (selecting) "已选择${picked.size}项" else null, header = { compact ->
-            if (!readOnly && !selecting && LocalMiuix.current) NamedIconButton("进入历史多选", { selecting = true },
+            val quickSelect = LocalMiuix.current
+            if (!readOnly && !selecting && quickSelect) NamedIconButton("进入历史多选", { selecting = true },
                 Modifier.libraryControl(compact), enabled = !visits.isNullOrEmpty()) {
                 Icon(MenuIcons.Outlined.CheckBox, null)
             }
@@ -206,7 +205,7 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
                         pane.regroup(); more = false
                     }
                     if (!readOnly) {
-                        CommandItem("选择记录", MenuIcons.Outlined.Checklist, enabled = !visits.isNullOrEmpty()) {
+                        if (!quickSelect) CommandItem("选择记录", MenuIcons.Outlined.Checklist, enabled = !visits.isNullOrEmpty()) {
                             selecting = true; more = false
                         }
                         CommandDivider()
@@ -269,6 +268,6 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
                 Text("已打开的标签页和网站登录状态会保留。")
             }
         },
-        confirmButton = { Action(onClick = { confirm = false; delete(null) }, destructive = true) { Text(if (selecting) "删除" else "清除") } },
+        confirmButton = { Action(onClick = { confirm = false; delete(null) }, destructive = true, closeOnClick = true) { Text(if (selecting) "删除" else "清除") } },
         dismissButton = { Action(onClick = { confirm = false }) { Text("取消") } })
 }

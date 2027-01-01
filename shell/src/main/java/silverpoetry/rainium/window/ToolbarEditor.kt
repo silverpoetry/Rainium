@@ -1,15 +1,13 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.panelVerticalScroll
+import silverpoetry.rainium.design.BrowserSheet
 import silverpoetry.rainium.design.CategoryChip
-import silverpoetry.rainium.design.BrowserDialog
 import silverpoetry.rainium.design.rememberReorderSlots
 import silverpoetry.rainium.design.rememberReorderViewport
 import silverpoetry.rainium.design.reorderViewport
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -270,10 +268,9 @@ internal fun ToolbarEditor(
             }
         }
     }
-    if (pinDialog) BrowserDialog({ pinDialog = false }, title = { Text("固定到地址栏") }, bodyScrolls = true,
-        text = { Column(Modifier.panelVerticalScroll(rememberScrollState())) {
-            ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
-        } })
+    if (pinDialog) BrowserSheet("固定到地址栏", { pinDialog = false }) {
+        ExtensionPlacement(draft, choices, actions, locked) { commit(it) }
+    }
     shortcut?.let { (button, gesture) ->
         val swipe = gesture == ButtonGesture.SWIPE
         val current = when {
@@ -290,17 +287,15 @@ internal fun ToolbarEditor(
             })
             shortcut = null
         }
-        BrowserDialog({ shortcut = null }, title = { Text(gesture.label + button.label) }, bodyScrolls = true, text = {
-            Column(Modifier.panelVerticalScroll(rememberScrollState())) {
-                if (swipe && !actions.options[Option.SWIPE_UP]) {
-                    Text("上滑快捷方式已关闭，开启后生效", style = MaterialTheme.typography.bodyMedium)
-                }
-                TextButton({ choose(null) }, enabled = !saving) {
-                    Text(if (current == null) "✓  无操作" else "无操作")
-                }
-                AvailableCommands(Toolbar.shortcuts - button, !saving, current, ::choose)
+        BrowserSheet(gesture.label + button.label, { shortcut = null }) { finish ->
+            if (swipe && !actions.options[Option.SWIPE_UP]) {
+                Text("上滑快捷方式已关闭，开启后生效", style = MaterialTheme.typography.bodyMedium)
             }
-        })
+            TextButton({ finish { choose(null) } }, enabled = !saving) {
+                Text(if (current == null) "✓  无操作" else "无操作")
+            }
+            AvailableCommands(Toolbar.shortcuts - button, !saving, current) { command -> finish { choose(command) } }
+        }
     }
 }
 

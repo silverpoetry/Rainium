@@ -8,7 +8,6 @@ import silverpoetry.rainium.design.BrowserMessage
 import silverpoetry.rainium.design.MessageAction
 
 import silverpoetry.rainium.design.BrowserDialog
-import silverpoetry.rainium.design.CommandChoiceGroup
 import silverpoetry.rainium.design.LocalMiuix
 import silverpoetry.rainium.design.CommandMenuButton
 import silverpoetry.rainium.design.CommandItem
@@ -24,7 +23,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import silverpoetry.rainium.browser.*
 
@@ -57,26 +55,20 @@ internal fun TabCommands(
 ) {
     var expanded by remember { mutableStateOf(false) }
     if (search != null) IconButton(search) { Icon(painterResource(Glyphs.drawable.ic_search), "搜索标签页") }
-    IconButton(switch) {
+    if (canSelect) IconButton(switch) {
         Icon(painterResource(if (list) R.drawable.ic_grid else R.drawable.ic_list),
             if (list) "切换卡片" else "切换列表")
     }
+    if (!canSelect && !hasHistory && !canClose) return
     Box {
         CommandMenuButton(expanded, { expanded = it }, "标签页选项", icon = {
             if (LocalMiuix.current) Icon(painterResource(Glyphs.drawable.ic_more), null)
             else Icon(Icons.Outlined.MoreVert, null)
         }) {
-            if (LocalMiuix.current) {
-                CommandChoiceGroup("切换视图", ImageVector.vectorResource(if (list) R.drawable.ic_list else R.drawable.ic_grid),
-                    listOf("卡片视图", "列表视图"), if (list) 1 else 0) { index ->
-                    expanded = false
-                    if ((index == 1) != list) switch()
-                }
-            }
-            CommandItem("选择标签页", Icons.Outlined.Checklist, enabled = canSelect) { expanded = false; select() }
+            if (canSelect) CommandItem("选择标签页", Icons.Outlined.Checklist) { expanded = false; select() }
             if (hasHistory) CommandItem("最近关闭", Icons.Outlined.Restore) { expanded = false; recent() }
             if (canClose) {
-                CommandDivider()
+                if (canSelect || hasHistory) CommandDivider()
                 CommandItem("关闭所有未固定标签", ImageVector.vectorResource(R.drawable.ic_close), destructive = true) { expanded = false; close() }
             }
         }
@@ -90,7 +82,7 @@ internal fun TabBatchConfirmation(count: Int, privateMode: Boolean, cancel: () -
         icon = { Icon(painterResource(if (privateMode) R.drawable.ic_private_view else R.drawable.ic_tab_stack), null) },
         title = { Text("关闭 " + count + " 个" + (if (privateMode) "无痕标签页？" else "标签页？")) },
         text = { Text(if (privateMode) "关闭后无法恢复无痕标签。" else "未提交的表单内容可能丢失。") },
-        confirmButton = { Action(confirm, destructive = true) { Text("关闭标签页") } },
+        confirmButton = { Action(confirm, destructive = true, closeOnClick = true) { Text("关闭标签页") } },
         dismissButton = { Action(cancel) { Text("取消") } },
     )
 }

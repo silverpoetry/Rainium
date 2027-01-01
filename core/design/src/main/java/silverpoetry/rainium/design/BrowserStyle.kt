@@ -167,10 +167,15 @@ fun DialogGroup(content: @Composable ColumnScope.() -> Unit) {
     if (LocalMiuix.current) {
         Card(Modifier.fillMaxWidth(), cornerRadius = 18.dp,
             colors = CardDefaults.defaultColors(
-                color = if (colors.surface.luminance() < .5f) colors.surfaceContainerHighest else colors.surfaceContainerLow,
+                color = when {
+                    LocalSheet.current -> colors.surfaceContainerLowest
+                    colors.surface.luminance() < .5f -> colors.surfaceContainerHighest
+                    else -> colors.surfaceContainerLow
+                },
                 contentColor = colors.onSurface), insideMargin = PaddingValues(0.dp), content = content)
     } else {
-        Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
+        Surface(shape = MaterialTheme.shapes.large,
+            color = if (LocalSheet.current) colors.surfaceContainerLowest else colors.surfaceContainerLow) {
             Column(Modifier.fillMaxWidth(), content = content)
         }
     }

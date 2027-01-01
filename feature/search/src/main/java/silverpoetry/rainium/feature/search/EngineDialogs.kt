@@ -1,8 +1,7 @@
 package silverpoetry.rainium.feature.search
 
+import silverpoetry.rainium.design.BrowserChoiceSheet
 import silverpoetry.rainium.design.browserVerticalScroll
-import silverpoetry.rainium.design.panelVerticalScroll
-import silverpoetry.rainium.design.rememberDialogClose
 import silverpoetry.rainium.design.BrowserRadioButton
 import silverpoetry.rainium.design.BrowserField
 import silverpoetry.rainium.design.BrowserDialog
@@ -22,22 +21,19 @@ import silverpoetry.rainium.search.*
 fun ChooseEngine(catalog: SearchCatalog, scope: SearchScope, close: () -> Unit, save: (SearchCatalog) -> Unit) {
     val home = scope == SearchScope.HOME
     val selected = if (home) catalog.home else catalog.global
-    BrowserDialog(onDismissRequest = close, title = { Text(if (home) "主页搜索引擎" else "默认搜索引擎") },
-        bodyScrolls = true, text = {
-            Column(Modifier.panelVerticalScroll(rememberScrollState())) {
-                val choices = if (home) listOf(null) + catalog.engines else catalog.engines
-                choices.forEach { engine ->
-                    val checked = engine?.id == selected
-                    val choose = rememberDialogClose { save(catalog.select(scope, engine?.id)) }
-                    Row(Modifier.fillMaxWidth().selectable(checked, role = Role.RadioButton, onClick = choose)
-                        .heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (engine != null) Badge(engine)
-                        Text(engine?.name ?: "跟随默认", Modifier.weight(1f).padding(horizontal = 10.dp))
-                        BrowserRadioButton(checked, null)
-                    }
-                }
+    BrowserChoiceSheet(if (home) "主页搜索引擎" else "默认搜索引擎", close) { finish ->
+        val choices = if (home) listOf(null) + catalog.engines else catalog.engines
+        choices.forEach { engine ->
+            val checked = engine?.id == selected
+            Row(Modifier.fillMaxWidth().selectable(checked, role = Role.RadioButton) {
+                finish { save(catalog.select(scope, engine?.id)) }
+            }.heightIn(min = 58.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (engine != null) Badge(engine)
+                Text(engine?.name ?: "跟随默认", Modifier.weight(1f).padding(horizontal = 10.dp))
+                BrowserRadioButton(checked, null)
             }
-        })
+        }
+    }
 }
 
 @Composable

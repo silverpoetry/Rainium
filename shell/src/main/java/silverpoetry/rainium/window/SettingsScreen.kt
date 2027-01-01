@@ -1,5 +1,6 @@
 package silverpoetry.rainium.window
 
+import silverpoetry.rainium.design.BrowserSheet
 import silverpoetry.rainium.design.ActionStyle
 import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.BrowserSearchField
@@ -484,18 +485,17 @@ private fun PasswordSettings(actions: BrowserActions) {
         catch (_: android.content.ActivityNotFoundException) { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
         catch (_: SecurityException) { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS)) }
     }
-    BrowserDialog(onDismissRequest = { open = false }, title = { Text("密码与自动填充") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("系统自动填充 · " + (label ?: "未选择服务"))
-                Text(if (provider != null) "普通网页的密码匹配、身份验证、保存和回填由当前系统服务处理。"
-                    else "选择系统密码管理器后，浏览器将通过 Android 自动填充服务保存和填写账号。")
-                if (launcher != null) BrowserButton(style = ActionStyle.Outlined, onClick = { launch(launcher) }) { Text("打开系统密码管理器") }
-                TextButton(onClick = {
-                    launch(android.content.Intent(if (Build.VERSION.SDK_INT >= 34) "android.settings.CREDENTIAL_PROVIDER"
-                        else android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
-                        android.net.Uri.fromParts("package", context.packageName, null)))
-                }) { Text("系统设置") }
-            }
-        })
+    BrowserSheet("密码与自动填充", { open = false }) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("系统自动填充 · " + (label ?: "未选择服务"))
+            Text(if (provider != null) "普通网页的密码匹配、身份验证、保存和回填由当前系统服务处理。"
+                else "选择系统密码管理器后，浏览器将通过 Android 自动填充服务保存和填写账号。")
+            if (launcher != null) BrowserButton(style = ActionStyle.Outlined, onClick = { launch(launcher) }) { Text("打开系统密码管理器") }
+            TextButton(onClick = {
+                launch(android.content.Intent(if (Build.VERSION.SDK_INT >= 34) "android.settings.CREDENTIAL_PROVIDER"
+                    else android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE,
+                    android.net.Uri.fromParts("package", context.packageName, null)))
+            }) { Text("系统设置") }
+        }
+    }
 }

@@ -1,6 +1,6 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.LocalPanelHeaderPadding
+import silverpoetry.rainium.design.BrowserLazySheet
 
 import silverpoetry.rainium.design.readOnlyLabel
 import silverpoetry.rainium.design.browserVerticalScroll
@@ -24,7 +24,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -123,7 +122,10 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
                     picked = if (all) picked - batch.keys else picked + batch
                 }
             } else {
-                if (LocalMiuix.current) NamedIconButton("进入书签多选", { mode = true }, Modifier.libraryControl(compact)) {
+                val quickSelect = LocalMiuix.current
+                val canSelect = !busy && !loaded.value?.items.isNullOrEmpty()
+                if (quickSelect) NamedIconButton("进入书签多选", { mode = true },
+                    Modifier.libraryControl(compact), enabled = canSelect) {
                     Icon(MenuIcons.Outlined.CheckBox, null)
                 }
                 Box(Modifier.libraryControl(compact)) {
@@ -131,7 +133,9 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
                         if (LocalMiuix.current) Icon(MenuIcons.Outlined.MoreVert, null)
                         else Icon(painterResource(Icons.drawable.ic_more), null)
                     }) {
-                        CommandItem("选择书签", MenuIcons.Outlined.Checklist) { menu = false; mode = true }
+                        if (!quickSelect) CommandItem("选择书签", MenuIcons.Outlined.Checklist, enabled = canSelect) {
+                            menu = false; mode = true
+                        }
                         if (removed.isNotEmpty()) CommandItem("撤销删除", MenuIcons.Outlined.Restore) {
                             menu = false
                             apply(null, true)
@@ -139,7 +143,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
                         if (page != null) CommandItem("收藏此页", MenuIcons.Outlined.BookmarkAdd) {
                             menu = false; adding = page
                         }
-                        CommandDivider()
+                        if (!quickSelect || removed.isNotEmpty() || page != null) CommandDivider()
                         CommandChoiceGroup("排序方式", MenuIcons.Outlined.Sort,
                             listOf("从新到旧", "从旧到新", "按标题排序", "按网址排序"), order.ordinal) { index ->
                             pane.sort(BookmarkOrder.entries[index])
@@ -224,23 +228,20 @@ private fun BookmarkCategories(pane: BookPane, folders: List<String>) {
     }
     if (miuix && choosing) {
         val selected = if (current == null) 0 else folders.indexOf(current) + 1
-        BrowserDialog(onDismissRequest = { choosing = false }, title = { Text("书签分类") },
-            bodyScrolls = true, text = {
-                val categories = rememberLazyListState(selected)
-                LazyColumn(Modifier.fillMaxWidth().scrollSemantics(categories).selectableGroup(), state = categories,
-                    contentPadding = PaddingValues(top = LocalPanelHeaderPadding.current)) {
-                    items(folders.size + 1) { index ->
-                        val name = folders.getOrNull(index - 1)
-                        val checked = index == selected
-                        DialogChoice(name?.ifEmpty { "未分类" } ?: "全部", checked) {
-                            pane.filter(name)
-                            // The folder picker occupies the first position in the strip.
-                            pane.folderPosition.requestScrollToItem(if (index == 0) 0 else index + 1)
-                            choosing = false
-                        }
+        BrowserLazySheet("书签分类", { choosing = false }, Modifier.selectableGroup(),
+            state = rememberLazyListState(selected)) { finish ->
+            items(folders.size + 1) { index ->
+                val name = folders.getOrNull(index - 1)
+                DialogChoice(name?.ifEmpty { "未分类" } ?: "全部", index == selected) {
+                    finish {
+                        pane.filter(name)
+                        // The folder picker occupies the first position in the strip.
+                        pane.folderPosition.requestScrollToItem(if (index == 0) 0 else index + 1)
+                        choosing = false
                     }
                 }
-            })
+            }
+        }
     }
 }
 
@@ -316,7 +317,8 @@ internal fun SavePage(store: Bookmarks, page: Bookmark, dismiss: () -> Unit) {
             ready = true
         } catch (_: SQLException) { failed = true }
     }
-    if (failed) BrowserDialog(onDismissRequest = dismiss, title = { Text("无法读取书签") })
+    if (failed) BrowserDialog(onDismissRequest = dismiss, title = { Text("无法读取书签") },
+        confirmButton = { Action(dismiss, closeOnClick = true) { Text("知道了") } })
     if (ready) BookmarkEditor(store, found, found?.value ?: page, dismiss, dismiss)
 }
 
