@@ -5,6 +5,59 @@ import org.junit.Test
 import androidx.compose.ui.unit.IntRect
 
 class PlayerPictureTest {
+    @Test fun surfacesUseTheSameFrameWhileMenusAreOpenAndStopBehindPip() {
+        for (panel in listOf(null, PlayerPanel.SPEED, PlayerPanel.QUICK)) {
+            assertTrue(needsPlaybackBackdrop(true, false, true, panel))
+            assertFalse(needsPlaybackBackdrop(false, false, true, panel))
+            assertFalse(needsPlaybackBackdrop(true, true, true, panel))
+            assertEquals(panel != null, needsPlaybackBackdrop(true, false, false, panel))
+        }
+        for (panel in listOf(PlayerPanel.EDIT, PlayerPanel.DETAILS)) {
+            assertFalse(needsPlaybackBackdrop(true, false, true, panel))
+        }
+    }
+
+    @Test fun sampleMatchesTheVisibleVideoAndNeverStretchesTheBlackBars() {
+        val wide = Picture(1920, 1080, PictureMode.FIT)
+        val (origin, size) = wide.backdropBounds(1000, 450)
+        assertEquals(100, origin.x)
+        assertEquals(0, origin.y)
+        assertEquals(800, size.width)
+        assertEquals(450, size.height)
+        val (crop, drawn) = wide.copy(mode = PictureMode.CROP).backdropBounds(640, 450)
+        assertEquals(-80, crop.x)
+        assertEquals(800, drawn.width)
+    }
+
+    @Test fun draggingDownReachesTheBottomWithoutTuckingAndBothEdgesReopen() {
+        val position = VideoPillPosition()
+        position.move(-50f, -300f, 100f, 300f)
+        position.move(0f, 350f, 100f, 300f)
+        position.release(0f, 350f, 100f, 24f)
+        assertEquals(1f, position.y)
+        assertFalse(position.tucked)
+        for (direction in listOf(-1f, 1f)) {
+            position.move(130f * direction, 0f, 100f, 300f)
+            position.release(130f * direction, 0f, 100f, 24f)
+            assertTrue(position.tucked)
+            assertEquals(if (direction > 0) 1f else 0f, position.x)
+            position.move(-50f * direction, 0f, 300f, 300f)
+            position.release(-50f * direction, 0f, 300f, 24f)
+            assertFalse(position.tucked)
+        }
+        position.toggle()
+        assertTrue(position.tucked)
+        position.toggle()
+        assertFalse(position.tucked)
+    }
+
+    @Test fun pageInkPreservesPolarityAcrossSmallToneChanges() {
+        assertTrue(useWhiteInk(.18f, false))
+        assertTrue(useWhiteInk(.51f, true))
+        assertFalse(useWhiteInk(.85f, true))
+        assertFalse(useWhiteInk(.49f, false))
+    }
+
     @Test fun onlyAppOpDenialShouldSendPeopleToSystemSettings() {
         val settings = "请在系统设置中允许画中画"
         assertEquals(settings, pipFailure(android.app.AppOpsManager.MODE_IGNORED))

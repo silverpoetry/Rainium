@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -193,8 +194,7 @@ internal fun IosLiquidGlassNavigationBar(
     val pillShape = remember { CircleShape }
     val accentColor = MiuixTheme.colorScheme.primary
     val tabContentColor = MiuixTheme.colorScheme.onSurface
-    val surfaceContainer = if (isDark) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surface
-    val containerColor = surfaceContainer.copy(alpha = if (strong) .19f else .11f)
+    val selection = tabContentColor.copy(alpha = .095f)
 
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
@@ -236,7 +236,7 @@ internal fun IosLiquidGlassNavigationBar(
             valueRange = 0f..(tabsCount - 1).toFloat(),
             visibilityThreshold = 0.001f,
             initialScale = 1f,
-            pressedScale = 1.26f,
+            pressedScale = 1.30f,
             canDrag = { position ->
                 position.x in 0f..totalWidthPx
             },
@@ -379,7 +379,6 @@ internal fun IosLiquidGlassNavigationBar(
                     onDrawFront = {
                         drawEdgeStroke(shape = pillShape, stroke = baseStroke.value, alpha = .52f)
                     },
-                    onDrawSurface = { drawRect(containerColor) },
                 )
                 .then(interactiveHighlight.modifier))
         if (tabWidthPx > 0f) {
@@ -392,22 +391,19 @@ internal fun IosLiquidGlassNavigationBar(
                         val progressOffset = dampedDrag.value * singleTabWidth
                         translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
                     }
+                    .drawWithContent {
+                        // At rest there is one piece of glass. Raise a lens only
+                        // during interaction, sampling the scene, never the rail.
+                        val pull = dampedDrag.pressProgress.coerceIn(0f, 1f)
+                        if (pull > 0f) drawContent()
+                        if (pull < 1f) drawRoundRect(selection, cornerRadius =
+                            androidx.compose.ui.geometry.CornerRadius(size.height / 2f), alpha = 1f - pull)
+                    }
                     .drawBackdrop(
                         backdrop = backdrop,
                         shape = { pillShape },
                         effects = {
-                            // One optical pass from the original page. The rail edge and
-                            // foreground glyphs never enter the moving lens texture.
-                            val progress = dampedDrag.pressProgress.coerceIn(0f, 1f)
-                            val bevel = minOf(6.dp.toPx(), size.minDimension * .14f)
-                            lens(
-                                refractionHeight = bevel,
-                                refractionAmount = bevel * (.08f + .48f * progress),
-                                chromaticAberration = .18f * progress,
-                                frostRadius = (if (strong) 5.2.dp else 2.6.dp).toPx(),
-                                dark = isDark,
-                                boundedRim = true,
-                            )
+                            liquidBase(strong, isDark, pull = dampedDrag.pressProgress.coerceIn(0f, 1f))
                         },
                         onDrawFront = {
                             drawEdgeStroke(
@@ -422,16 +418,7 @@ internal fun IosLiquidGlassNavigationBar(
                             val limit = 1f + 20.dp.toPx() / size.width.coerceAtLeast(1f)
                             scaleX = minOf(dampedDrag.scaleX * (1f + .045f * speed), limit)
                             scaleY = (dampedDrag.scaleY * (1f - .035f * speed))
-                                .coerceIn(.98f, 1f + 14.dp.toPx() / size.height.coerceAtLeast(1f))
-                        },
-                        onDrawSurface = {
-                            val progress = dampedDrag.pressProgress
-                            drawRect(containerColor)
-                            drawRect(
-                                color = if (!isDark) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.1f),
-                                alpha = 1f - progress,
-                            )
-                            drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                                .coerceIn(.98f, 1f + 20.dp.toPx() / size.height.coerceAtLeast(1f))
                         },
                     )
                     .innerShadow(shape = pillShape) {

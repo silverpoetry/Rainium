@@ -4,6 +4,7 @@ import silverpoetry.rainium.design.liquid.IosLiquidGlassNavigationBar
 import silverpoetry.rainium.design.liquid.LiquidTab
 import silverpoetry.rainium.design.liquid.liquidSurface
 import android.os.Build
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -12,6 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.shadow.Shadow
+import top.yukonga.miuix.kmp.blur.blur
+import top.yukonga.miuix.kmp.blur.drawBackdrop
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.Dp
@@ -50,6 +55,10 @@ val LocalGlassSource = compositionLocalOf<GlassSource?> { null }
 // Non-null only for controls directly over the home artwork. Content and chrome
 // pick their ink together, so no frost or contrast fill is needed behind them.
 val LocalWallpaperInk = compositionLocalOf<Color?> { null }
+val LocalPageInk = compositionLocalOf<Color?> { null }
+
+@Composable
+fun controlInk(): Color? = LocalWallpaperInk.current ?: LocalPageInk.current
 
 @Composable
 fun supportsGlass(): Boolean = Build.VERSION.SDK_INT >= 33 && LocalMiuix.current && LocalView.current.isHardwareAccelerated &&
@@ -170,12 +179,23 @@ fun BrowserSegments(
     }
 }
 
-/** Only an explicitly enabled lens can consume a video frame. Window chrome
- * may have a page backdrop, which must never leak into a separate decoder. */
+/** Always float on the same outline. Standard blur needs only a source.
+ * The whole media overlay uses the dark palette, including popup controls. */
 @Composable
 fun Modifier.playbackSurface(shape: Shape = CircleShape, popup: Boolean = false): Modifier {
-    val ink = Color(0xFF13161C)
-    val source = if (LocalLiquidGlass.current) LocalGlassSource.current else null
-    if (source == null) return clip(shape).background(ink.copy(if (popup) .96f else .64f))
-    return liquidSurface(source.layer, shape, popup).clip(shape).background(ink.copy(if (popup) .78f else .55f))
+    val source = LocalGlassSource.current
+    if (source != null && LocalLiquidGlass.current) {
+        return liquidSurface(source.layer, shape, popup = popup, lightContent = true).clip(shape)
+    }
+    val raised = dropShadow(shape, Shadow(radius = 10.dp, color = Color.Black, alpha = .18f))
+        .border(1.dp, Color.White.copy(alpha = .14f), shape)
+    if (source == null) {
+        return raised.clip(shape).background(if (popup) MaterialTheme.colorScheme.surface
+            else Color(0xFF202125).copy(alpha = .74f))
+    }
+    return raised.drawBackdrop(
+        backdrop = source.layer, shape = { shape },
+        effects = { blur((if (popup) 22.dp else 13.dp).toPx()) },
+        onDrawSurface = { drawRect(Color(0xFF1E2024).copy(alpha = if (popup) .72f else .55f)) },
+    )
 }

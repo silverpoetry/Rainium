@@ -44,4 +44,6 @@ interface BrowserViewport : BrowserWindow {
 /** A separate decoder output, never the tab view or a copy of the page. */
 interface VideoPresentation : silverpoetry.rainium.browser.DocumentPlayer {
     val output: View
+    /** Small, transient sample of the dedicated video compositor, excluding browser UI. */
+    fun readBackdrop(done: (Bitmap?) -> Unit)
 }

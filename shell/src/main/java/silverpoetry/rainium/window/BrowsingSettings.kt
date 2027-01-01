@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import silverpoetry.rainium.browser.VideoAction
+import silverpoetry.rainium.design.BrowserPalette
 import silverpoetry.rainium.design.BrowserChoiceSheet
 import silverpoetry.rainium.design.DialogChoice
 import androidx.compose.ui.Alignment
@@ -32,8 +33,9 @@ internal fun PlayerSettings(panel: PlayerPanel, options: BrowserPreferences, tim
     scale: (PictureMode) -> Unit, open: (PlayerPanel?) -> Unit, quick: List<VideoTool>,
     invoke: (VideoTool) -> Unit, rate: Float, speed: (Int) -> Unit) {
     when (panel) {
-        PlayerPanel.QUICK, PlayerPanel.SPEED ->
+        PlayerPanel.QUICK, PlayerPanel.SPEED -> BrowserPalette(LocalMiuix.current, null, dark = true) {
             PlayerQuickControls(panel, options, timer, mode, scale, open, quick, invoke, rate, speed)
+        }
         PlayerPanel.DETAILS, PlayerPanel.EDIT -> {
             val motion = rememberPanelMotion(true) { open(null) }
             BackHandler(onBack = motion::close)

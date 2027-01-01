@@ -1,6 +1,6 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.LocalWallpaperInk
+import silverpoetry.rainium.design.controlInk
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
@@ -130,7 +130,7 @@ internal fun NavigationBar(
     val shortcut = needShortcut && hostWidth >= 112 &&
         (commands.state.home || !online || addressCaution(commands.state) == null || hostWidth >= 184)
     val colors = MaterialTheme.colorScheme
-    val ink = LocalWallpaperInk.current ?: if (mode == BrowsingMode.PRIVATE) PrivateBarInk else colors.onSurface
+    val ink = controlInk() ?: if (mode == BrowsingMode.PRIVATE) PrivateBarInk else colors.onSurface
     val limited = if (dock) Modifier.widthIn(max = ToolbarFit.MAX_FLOATING_DP.dp) else Modifier
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(limited.fillMaxWidth().padding(horizontal = fit.outerDp.dp)) {
@@ -287,6 +287,15 @@ private class CenterHost(private val offsetDp: Float) : Arrangement.Horizontal {
     }
 }
 
+// The warning travels with the origin. Do not recolour the whole surface
+// behind neighbouring controls, whose icons must still contrast with the page.
+@Composable
+internal fun cautionInk(ink: Color): Color {
+    val colors = MaterialTheme.colorScheme
+    val accent = if (ink.luminance() > .5f) Color(0xFFFF897F) else Color(0xFFBD2018)
+    return if (controlInk() != null) androidx.compose.ui.graphics.lerp(ink, accent, .72f) else colors.error
+}
+
 private fun addressCaution(state: WindowState): String? = when {
     state.connection == Connection.DANGEROUS -> "不安全"
     state.networkFailure != null -> "未连接"
@@ -331,7 +340,7 @@ private fun AddressPill(
     val controlHeight = if (wide && !dock) 40.dp else 48.dp
     Surface(shape = CircleShape, modifier = modifier.height(controlHeight),
         color = if (dock) Color.Transparent else if (privateMode) PrivateBarField else colors.surfaceContainer,
-        contentColor = LocalWallpaperInk.current ?: if (privateMode) PrivateBarInk else colors.onSurface) {
+        contentColor = controlInk() ?: if (privateMode) PrivateBarInk else colors.onSurface) {
         Row(Modifier.fillMaxSize().padding(horizontal = if (dock) 6.dp else 12.dp),
             horizontalArrangement = if (wide) remember(offsetDp) { CenterHost(offsetDp) } else Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically) {
@@ -345,14 +354,10 @@ private fun AddressPill(
             val caution = addressCaution(state)
             if (!state.home && online && caution != null) {
                 Text(caution, modifier = Modifier.padding(end = 6.dp),
-                    color = when {
-                        privateMode -> PrivateBarInk
-                        silverpoetry.rainium.design.LocalLiquidGlass.current -> colors.onErrorContainer
-                        else -> colors.error
-                    },
+                    color = cautionInk(LocalContentColor.current), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                     style = MaterialTheme.typography.labelSmall)
             } else if (dock && state.home && !privateMode) {
-                Icon(painterResource(Icons.drawable.ic_search), null, Modifier.padding(end = 4.dp).size(17.dp), tint = LocalWallpaperInk.current ?: colors.onSurfaceVariant)
+                Icon(painterResource(Icons.drawable.ic_search), null, Modifier.padding(end = 4.dp).size(17.dp), tint = controlInk() ?: colors.onSurfaceVariant)
             } else if (!state.home && online && !privateMode && !compactHost) {
                 OriginIcon(state.selected?.let { state.origins[it.id] }, Modifier.padding(end = 8.dp).size(18.dp)) {}
             }

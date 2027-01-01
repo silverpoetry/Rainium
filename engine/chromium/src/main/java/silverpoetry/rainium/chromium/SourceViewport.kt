@@ -15,6 +15,7 @@ enum class ScrollTracking { OFF, GESTURES, OFFSETS }
 interface VideoOutput : AutoCloseable {
     val view: View
     fun bind(done: Consumer<Boolean>)
+    fun readBackdrop(done: Consumer<Bitmap?>)
     fun evaluate(script: String, done: Consumer<String?>)
 }
 

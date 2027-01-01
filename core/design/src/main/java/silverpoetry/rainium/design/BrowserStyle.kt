@@ -42,8 +42,8 @@ fun BrowserStyle(miuix: Boolean, privateColors: ColorScheme?, popupBlur: Boolean
 /** A local preview needs the same glass material and text colors as the real tab,
  * without another window, overlay host, or command menu. */
 @Composable
-fun BrowserPalette(miuix: Boolean, privateColors: ColorScheme?, content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme() || privateColors != null
+fun BrowserPalette(miuix: Boolean, privateColors: ColorScheme?,
+    dark: Boolean = isSystemInDarkTheme() || privateColors != null, content: @Composable () -> Unit) {
     val original = MaterialTheme.colorScheme
     val palette = remember(dark, privateColors) {
         when {
@@ -61,7 +61,7 @@ fun BrowserPalette(miuix: Boolean, privateColors: ColorScheme?, content: @Compos
         }
     }
     val scheme = remember(original, miuix, privateColors, palette, dark) {
-        privateColors ?: if (miuix) palette.material(dark) else original
+        privateColors ?: if (miuix) palette.material(dark) else if (dark && original.surface.luminance() > .5f) darkColorScheme() else original
     }
     CompositionLocalProvider(LocalMiuix provides miuix) {
         MiuixTheme(colors = palette) {

@@ -132,10 +132,15 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
                 if (!pip.hideControls && hint == null && (current == null || current.waiting)) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp), color = Color.White)
                 }
-                // Chromium uses a separate SurfaceView. Never sample the page behind the video.
-                if (!pip.hideControls) CompositionLocalProvider(LocalGlassSource provides null) {
-                    if (locked && chrome.visible) ScreenLock(locked = true, safe) { locked = false }
-                    PlaybackControls(frames, current, !locked && !settings && hint == null && (chrome.visible || !playing),
+                val controls = !locked && !settings && hint == null && (chrome.visible || !playing)
+                val showLock = locked && chrome.visible
+                val source = if (playbackBackdropEnabled(options, pip.hideControls,
+                        controls || preview != null || hint != null || showLock, panel) && current != null) {
+                    documentBackdrop(player, bounds, frames, constraints.maxWidth, constraints.maxHeight)
+                } else null
+                if (!pip.hideControls) CompositionLocalProvider(LocalGlassSource provides source) {
+                    if (showLock) ScreenLock(locked = true, safe) { locked = false }
+                    PlaybackControls(frames, current, controls,
                         safe, label, preview, hint, options, timer, panel, { panel = it }, mode, { mode = it }, ::exit,
                         { locked = true }, pip.enter, null, playback::speed, playback::seek,
                         { playback.command(Operation.TOGGLE) }, { playback.command(Operation.MUTE) })

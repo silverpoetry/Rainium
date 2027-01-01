@@ -1,8 +1,7 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.LocalWallpaperInk
+import silverpoetry.rainium.design.controlInk
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -12,6 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -103,7 +105,7 @@ internal fun ToolbarSurfaces(
     val top = fit.tabletBar
     val wide = top != null
     val color = if (wide) MaterialTheme.colorScheme.tabletControl else dockColor(commands.mode)
-    val ink = LocalWallpaperInk.current ?: MaterialTheme.colorScheme.onSurface
+    val ink = controlInk() ?: MaterialTheme.colorScheme.onSurface
     val privateMode = commands.mode == BrowsingMode.PRIVATE
     val liquid = actions.options[Option.LIQUID_BAR] && actions.options[Option.DOCK_BLUR]
     val lens = remember(actions.gestures, wide, liquid) {
@@ -123,24 +125,23 @@ internal fun ToolbarSurfaces(
             Box(if (wide) modifier else Modifier) {
                 if (!editingAddress) NavigationSurface(Modifier.fillMaxSize(), color, liquid, lens) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                        // A red warning over a red wallpaper must remain readable.
-                        if (caution != null && !privateMode && liquid) {
-                            Spacer(Modifier.matchParentSize().background(
-                                MaterialTheme.colorScheme.errorContainer.copy(alpha = .88f), CircleShape))
-                        }
                         PageProgress(loading, Modifier.retreat(motion?.progress))
                     }
                 }
             }
             if (motion != null && !editingAddress) {
                 Box(Modifier.clearAndSetSemantics {}) {
-                    Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, color = when {
-                            privateMode -> PrivateBarInk
-                            caution != null && liquid -> MaterialTheme.colorScheme.onErrorContainer
-                            caution != null -> MaterialTheme.colorScheme.error
-                            else -> ink
-                        })
+                    val warning = caution?.let { label.indexOf(it) } ?: -1
+                    val warningColor = cautionInk(ink)
+                    val host = buildAnnotatedString {
+                        append(label)
+                        if (caution != null && warning >= 0) {
+                            addStyle(SpanStyle(color = warningColor, fontWeight = FontWeight.SemiBold),
+                                warning, warning + caution.length)
+                        }
+                    }
+                    Text(host, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, color = ink)
                 }
                 Box(Modifier.clearAndSetSemantics {}) {
                     if (hasIcon) OriginIcon(commands.state.selected?.let { commands.state.origins[it.id] },

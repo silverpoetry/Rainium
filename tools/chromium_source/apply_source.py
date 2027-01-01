@@ -2018,6 +2018,11 @@ def patch_edge_java(text):
         return TabContentManagerJni.get().presentVideo(output, window, id, width, height, attach);
     }
 
+    public static void readVideoBackdrop(Object window, int width, int height,
+            Callback<@Nullable Bitmap> callback) {
+        TabContentManagerJni.get().readVideoBackdrop(window, width, height, callback);
+    }
+
     public static void confirmDocumentScroll(Tab tab, Callback<Boolean> callback) {
         TabContentManagerJni.get().confirmDocumentScroll(tab, callback);
     }
@@ -2040,6 +2045,10 @@ def patch_edge_java(text):
 
         boolean presentVideo(Object output, Object window,
                 @JniType("std::vector<int64_t>") long[] id, int width, int height, boolean attach);
+
+        void readVideoBackdrop(Object window, int width, int height,
+                @JniType("base::OnceCallback<void(const base::android::JavaRef<jobject>&)>")
+                        Callback<@Nullable Bitmap> callback);
 
         void confirmDocumentScroll(@JniType("TabAndroid*") Tab tab,
                 @JniType("base::OnceCallback<void(bool)>") Callback<Boolean> callback);
@@ -2879,6 +2888,8 @@ def patch_edge_native(text):
 #include "base/android/jni_array.h"
 #include "cc/slim/surface_layer.h"
 #include "components/thin_webview/compositor_view.h"
+#include "components/viz/common/frame_sinks/copy_output_request.h"
+#include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "ui/android/window_android.h"
 #include "ui/android/window_android_compositor.h"
 #include "chrome/common/chrome_render_frame.mojom.h"
@@ -2957,6 +2968,40 @@ static bool JNI_TabContentManager_PresentVideo(
   layer->SetSurfaceId(surface, cc::DeadlinePolicy::UseDefaultDeadline());
   view->SetRootLayer(layer);
   return true;
+}
+
+// Scale before readback. Only the dedicated video compositor owns this window.
+// Keep the request independent of the lifetime of the tab and its Java View.
+static void JNI_TabContentManager_ReadVideoBackdrop(
+    JNIEnv* env, const JavaRef<jobject>& jwindow, int32_t width, int32_t height,
+    base::OnceCallback<void(const base::android::JavaRef<jobject>&)> callback) {
+  auto* window = ui::WindowAndroid::FromJavaWindowAndroid(jwindow);
+  auto* compositor = window ? window->GetCompositor() : nullptr;
+  const int longest = std::max(width, height);
+  if (!compositor || width <= 0 || height <= 0 || longest > 16384) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
+  auto request = std::make_unique<viz::CopyOutputRequest>(
+      viz::CopyOutputResult::Format::RGBA,
+      viz::CopyOutputResult::Destination::kSystemMemory,
+      base::BindOnce(
+          [](base::OnceCallback<void(const base::android::JavaRef<jobject>&)> done,
+             std::unique_ptr<viz::CopyOutputResult> result) {
+            ScopedJavaLocalRef<jobject> image;
+            if (result && !result->IsEmpty()) {
+              auto pixels = result->ScopedAccessSkBitmap();
+              const SkBitmap frame = pixels.bitmap();
+              if (!frame.drawsNothing()) {
+                image = gfx::ConvertToJavaBitmap(frame);
+              }
+            }
+            std::move(done).Run(image);
+          },
+          std::move(callback)));
+  request->set_area(gfx::Rect(width, height));
+  request->SetUniformScaleRatio(longest, std::min(longest, 224));
+  compositor->RequestCopyOfOutputOnRootLayer(std::move(request));
 }
 
 static void JNI_TabContentManager_ConfirmDocumentScroll(

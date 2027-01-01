@@ -170,6 +170,12 @@ internal class SourceMedia(
         expanded = true
         return object : VideoPresentation {
             override val output = layer.view
+            override fun readBackdrop(done: (android.graphics.Bitmap?) -> Unit) {
+                if (closed || !active || current?.token != video.token) return done(null)
+                layer.readBackdrop { image ->
+                    done(image.takeIf { active && !closed && current?.token == video.token })
+                }
+            }
             private var closed = false
             private var dimensions: Pair<Int, Int>? = null
             private var boundRevision = -1L

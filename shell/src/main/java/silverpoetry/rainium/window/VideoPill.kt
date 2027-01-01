@@ -3,8 +3,22 @@ package silverpoetry.rainium.window
 import silverpoetry.rainium.design.browserHorizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import silverpoetry.rainium.design.R as Glyphs
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.round
+import silverpoetry.rainium.design.LocalPageInk
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
@@ -23,67 +37,123 @@ import silverpoetry.rainium.browser.PageVideo
 import silverpoetry.rainium.browser.VideoAction
 import silverpoetry.rainium.browser.VideoAction.*
 
+/** Fractions keep a dragged control reachable when the viewport changes.
+ * Only horizontal intent at a side can tuck the strip away. */
+@Stable
+internal class VideoPillPosition {
+    var x by mutableFloatStateOf(1f)
+        private set
+    var y by mutableFloatStateOf(1f)
+        private set
+    var tucked by mutableStateOf(false)
+        private set
+
+    fun toggle() {
+        if (!tucked) x = if (x < .5f) 0f else 1f
+        tucked = !tucked
+    }
+
+    fun move(dx: Float, dy: Float, roomX: Float, roomY: Float) {
+        if (roomX > 0) x = (x + dx / roomX).coerceIn(0f, 1f)
+        if (roomY > 0) y = (y + dy / roomY).coerceIn(0f, 1f)
+    }
+
+    fun release(dx: Float, dy: Float, room: Float, edge: Float) {
+        if (kotlin.math.abs(dx) < edge || kotlin.math.abs(dx) < kotlin.math.abs(dy) * .45f) return
+        val left = dx < 0 && x * room <= edge
+        val right = dx > 0 && (1f - x) * room <= edge
+        if (left || right) {
+            x = if (left) 0f else 1f
+            tucked = true
+        } else if (tucked) tucked = false
+    }
+}
+
 /** Inline controls leave the page focused and the original media element attached. */
 @Composable
-internal fun VideoPill(video: PageVideo, tools: List<VideoTool>, visible: Boolean,
-    launchPlayer: () -> Unit, chooseVideo: () -> Unit, perform: (VideoAction) -> Unit) {
+internal fun VideoPill(video: PageVideo, tools: List<VideoTool>, backdrop: DockBackdrop?,
+    position: VideoPillPosition, bottom: Dp, chooseVideo: () -> Unit, launchPlayer: () -> Unit,
+    perform: (VideoAction) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    var offset by remember(video.token) { mutableStateOf(Offset.Zero) }
+    val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var origin by remember { mutableStateOf(IntOffset.Zero) }
     var measured by remember { mutableStateOf(IntSize.Zero) }
-    // A transient notice should not reset a user-positioned control.
-    if (!visible) return
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp), contentAlignment = Alignment.BottomEnd) {
-        val roomX = (constraints.maxWidth - measured.width).coerceAtLeast(0).toFloat()
+    // The viewport already excludes status bars and non-gesture navigation.
+    BoxWithConstraints(Modifier.fillMaxSize().padding(top = 6.dp, bottom = bottom + 6.dp)) {
+        val tuck by animateFloatAsState(if (position.tucked) 1f else 0f, spring(.9f, 600f), label = "贴边")
+        val inset = with(density) { (10.dp.toPx() * (1f - tuck)).roundToInt() }
+        val roomX = (constraints.maxWidth - measured.width - 2 * inset).coerceAtLeast(0).toFloat()
         val roomY = (constraints.maxHeight - measured.height).coerceAtLeast(0).toFloat()
-        fun fit(value: Offset) = Offset(value.x.coerceIn(-roomX, 0f), value.y.coerceIn(-roomY, 0f))
-        FloatingSurface(Modifier.onSizeChanged { measured = it }.absoluteOffset {
-            val position = fit(offset)
-            IntOffset(position.x.roundToInt(), position.y.roundToInt())
-        }, color = colors.surfaceContainerLowest) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp, 48.dp).semantics { contentDescription = "拖动视频控制面板" }
-                    .pointerInput(roomX, roomY) {
-                        detectDragGestures { event, delta ->
-                            event.consume()
-                            offset = fit(fit(offset) + delta)
-                        }
-                    }, contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_handle), null, tint = colors.onSurface.copy(.75f))
-                }
-                Row(Modifier.weight(1f, fill = false).browserHorizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (video.candidateCount > 1) IconButton(onClick = chooseVideo) {
-                        Icon(painterResource(R.drawable.player_queue), "切换视频，共" + video.candidateCount + "个",
-                            tint = colors.onSurface)
+        val room by rememberUpdatedState(Offset(roomX, roomY))
+        val edge = with(density) { 24.dp.toPx() }
+        val pageColor = pageInk(backdrop, origin, measured)
+        val ink = pageColor ?: colors.onSurface
+        CompositionLocalProvider(LocalPageInk provides pageColor) {
+            FloatingSurface(Modifier.widthIn(max = (maxWidth - 20.dp).coerceAtLeast(0.dp))
+                .absoluteOffset { IntOffset(inset + (position.x * room.x).roundToInt(), (position.y * room.y).roundToInt()) }
+                .onGloballyPositioned {
+                    origin = it.positionInWindow().round()
+                    measured = it.size
+                },
+                color = colors.surfaceContainerLowest) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val label = if (position.tucked) "展开视频工具栏" else "收起视频工具栏"
+                    Box(Modifier.size(44.dp, 48.dp).semantics { contentDescription = label }
+                        .pointerInput(position, edge) {
+                            var moved = Offset.Zero
+                            detectDragGestures(onDragStart = { moved = Offset.Zero },
+                                onDragEnd = { position.release(moved.x, moved.y, room.x, edge) }) { event, delta ->
+                                event.consume()
+                                moved += delta
+                                position.move(delta.x, delta.y, room.x, room.y)
+                            }
+                        }.clickable(role = Role.Button, onClickLabel = label, onClick = position::toggle),
+                        contentAlignment = Alignment.Center) {
+                        if (position.tucked) Icon(painterResource(Glyphs.drawable.ic_arrow), null,
+                            Modifier.size(20.dp).graphicsLayer { scaleX = if ((position.x > .5f) != rtl) -1f else 1f },
+                            tint = ink)
+                        else Icon(painterResource(R.drawable.ic_handle), null, tint = ink.copy(.75f))
                     }
-                    for (tool in tools) {
-                        if (video.playerOnly && tool != VideoTool.PLAYER) continue
-                        if (!video.seekable && (tool == VideoTool.BACK || tool == VideoTool.NEXT)) continue
-                        when (tool) {
-                            VideoTool.PLAYER -> IconButton(onClick = launchPlayer) {
-                                Icon(painterResource(tool.icon), tool.label, tint = colors.onSurface)
-                            }
-                            VideoTool.PLAY -> IconButton(onClick = { perform(if (video.paused) PLAY else PAUSE) }) {
-                                Icon(painterResource(if (video.paused) tool.icon else R.drawable.player_pause),
-                                    if (video.paused) "继续" else "暂停", tint = colors.onSurface)
-                            }
-                            VideoTool.SPEED -> {
-                                val next = VideoAction.speeds.firstOrNull { it.percent > video.speed * 100 } ?: NORMAL
-                                TextButton(onClick = { perform(next) }, contentPadding = PaddingValues(horizontal = 4.dp),
-                                    modifier = Modifier.widthIn(min = 48.dp).semantics { contentDescription = "切换播放速度" }) {
-                                    Text(video.speed.toString().removeSuffix(".0") + "×", color = colors.onSurface)
+                    AnimatedVisibility(!position.tucked, modifier = Modifier.weight(1f, fill = false),
+                        enter = expandHorizontally() + fadeIn(), exit = shrinkHorizontally() + fadeOut()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.weight(1f, fill = false).browserHorizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                if (video.candidateCount > 1) IconButton(onClick = chooseVideo) {
+                                    Icon(painterResource(R.drawable.player_queue), "切换视频，共" + video.candidateCount + "个",
+                                        tint = ink)
+                                }
+                                for (tool in tools) {
+                                    if (video.playerOnly && tool != VideoTool.PLAYER) continue
+                                    if (!video.seekable && (tool == VideoTool.BACK || tool == VideoTool.NEXT)) continue
+                                    when (tool) {
+                                        VideoTool.PLAYER -> IconButton(onClick = launchPlayer) {
+                                            Icon(painterResource(tool.icon), tool.label, tint = ink)
+                                        }
+                                        VideoTool.PLAY -> IconButton(onClick = { perform(if (video.paused) PLAY else PAUSE) }) {
+                                            PlayPauseGlyph(video.paused, tint = ink)
+                                        }
+                                        VideoTool.SPEED -> {
+                                            val next = VideoAction.speeds.firstOrNull { it.percent > video.speed * 100 } ?: NORMAL
+                                            TextButton(onClick = { perform(next) }, contentPadding = PaddingValues(horizontal = 4.dp),
+                                                modifier = Modifier.widthIn(min = 48.dp).semantics { contentDescription = "切换播放速度" }) {
+                                                Text(video.speed.toString().removeSuffix(".0") + "×", color = ink)
+                                            }
+                                        }
+                                        VideoTool.BACK, VideoTool.NEXT -> IconButton(
+                                            onClick = { perform(if (tool == VideoTool.BACK) REWIND else FORWARD) }) {
+                                            Icon(painterResource(tool.icon), tool.label, tint = ink)
+                                        }
+                                        else -> Unit
+                                    }
                                 }
                             }
-                            VideoTool.BACK, VideoTool.NEXT -> IconButton(
-                                onClick = { perform(if (tool == VideoTool.BACK) REWIND else FORWARD) }) {
-                                Icon(painterResource(tool.icon), tool.label, tint = colors.onSurface)
+                            IconButton(onClick = { perform(DISMISS) }) {
+                                Icon(painterResource(R.drawable.ic_close), "本页不再显示视频工具", tint = ink)
                             }
-                            else -> Unit
                         }
                     }
-                }
-                IconButton(onClick = { perform(DISMISS) }) {
-                    Icon(painterResource(R.drawable.ic_close), "本页不再显示视频工具", tint = colors.onSurface)
                 }
             }
         }

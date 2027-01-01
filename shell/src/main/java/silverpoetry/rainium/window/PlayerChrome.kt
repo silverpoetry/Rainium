@@ -5,9 +5,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import silverpoetry.rainium.design.playbackSurface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -83,9 +82,8 @@ internal fun playbackHint(feedback: String?, preview: SeekPreview?, boosted: Num
 
 @Composable
 internal fun BoxScope.GestureHint(label: String, safe: PaddingValues) {
-    Surface(Modifier.align(Alignment.TopCenter).padding(safe).padding(top = 12.dp),
-        shape = CircleShape, color = Color.Black.copy(alpha = .64f), contentColor = Color.White) {
-        Text(label, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), maxLines = 1,
+    Box(Modifier.align(Alignment.TopCenter).padding(safe).padding(top = 12.dp).playbackSurface()) {
+        Text(label, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), maxLines = 1, color = Color.White,
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
     }
 }

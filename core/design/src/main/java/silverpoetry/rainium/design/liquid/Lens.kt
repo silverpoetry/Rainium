@@ -8,6 +8,7 @@ package silverpoetry.rainium.design.liquid
 // Adapted from Kyant0/AndroidLiquidGlass — https://github.com/Kyant0/AndroidLiquidGlass (Apache 2.0).
 
 import top.yukonga.miuix.kmp.blur.backdropTextureOrigin
+import top.yukonga.miuix.kmp.blur.backdropInputTextureSize
 import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.unit.LayoutDirection
@@ -16,47 +17,21 @@ import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.runtimeShaderEffect
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
-/**
- * Rounded-rect refraction lens with optional chromatic dispersion.
- *
- * @param chromaticAberration Strength of the rim chromatic dispersion. `0` disables the
- *  effect and skips the extra colour samples. Typical values: `0.1` for subtle,
- *  `0.2` for Apple-pill-like, `0.3+` for pronounced rainbow halo. The dispersion offset
- *  scales with the refraction depth so it concentrates at the rim band's outer edge.
- */
+/** One outward, order-preserving displacement. Diffuse the body in the
+ * same pass. The clear variant keeps the original wallpaper detail. */
 @OptIn(InternalGraphicsResourceApi::class)
 internal fun BackdropEffectScope.lens(
-    refractionHeight: Float,
-    refractionAmount: Float,
-    depthEffect: Boolean = false,
-    chromaticAberration: Float = 0f,
-    frostRadius: Float = 0f,
-    dark: Boolean = false,
-    boundedRim: Boolean = false,
+    refractionHeight: Float, refractionAmount: Float, dark: Boolean, radius: Float,
 ) {
-    if (!isRuntimeShaderSupported()) return
-    if (refractionHeight <= 0f || refractionAmount <= 0f) return
-
-    if (padding < refractionAmount) {
-        padding = refractionAmount
-    }
-
+    if (!isRuntimeShaderSupported() || refractionHeight <= 0f || refractionAmount <= 0f) return
     val radii = roundedRectCornerRadii() ?: return
-    // Small controls need a sharper source than the downsampled blur pyramid.
-    // Reuse the recorded layer and filter only the part behind the control.
-    if (frostRadius > 0f) {
-        padding = maxOf(padding, refractionHeight * 1.65f + frostRadius)
-        // Keep the entire bevel sampled at least once per dp, even on dense
-        // screens. Blur strength must not turn a one-pixel highlight into stairs.
-        downscaleFactor = (frostRadius * .28f).coerceIn(1f, 2f)
-    }
-
     val sf = downscaleFactor.coerceAtLeast(1f)
     val scaledSizeW = size.width / sf
     val scaledSizeH = size.height / sf
     // MIUIX clips blur padding independently on each side at the window edge.
     // Use the texture's actual top-left origin, already in downscaled texels.
     val origin = backdropTextureOrigin
+    val input = backdropInputTextureSize
     val scaledRefractionHeight = refractionHeight / sf
     val scaledRefractionAmount = refractionAmount / sf
     for (i in radii.indices) {
@@ -72,12 +47,10 @@ internal fun BackdropEffectScope.lens(
         setFloatUniform("offset", -origin.x, -origin.y)
         setFloatUniform("cornerRadii", radii)
         setFloatUniform("refractionHeight", scaledRefractionHeight)
-        setFloatUniform("refractionAmount", -scaledRefractionAmount)
-        setFloatUniform("frost", frostRadius / sf)
-        setFloatUniform("boundedRim", if (boundedRim) 1f else 0f)
-        setFloatUniform("ink", if (dark) 1f else 0f)
-        setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
-        setFloatUniform("chromaticAberration", chromaticAberration)
+        setFloatUniform("refractionAmount", scaledRefractionAmount)
+        setFloatUniform("extent", input.width.toFloat(), input.height.toFloat())
+        setFloatUniform("frost", radius / sf)
+        setFloatUniform("ink", if (radius <= 0f) -1f else if (dark) 1f else 0f)
     }
 }
 
@@ -135,39 +108,43 @@ uniform float2 offset;
 uniform float4 cornerRadii;
 uniform float refractionHeight;
 uniform float refractionAmount;
-uniform float depthEffect;
-uniform float frost;
 uniform float ink;
-uniform float boundedRim;
-uniform float chromaticAberration;
+uniform float frost;
+uniform float2 extent;
 
 $ROUNDED_RECT_SDF
 
-// Two rotated rings. Keep contrast in the reflection, soften type underneath
-// the label. Distances are in the same texture coordinates as the normal.
-half4 soft(float2 c, float r) {
-    if (r <= 0.0) return content.eval(c);
-    float2 x = float2(0.53, 0.0) * r;
-    float2 y = x.yx;
-    float2 a = float2(0.90, 0.37) * r;
-    float2 b = a.yx;
-    float2 m = float2(-a.x, a.y);
-    float2 n = m.yx;
-    return content.eval(c) * 0.16
-        + (content.eval(c+x) + content.eval(c-x) + content.eval(c+y) + content.eval(c-y)) * 0.11
-        + (content.eval(c+a) + content.eval(c-a) + content.eval(c+b) + content.eval(c-b)
-         + content.eval(c+m) + content.eval(c-m) + content.eval(c+n) + content.eval(c-n)) * 0.05;
+// Softly compress only the end of the luminance range that would hide the
+// foreground. Keep hue, and keep the original scene visible at the rim.
+half4 legible(half4 c, float body) {
+    if (ink < 0.0) return c;
+    float luma = dot(c.rgb, half3(0.213, 0.715, 0.072)) / max(c.a, 0.001);
+    float contrast = mix(luma, 1.0 - luma, ink);
+    // Leave highlights and deep shadows alone when the ink is already
+    // legible. Roll only conflicting tones toward the required contrast.
+    float lift = (1.0 - smoothstep(0.0, 0.86, contrast)) * (0.50 - 0.12 * contrast) * body;
+    c.rgb = mix(c.rgb, half3(c.a * (1.0 - ink)), lift);
+    return c;
 }
 
-// Preserve wallpaper colour where contrast is already adequate. Lift dark
-// samples under black ink (and shade bright ones under white ink) gradually.
-half4 legible(half4 sampleColor, float body) {
-    if (frost <= 0.0) return sampleColor;
-    float luma = dot(sampleColor.rgb, half3(0.213, 0.715, 0.072)) / max(sampleColor.a, 0.001);
-    float contrast = mix(luma, 1.0 - luma, ink);
-    float veil = 0.42 * (1.0 - smoothstep(0.0, 0.56, contrast)) * body;
-    sampleColor.rgb = mix(sampleColor.rgb, half3(sampleColor.a * (1.0 - ink)), veil);
-    return sampleColor;
+half4 scene(float2 q) {
+    return content.eval(clamp(q, float2(0.5), extent - 0.5));
+}
+
+// The same footprint is used at every density, with a tighter aperture
+// near the contour. Normalize premultiplied samples across clipped corners.
+half4 diffuse(float2 q, float radius) {
+    if (radius < 0.01) return scene(q);
+    float2 dx = float2(radius * 0.55, 0.0);
+    float2 dy = dx.yx;
+    float2 a = float2(0.97, 0.40) * radius;
+    float2 b = a.yx;
+    float2 c = float2(-a.x, a.y);
+    float2 d = c.yx;
+    return scene(q) * 0.16
+        + (scene(q + dx) + scene(q - dx) + scene(q + dy) + scene(q - dy)) * 0.11
+        + (scene(q + a) + scene(q - a) + scene(q + b) + scene(q - b)
+         + scene(q + c) + scene(q - c) + scene(q + d) + scene(q - d)) * 0.05;
 }
 
 half4 main(float2 coord) {
@@ -175,48 +152,27 @@ half4 main(float2 coord) {
     float2 p = (coord + offset) - halfSize;
     float radius = radiusAt(p, cornerRadii);
     float inset = -sdRoundedRect(p, halfSize, radius);
-    // The final shape clips at device resolution. Extend the bevel past the
-    // sampling footprint so its outer texel never interpolates with raw content.
-    if (inset < -1.5) return content.eval(coord);
-    inset = max(0.0, inset);
-    if (inset >= refractionHeight) return legible(soft(coord, frost), 1.0);
-
+    if (inset >= refractionHeight) return legible(diffuse(coord, frost), 1.0);
     float2 normal = gradSdRoundedRect(p, halfSize, radius);
-    float2 direction = normal + depthEffect * p / max(length(p), 0.001);
-    float t = 1.0 - inset / refractionHeight;
-    // A sliding lens must preserve sample order at the edge. A bounded cubic
-    // has a finite slope and meets the flat interior without a visible seam.
-    float falloff = boundedRim > 0.5 ? smoothstep(0.0, 1.0, t) : (1.0 - sqrt(1.0 - t * t));
-    float2 shift = direction * (refractionAmount * falloff
-                                / max(length(direction), 0.001));
+    float t = clamp(inset / refractionHeight, 0.0, 1.0);
+    // Inward distance maps to d - A(1 - d/H)^2. Its derivative is
+    // always >= 1, joining the body at slope 1 without a fold or step.
+    float2 shift = normal * (refractionAmount * (1.0 - t) * (1.0 - t));
     float2 uv = coord + shift;
-    half4 glass = soft(uv, frost);
-    if (chromaticAberration > 0.0) {
-        float2 spread = shift * (0.65 * chromaticAberration * p.x * p.y / (halfSize.x * halfSize.y));
-        half4 red = content.eval(uv + spread);
-        half4 blue = content.eval(uv - spread);
-        glass = half4(min(half3(red.r, glass.g, blue.b), half3(glass.a)), glass.a);
+    half4 glass = diffuse(uv, frost * smoothstep(0.04, 0.90, t));
+    // At a physical screen boundary, use the corresponding in-bounds colour
+    // for missing channels. Never show a transparent notch or a coloured dot.
+    if (glass.a < 0.999) glass += scene(coord) * (1.0 - glass.a);
+    if (t < 0.5) {
+        float2 spread = shift * (0.13 * (1.0 - smoothstep(0.0, 0.5, t)));
+        half4 outer = scene(uv + spread);
+        half4 inner = scene(uv - spread);
+        glass.r += (outer.r * glass.a - glass.r * outer.a) * 0.76;
+        glass.b += (inner.b * glass.a - glass.b * inner.a) * 0.76;
     }
-
-    if (boundedRim > 0.5) return legible(glass, smoothstep(0.0, 0.65, inset / refractionHeight));
-
-    // The bevel sees the neighbouring page in reverse order. Measure the
-    // distance from the contour itself, including on the semicircular ends.
-    // Fade back into the frosted body before reaching any foreground glyphs.
-    float rim = inset / (refractionHeight * 0.59);
-    if (rim < 1.0) {
-        float reach = inset + refractionHeight * (0.10 + rim * (2.05 - 0.64 * rim));
-        float2 reflected = coord + normal * reach;
-        float2 tangent = float2(normal.y, -normal.x) * (refractionHeight * 0.102);
-        float2 across = normal * (refractionHeight * 0.12);
-        half4 scene = content.eval(reflected) * 0.32
-            + (content.eval(reflected + tangent) + content.eval(reflected - tangent)
-             + content.eval(reflected + across) + content.eval(reflected - across)) * 0.17;
-        float weight = 0.88 * (1.0 - smoothstep(0.33, 1.0, rim));
-        glass.rgb += (scene.rgb * glass.a - glass.rgb * scene.a) * weight;
-        float gleam = 0.17 * (1.0 - smoothstep(0.0, 0.26, rim));
-        glass.rgb += (half3(glass.a) - glass.rgb) * gleam;
-    }
-    return legible(glass, smoothstep(0.10, 0.92, rim));
+    float light = 0.5 - 0.5 * dot(normal, float2(0.6, 0.8));
+    float gleam = (0.08 + 0.30 * light) * (1.0 - smoothstep(0.0, 0.22, t));
+    glass.rgb = mix(glass.rgb, half3(glass.a), gleam);
+    return legible(glass, 0.54 + 0.46 * smoothstep(0.0, 0.63, t));
 }
 """

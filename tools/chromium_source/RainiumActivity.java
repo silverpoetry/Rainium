@@ -458,31 +458,14 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         // Some launchers cannot resolve the themed Chromium resource outside the app.
         var bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888);
         var canvas = new android.graphics.Canvas(bitmap);
-        canvas.scale(size / 48f, size / 48f);
-        var paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(incognito ? 0xff383f56 : 0xff356be0);
-        canvas.drawCircle(24, 24, 23, paint);
-        paint.setColor(0xffffffff);
-        paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-        paint.setStrokeWidth(incognito ? 2.6f : 3.6f);
-        if (incognito) {
-            var hat = new android.graphics.Path();
-            hat.moveTo(13, 21);
-            hat.lineTo(17, 10);
-            hat.lineTo(24, 12);
-            hat.lineTo(31, 10);
-            hat.lineTo(35, 21);
-            hat.close();
-            canvas.drawPath(hat, paint);
-            canvas.drawLine(9, 21, 39, 21, paint);
-            paint.setStyle(android.graphics.Paint.Style.STROKE);
-            canvas.drawCircle(16.5f, 31, 5, paint);
-            canvas.drawCircle(31.5f, 31, 5, paint);
-            canvas.drawLine(21.5f, 30, 26.5f, 30, paint);
-        } else {
-            canvas.drawLine(13, 24, 35, 24, paint);
-            canvas.drawLine(24, 13, 24, 35, paint);
-        }
+        var glyph = app.getDrawable(silverpoetry.rainium.window.BrowserIconsKt.tabShortcutGlyph(incognito));
+        if (glyph == null) throw new IllegalStateException("Missing tab shortcut glyph");
+        glyph = glyph.mutate();
+        // Keep the 24-unit menu artwork on a transparent ground. Launcher theme
+        // changes independently of the browser. A single blue works on both.
+        glyph.setTint(0xff3478ed);
+        glyph.setBounds(0, 0, size, size);
+        glyph.draw(canvas);
         var intent = new Intent(app, org.chromium.chrome.browser.LauncherShortcutActivity.class);
         intent.setAction(incognito
                 ? org.chromium.chrome.browser.LauncherShortcutActivity.ACTION_OPEN_NEW_INCOGNITO_TAB

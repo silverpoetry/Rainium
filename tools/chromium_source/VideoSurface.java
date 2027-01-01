@@ -1,5 +1,6 @@
 package silverpoetry.rainium.source;
 
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.view.View;
 
@@ -36,6 +37,28 @@ final class VideoSurface implements VideoOutput {
     private boolean mAttached;
     private boolean mClosed;
     private int mRequest;
+    private boolean mSampling;
+
+    // A window or tab copy can include personal page content. This dedicated
+    // compositor contains only the currently presented video surface.
+    @Override public void readBackdrop(Consumer<@Nullable Bitmap> done) {
+        if (mClosed || !mAttached || mSampling || !mCurrent.getAsBoolean()) {
+            done.accept(null);
+            return;
+        }
+        View view = getView();
+        if (!view.isShown() || view.getWidth() <= 0 || view.getHeight() <= 0) {
+            done.accept(null);
+            return;
+        }
+        mSampling = true;
+        int request = mRequest;
+        TabContentManager.readVideoBackdrop(mWindow, view.getWidth(), view.getHeight(), image -> {
+            mSampling = false;
+            done.accept(!mClosed && mAttached && request == mRequest && mCurrent.getAsBoolean()
+                    && view.isShown() ? image : null);
+        });
+    }
 
     VideoSurface(WindowPort port, Tab tab, WebContents page, int id, BooleanSupplier current) {
         mTab = tab;

@@ -23,6 +23,9 @@ import silverpoetry.rainium.browser.BrowserCommand
 import silverpoetry.rainium.browser.BrowserCommand.*
 import silverpoetry.rainium.design.R as Glyphs
 
+/** Also used when Android resolves a pinned or dynamic launcher shortcut. */
+fun tabShortcutGlyph(incognito: Boolean): Int = (if (incognito) NEW_PRIVATE else NEW_TAB).glyph
+
 /** Toolbar, menu and button editor share the same 24-unit drawings. */
 internal val BrowserCommand.glyph: Int get() = when (this) {
     BACK, FORWARD -> Glyphs.drawable.ic_back

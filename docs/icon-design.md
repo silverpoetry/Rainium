@@ -10,6 +10,10 @@
 - 参考 [Apple 应用图标](https://developer.apple.com/design/human-interface-guidelines/app-icons/) 的留白和 [Google Play 图标](https://developer.android.com/distribute/google-play/resources/icon-design-specifications) 的对齐线。雨滴尖端和底部都要留出空间，圆形、圆角方形和主题色图标里的圆环保持清楚。
 - 调整比例时同时更新 Android 的彩色、单色资源和[品牌矢量稿](../design/brand/rainium.svg)。检查启动器、启动页和设置向导，避免在使用处重复缩放。
 
+## 桌面长按菜单
+
+桌面、菜单、工具栏和编辑页按同一个动作取图。桌面快捷方式保留系统登记的标识。需要位图时用应用内矢量图直接栅格化，保留透明留白，不在宿主另画底板、加号或无痕图案。更新后检查系统已登记的图形、顺序及无痕策略。
+
 ## 轮廓和分量
 
 用 [Apple 的图标指南](https://developer.apple.com/design/human-interface-guidelines/icons) 和 [SF Symbols 指南](https://developer.apple.com/design/human-interface-guidelines/sf-symbols) 检查细节、视觉重量和对齐。按 [小米大屏应用 UX 指南](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2041) 的图标组建议控制疏密。小尺寸单独校正线宽和留白，参考 [Material Symbols 的光学尺寸说明](https://developers.google.com/fonts/docs/material_symbols)。下面的参数由 Rainium 自行定义，图形用 Android 矢量路径绘制。

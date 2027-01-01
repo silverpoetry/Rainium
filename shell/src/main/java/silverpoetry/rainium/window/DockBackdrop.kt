@@ -11,6 +11,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import silverpoetry.rainium.design.LocalLiquidGlass
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -59,15 +61,49 @@ internal class DockBackdrop(
     private val available: State<Boolean> = mutableStateOf(true),
     private val full: State<Boolean> = available,
     val updates: Channel<Unit> = Channel(Channel.CONFLATED),
+    val sample: ((IntOffset, IntSize) -> Float?)? = null,
 ) {
     val source: GlassSource? get() = layer.takeIf { available.value }
     val popupSource: GlassSource? get() = layer.takeIf { full.value }
+}
+
+internal fun useWhiteInk(tone: Float, previous: Boolean) = tone < if (previous) .55f else .43f
+
+/** Leave a dead band between thresholds so a moving edge cannot flicker. */
+@Composable
+internal fun pageInk(backdrop: DockBackdrop?, origin: IntOffset, area: IntSize): Color? {
+    val sample = backdrop?.sample ?: return null
+    if (!LocalLiquidGlass.current) return null
+    val point by rememberUpdatedState(origin)
+    val size by rememberUpdatedState(area)
+    val white by produceState<Boolean?>(null, sample) {
+        snapshotFlow { sample(point, size) }.collect { tone ->
+            if (tone != null) value = useWhiteInk(tone, value ?: (tone < .49f))
+        }
+    }
+    return white?.let { if (it) Color.White else Color.Black }
 }
 
 private class Band(
     val pixels: Bitmap, val origin: IntOffset, val extent: IntSize, val full: Boolean,
 ) {
     val image = pixels.asImageBitmap()
+    // Bound the work to 15 pixels from the existing CPU bitmap, with no
+    // extra copies or window reads. All coordinates are in the same window.
+    fun tone(at: IntOffset, size: IntSize): Float? {
+        if (pixels.config == Bitmap.Config.HARDWARE || size.width <= 0 || size.height <= 0) return null
+        val from = at - origin
+        if (from.y + size.height / 2 !in 0 until extent.height) return null
+        var sum = 0
+        for (row in 1..3) for (col in 1..5) {
+            val x = ((from.x + size.width * col / 6f) * pixels.width / extent.width).toInt().coerceIn(0, pixels.width - 1)
+            val y = ((from.y + size.height * row / 4f) * pixels.height / extent.height).toInt().coerceIn(0, pixels.height - 1)
+            val c = pixels.getPixel(x, y)
+            sum += 54 * (c shr 16 and 255) + 183 * (c shr 8 and 255) + 19 * (c and 255)
+        }
+        return sum / (15f * 256f * 255f)
+    }
+
     fun matches(other: Band): Boolean = origin == other.origin && extent == other.extent &&
         full == other.full && pixels.sameAs(other.pixels)
 }
@@ -145,7 +181,9 @@ internal fun rememberDockBackdrop(
         Spacer(Modifier.fillMaxSize().onGloballyPositioned { root = it.positionInWindow().round() }.glassSource(source))
         val ready = remember { derivedStateOf { band != null } }
         val complete = remember { derivedStateOf { band?.full == true } }
-        val backdrop = remember(source, backdropUpdates) { DockBackdrop(source, ready, complete, backdropUpdates) }
+        val backdrop = remember(source, backdropUpdates) {
+            DockBackdrop(source, ready, complete, backdropUpdates) { point, area -> band?.tone(point, area) }
+        }
 
         DisposableEffect(backdrop) {
             onDispose { band = null }

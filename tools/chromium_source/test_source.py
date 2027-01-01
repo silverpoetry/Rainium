@@ -150,14 +150,20 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(editor.count("options.arrange("), 1)
         self.assertEqual(controls.count("PlayerTimeline("), 1)
         self.assertNotIn("SeekTrack(", controls)
-        self.assertIn("LocalLiquidGlass.current", controls)
+        self.assertNotIn(".edgeShade(", controls)
+        self.assertIn(".playbackSurface(", controls)
+        for screen in ("PlaybackControls.kt", "PlayerOverlay.kt", "VideoPill.kt"):
+            self.assertIn("PlayPauseGlyph(", (window / screen).read_text(encoding="utf-8"))
         for panel in ("PlayerOverlay.kt", "DocumentPlayerOverlay.kt"):
             source = (window / panel).read_text(encoding="utf-8")
-            gate = "LocalLiquidGlass.current" if panel == "PlayerOverlay.kt" else "LocalGlassSource provides null"
-            self.assertIn(gate, source)
+            self.assertIn("playbackBackdropEnabled(", source)
+            self.assertIn("LocalGlassSource provides source", source)
             self.assertIn("rememberPauseTimer(", source)
         quick = (window / "PlayerQuickControls.kt").read_text(encoding="utf-8")
-        for expected in ("timer.schedule(", "options.chooseRate(", "Option.SCREEN_ON",
+        self.assertNotIn("Color(", quick)
+        self.assertNotIn("R.drawable.player_pause", controls)
+        for expected in ("BrowserSwitch(", "MenuTile(", "playbackSurface(",
+                         "timer.schedule(", "options.chooseRate(", "Option.SCREEN_ON",
                          "Option.BACKGROUND", "PlayerPanel.EDIT"):
             self.assertIn(expected, quick)
 
@@ -187,12 +193,27 @@ class SourceTests(unittest.TestCase):
         header = (design / "HeaderFade.kt").read_text(encoding="utf-8")
         self.assertNotIn("LocalLiquidGlass", header.split("fun Modifier.headerControl")[0])
         self.assertIn("backdrop = source.layer", header)
-        self.assertIn("liquidSurface(source.layer, headerBlur = radius)", header)
+        self.assertIn("liquidSurface(source.layer)", header)
         liquid = (design / "liquid/LiquidSurface.kt").read_text(encoding="utf-8")
-        pinned = liquid.split("if (headerBlur != null) {", 1)[1].split("} else {", 1)[0]
-        self.assertEqual(pinned.count("blur(headerBlur.toPx())"), 1)
-        self.assertLess(pinned.index("blur("), pinned.index("lens("))
-        self.assertNotIn("frostRadius", pinned)
+        base = liquid.split("fun BackdropEffectScope.liquidBase", 1)[1].split("@Composable", 1)[0]
+        self.assertLess(base.index("padding ="), base.index("lens("))
+        shader = (design / "liquid/Lens.kt").read_text(encoding="utf-8")
+        self.assertIn("backdropInputTextureSize", shader)
+        self.assertIn("diffuse(uv, frost", shader)
+        self.assertNotIn("reflected", shader)
+        bar = (design / "liquid/LiquidGlassNavigationBar.kt").read_text(encoding="utf-8")
+        self.assertEqual(bar.count("liquidBase("), 2)
+        self.assertNotIn("lens(", bar)
+
+    def test_shortcut_art_comes_from_the_same_command_as_the_menu(self):
+        from package_ui import ROOT
+        window = ROOT / "shell/src/main/java/silverpoetry/rainium/window"
+        art = (window / "BrowserIcons.kt").read_text(encoding="utf-8")
+        self.assertIn("(if (incognito) NEW_PRIVATE else NEW_TAB).glyph", art)
+        host = (ROOT / "tools/chromium_source/RainiumActivity.java").read_text(encoding="utf-8")
+        shortcut = host.split("ShortcutInfo tabShortcut(", 1)[1].split("return new android.content.pm.ShortcutInfo", 1)[0]
+        self.assertIn("BrowserIconsKt.tabShortcutGlyph(", shortcut)
+        self.assertNotIn("canvas.draw", shortcut)
 
     def test_background_exception_is_bound_to_the_attached_decoder(self):
         hook = "bool WebMediaPlayerImpl::ShouldPausePlaybackWhenHidden() const {"

@@ -1,6 +1,6 @@
 package silverpoetry.rainium.window
 
-import silverpoetry.rainium.design.LocalWallpaperInk
+import silverpoetry.rainium.design.controlInk
 import silverpoetry.rainium.design.scrollSemantics
 import silverpoetry.rainium.design.NamedIconButton
 import androidx.compose.foundation.LocalIndication
@@ -61,7 +61,7 @@ internal fun AddTabletTab(mode: BrowsingMode, actions: BrowserActions, enabled: 
 @Composable
 internal fun TabletTabs(state: WindowState, browser: BrowserWindow, actions: BrowserActions, fit: ToolbarFit) {
     val grouped = fit.tabletBar != null
-    val ink = if (grouped) LocalWallpaperInk.current else null
+    val ink = if (grouped) controlInk() else null
     val hasAdd = fit.tabletBar?.newTab == true || grouped && fit.cells.any { it.command == BrowserCommand.NEW_TAB }
     val mode = state.selected?.mode ?: BrowsingMode.REGULAR
     val entries = remember(state.tabs, mode) { state.tabs.filter { it.mode == mode } }

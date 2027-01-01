@@ -128,9 +128,8 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                 shadowElevation = if (compact) 6.dp else 0.dp, color = Color.Black, contentColor = Color.White) {
                 BoxWithConstraints(Modifier.fillMaxSize()) playerBox@ {
                     val showLock = locked && chrome.visible
-                    val source = if (LocalLiquidGlass.current && !compact && !pip.hideControls &&
-                        (controls || preview != null || showLock || panel == PlayerPanel.QUICK || panel == PlayerPanel.SPEED) &&
-                        supportsGlass()) rememberGlassSource() else null
+                    val source = if (playbackBackdropEnabled(options, compact || pip.hideControls,
+                            controls || preview != null || hint != null || showLock, panel)) rememberGlassSource() else null
                     val cutout = WindowInsets.displayCutout
                     val density = LocalDensity.current
                     val direction = LocalLayoutDirection.current
@@ -225,8 +224,7 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                                         .padding(end = 4.dp, bottom = 5.dp).background(Color.Black.copy(.45f), CircleShape))
                                     IconButton(onClick = { playback?.toggle() }, modifier = Modifier.align(Alignment.Center)
                                         .background(Color.Black.copy(.45f), CircleShape)) {
-                                        Icon(painterResource(if (current.paused) R.drawable.player_play else R.drawable.player_pause),
-                                            if (current.paused) "继续" else "暂停")
+                                        PlayPauseGlyph(current.paused)
                                     }
                                     if (current.duration > 0) LinearProgressIndicator(progress = { (frames.value?.position ?: 0).toFloat() / current.duration.coerceAtLeast(1) },
                                         modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).height(3.dp),

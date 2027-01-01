@@ -1,6 +1,7 @@
 package silverpoetry.rainium.window
 
 import silverpoetry.rainium.design.LocalWallpaperInk
+import silverpoetry.rainium.design.LocalPageInk
 import silverpoetry.rainium.design.browserVerticalScroll
 import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.BrowserField
@@ -761,14 +762,22 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             // Only the active toolbar's narrow band feeds its glass. Popup and
             // notice captures share the same conflated channel.
             val topGlass = webWindow && groupedTop && !homeVisible
+            val video = state.video
+            val pill = remember(state.selected, video?.token) { VideoPillPosition() }
+            val pillVisible = video != null && !state.home && !imeVisible && handoff == null && documentPlayer == null &&
+                canOverlay && notice == null && !selectionVisible
+            // A displaced control can leave the dock band. Reuse the popup
+            // sample rather than stretching one row of pixels over the control.
+            val awayFromDock by remember(pill) { derivedStateOf { pill.y < 1f } }
+            val fullPill = pillVisible && (topGlass || wide || extendBottom || awayFromDock)
             val glass = rememberDockBackdrop(
                 showBars && actions.options[Option.DOCK_BLUR] &&
                     !immersivePlayer && (!webIme || finding) && contentRendering.canDrawBackdrop(homeVisible) &&
-                    (homeVisible || dock || groupedTop || modalSample || finding || selectionVisible || notice != null),
+                    (homeVisible || dock || groupedTop || modalSample || finding || selectionVisible || notice != null || pillVisible),
                 browser, state, homeVisible, viewport, safeBottom, overlap + nativeInset - underlay, backdropUpdates = backdropUpdates,
                 topInset = if (topGlass) statusHeight + railHeight else 0,
                 overlayOnly = !topGlass && (wide || extendBottom) && notice == null,
-                expanded = modalSample || topGlass && notice != null || finding || selectionVisible || actions.menuOpen || actions.panel == ADDRESS || actions.panel == HOME_SEARCH ||
+                expanded = modalSample || fullPill || topGlass && notice != null || finding || selectionVisible || actions.menuOpen || actions.panel == ADDRESS || actions.panel == HOME_SEARCH ||
                     state.extensionPanel != null || state.copyProposal != null,
             )
             if (pageBackdrop) silverpoetry.rainium.design.BindPageBackdrop(glass?.popupSource)
@@ -805,6 +814,11 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 blankStart -> colors.onSurface
                 else -> style.solidInk ?: Color.White
             }
+            val pageColor = if (!homeVisible && toolbarGlass != null && toolbarGlass == glass?.source) {
+                val depth = if (groupedTop) railHeight else dockDepth
+                pageInk(glass, androidx.compose.ui.unit.IntOffset(0, if (groupedTop) statusHeight else
+                    viewport.height - safeBottom - depth), androidx.compose.ui.unit.IntSize(viewport.width, depth))
+            } else null
             val railInk = if (clearHome && (groupedTop || dock) && homeCommands == null) {
                 val centre = if (groupedTop) statusHeight + railHeight / 2 else viewport.height - safeBottom - dockDepth / 2
                 remember(photo, centre, artworkInk) { photo?.inkAt(centre) ?: artworkInk }
@@ -813,7 +827,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 CompositionLocalProvider(
                     LocalGlassSource provides toolbarGlass,
                     LocalWallpaperInk provides railInk,
-                    LocalContentColor provides (railInk ?: LocalContentColor.current),
+                    LocalPageInk provides pageColor,
+                    LocalContentColor provides (railInk ?: pageColor ?: LocalContentColor.current),
                 ) { drawControls() }
             }
             if (homeVisible) {
@@ -919,7 +934,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                 CompositionLocalProvider(
                                     LocalGlassSource provides toolbarGlass,
                                     LocalWallpaperInk provides railInk,
-                                    LocalContentColor provides (railInk ?: LocalContentColor.current),
+                                    LocalPageInk provides pageColor,
+                                    LocalContentColor provides (railInk ?: pageColor ?: LocalContentColor.current),
                                 ) {
                                     val topRows: @Composable () -> Unit = {
                                         Box(Modifier.fillMaxWidth()) { drawControls() }
@@ -1107,16 +1123,6 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                 }
                             }
                         }
-                        val video = state.video
-                        if (video != null && !state.home && !imeVisible && handoff == null && documentPlayer == null) {
-                            VideoPill(video, actions.options.tools.inline,
-                                visible = canOverlay && notice == null && !selectionVisible,
-                                chooseVideo = { actions.run(VIDEOS) },
-                                launchPlayer = {
-                                    triedVideo = true
-                                    playVideo(video)
-                                }) { browser.controlVideo(video, it) }
-                        }
                         if (certificate != null && !state.home && state.failure == null) {
                             CertificatePage(certificate, browser.view, { browser.certificateSource(certificate) }) {
                                 browser.respondToCertificate(certificate, it)
@@ -1184,6 +1190,22 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         }
                         if (state.selected == null) {
                             BrowserButton(onClick = { actions.run(TABS) }) { Text("打开标签页") }
+                        }
+                    }
+                    if (video != null && pillVisible) {
+                        val clearance = when {
+                            !dock -> 0.dp
+                            compact -> CompactBarHeight
+                            else -> NavigationRowHeight
+                        }
+                        CompositionLocalProvider(LocalGlassSource provides if (fullPill) glass?.popupSource ?: glass?.source else glass?.source) {
+                            VideoPill(video, actions.options.tools.inline, glass, pill,
+                                with(density) { safeBottom.toDp() } + clearance,
+                                chooseVideo = { actions.run(VIDEOS) },
+                                launchPlayer = {
+                                    triedVideo = true
+                                    playVideo(video)
+                                }) { browser.controlVideo(video, it) }
                         }
                     }
                 }

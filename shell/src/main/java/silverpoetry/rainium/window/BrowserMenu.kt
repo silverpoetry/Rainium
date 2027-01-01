@@ -368,7 +368,7 @@ internal fun CommandTile(command: BrowserCommand, title: String, enabled: Boolea
 }
 
 @Composable
-private fun MenuTile(title: String, enabled: Boolean, highlighted: Boolean, modifier: Modifier,
+internal fun MenuTile(title: String, enabled: Boolean, highlighted: Boolean, modifier: Modifier,
     selected: Boolean, lines: Int, icon: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val ink = if (selected) colors.primary else colors.onSurface
