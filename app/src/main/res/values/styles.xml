@@ -4,6 +4,5 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
-    <color name="launch_background">#FAFBFD</color>
     <color name="launcher_background">#FFFFFF</color>
 </resources>

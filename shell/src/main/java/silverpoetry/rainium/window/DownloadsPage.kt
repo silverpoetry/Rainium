@@ -9,6 +9,10 @@ import silverpoetry.rainium.design.ActionStyle
 import silverpoetry.rainium.design.BrowserButton
 import silverpoetry.rainium.design.BrowserProgress
 import silverpoetry.rainium.platform.DownloadTarget
+import silverpoetry.rainium.platform.DownloadHandoff
+import silverpoetry.rainium.platform.DownloadHandoffs
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import silverpoetry.rainium.design.DialogLink
 import silverpoetry.rainium.design.LocalMiuix
 import silverpoetry.rainium.design.PreferenceScaffold
@@ -41,6 +45,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -88,7 +94,10 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
     var notificationsVisible by remember { mutableStateOf(false) }
     var defaultsVisible by remember { mutableStateOf(false) }
     var toolsVisible by remember { mutableStateOf(false) }
-    var jobs by remember { mutableStateOf<List<Transfer>?>(null) }
+    var jobs by remember(manager, mode) { mutableStateOf<List<Transfer>?>(null) }
+    var handoffs by remember(manager, mode) { mutableStateOf(emptyList<DownloadHandoff>()) }
+    var unavailable by remember(manager, mode) { mutableStateOf(emptyList<String>()) }
+    var finishing by remember(manager, mode) { mutableStateOf(emptyList<Transfer>()) }
     var native by remember(browser, mode) { mutableStateOf(emptyList<Transfer>()) }
     var reviews by remember(browser, mode) { mutableStateOf(emptyList<DownloadReview>()) }
     var controller by remember(browser) { mutableStateOf<WebTransfers?>(null) }
@@ -133,7 +142,13 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
         controller = browser.transfers()?.let { if (store == null) it else it.withPackages(context) }
         val subscription = controller?.watch(mode) { tasks ->
             val rows = tasks.map { it.row() }
-            if (rows.size < native.size) revision++
+            if (native.size > rows.size || native.indices.any { native[it].key != rows[it].key }) {
+                val removed = native.filter { old -> rows.none { it.key == old.key } }
+                if (removed.isNotEmpty()) {
+                    if (mode == BrowsingMode.REGULAR) finishing = finishing + removed.filter { it.finalizing }
+                    revision++
+                }
+            }
             native = rows
         }
         if (subscription == null && browser.policy.online) feedback.show("无法读取网页下载进度")
@@ -166,29 +181,37 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
         }
     }
 
-    // The publication observer sends an initial event on every reattach.
-    // Wait for that event instead of querying twice on return to the window.
-    LaunchedEffect(manager, mode, revision, observing) {
-        if (!observing) return@LaunchedEffect
-        do {
-            try {
-                val system = withContext(Dispatchers.IO) { manager.list() }
-                val now = android.os.SystemClock.elapsedRealtime()
-                jobRates.retain(system.filter { it.state == TransferState.RUNNING }.mapTo(hashSetOf()) { it.key })
-                jobs = system.map { job ->
-                    if (job.state == TransferState.RUNNING) job.copy(rate = jobRates.observe(job.key, job.done, now))
-                    else job
-                }
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (_: RuntimeException) {
-                feedback.show("无法读取系统下载任务")
-                if (jobs == null) jobs = emptyList()
-                break
+    // A provider callback during a read schedules one follow-up. Don't restart
+    // a blocking cursor on every notification from MediaStore.
+    LaunchedEffect(manager, mode, observing) {
+        if (!observing || mode == BrowsingMode.PRIVATE) return@LaunchedEffect
+        handoffs = withContext(Dispatchers.IO) { DownloadHandoffs.list(context) }
+        var retries = 0
+        while (isActive) {
+            val generation = revision
+            val last = jobs.orEmpty()
+            val snapshot = withContext(Dispatchers.IO) { manager.snapshot(last) }
+            val system = snapshot.rows
+            val now = android.os.SystemClock.elapsedRealtime()
+            jobRates.retain(system.filter { it.state == TransferState.RUNNING }.mapTo(hashSetOf()) { it.key })
+            jobs = system.map { job ->
+                if (job.state == TransferState.RUNNING) job.copy(rate = jobRates.observe(job.key, job.done, now))
+                else job
             }
-            if (jobs.orEmpty().none { it.active }) break
-            delay(1100)
-        } while (true)
+            unavailable = snapshot.unavailable
+            if (generation != revision) continue
+            finishing = emptyList()
+            if (unavailable.isEmpty()) retries = 0
+            val wait = when {
+                system.any { it.finalizing } -> 280L
+                system.any { it.active } -> 950L
+                unavailable.isNotEmpty() && retries++ < 2 -> 1500L
+                else -> null
+            }
+            val events = snapshotFlow { revision }
+            if (wait == null) events.first { it != generation }
+            else withTimeoutOrNull(wait) { events.first { it != generation } }
+        }
     }
 
     fun perform(failure: String, work: suspend () -> Unit) {
@@ -316,19 +339,20 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
     val awaiting = remember(reviews, requested) {
         reviews.filter { it.name.contains(requested, ignoreCase = true) }
     }
-    val rows = remember(jobs, native, requested, privateMode) {
-        val all = when {
-            privateMode || jobs.isNullOrEmpty() -> native
-            native.isEmpty() -> jobs.orEmpty()
-            else -> native + jobs.orEmpty()
+    val receipts = remember(handoffs, requested, privateMode) {
+        if (privateMode) emptyList() else handoffs.filter {
+            it.host.contains(requested, ignoreCase = true) || it.receiver.contains(requested, ignoreCase = true)
         }
+    }
+    val rows = remember(jobs, native, finishing, requested, privateMode) {
+        val all = if (privateMode) native else mergeDownloads(native + finishing, jobs.orEmpty())
         if (requested.isBlank()) all else all.filter { it.name.contains(requested, ignoreCase = true) }
     }
     val chosen = remember(rows, selected) {
         if (selected.isEmpty()) emptyList() else rows.filter { it.key in selected }
     }
     val selecting = chosen.isNotEmpty()
-    val empty = awaiting.isEmpty() && rows.isEmpty() && jobs != null
+    val empty = awaiting.isEmpty() && rows.isEmpty() && receipts.isEmpty() && jobs != null
     val addInBody = empty && canAdd && requested.isEmpty()
     LaunchedEffect(chosen.size, selected.size) {
         if (chosen.size < selected.size) selected = chosen.mapTo(linkedSetOf()) { it.key }
@@ -445,6 +469,9 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                     }
                     if (privateMode) Text("仅显示无痕下载任务。已保存的文件可在系统下载目录查看。", Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    if (!privateMode && unavailable.isNotEmpty()) TextButton({ revision++ }) {
+                        Text(unavailable.joinToString("、") + "暂时无法刷新，点按重试")
+                    }
                     if (jobs == null || removing) BrowserProgress(Modifier.fillMaxWidth())
                     if (empty) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -481,6 +508,29 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                             items(group, key = { it.key.toString() }, contentType = { "transfer" }) { item ->
                                 DownloadRow(item, selecting, item.key in selected, !privateMode, previews,
                                     toggle = { toggle(item.key) }, action = { action(item, it) })
+                            }
+                        }
+                        if (!selecting && receipts.isNotEmpty()) {
+                            item("receipts") {
+                                Text("已交给其他应用", Modifier.padding(start = if (miuix) 28.dp else 20.dp,
+                                    top = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge,
+                                    color = colors.onSurfaceVariant)
+                            }
+                            items(receipts, key = { "sent-" + it.time }, contentType = { "sent" }) { sent ->
+                                val whenSent = remember(sent.time) {
+                                    java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,
+                                        java.text.DateFormat.SHORT).format(java.util.Date(sent.time))
+                                }
+                                ListItem(headlineContent = { Text(sent.host.ifEmpty { "下载链接" }, maxLines = 1) },
+                                    supportingContent = { Text("$whenSent · 到 " + sent.receiver + " 查看结果") },
+                                    trailingContent = {
+                                        IconButton({
+                                            DownloadHandoffs.forget(context, sent.time)
+                                            handoffs = handoffs - sent
+                                        }) { Icon(Icons.Outlined.DeleteOutline, "移除转交记录") }
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                        .clip(RoundedCornerShape(16.dp)))
                             }
                         }
                     }
@@ -586,7 +636,10 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                         }
                         if (external != null) {
                             try {
-                                if (external.send(context, destination)) clearEntry()
+                                if (!privateMode && external.send(context, destination)) {
+                                    clearEntry()
+                                    handoffs = DownloadHandoffs.list(context)
+                                }
                                 else problem = "无法交给此应用，请选择其他下载器"
                             } finally { writing = false }
                             return

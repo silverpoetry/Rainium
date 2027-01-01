@@ -62,6 +62,8 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
         viewModelFactory { initializer { SearchModel(FileCatalog(root, silverpoetry.rainium.search.SearchCatalog(global = "bing")), FileEngineIcons(root)) } }
     }.value
     private val preferences = host.browserOptions
+    fun regularStartPage(): String = silverpoetry.rainium.browser.StartPage.read(
+        preferences.all[silverpoetry.rainium.browser.StartPage.KEY])
     private val appDecisions = LocalAppDecisions(host.applicationContext)
     private val commands = BrowserActions(
         session, { state }, settings = null,

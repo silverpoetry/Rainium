@@ -21,7 +21,7 @@ import top.yukonga.miuix.kmp.material.drawEdgeStroke
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 
-// Keep both recorded tab layers and the browser controls on the same optical path.
+// A rail and its indicator always sample the page directly.
 // Reserve the overscan before blur so the displaced edge samples real neighbours.
 internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popup: Boolean = false, pull: Float = 0f,
     clear: Boolean = false) {
@@ -41,10 +41,11 @@ internal fun BackdropEffectScope.liquidBase(strong: Boolean, dark: Boolean, popu
         padding = maxOf(padding, depth * 1.65f)
         lens(depth, displacement, chromaticAberration = .2f * pull)
     } else {
-        // Keep the outside strip intact until the lens has sampled it. A blur
-        // render effect here bounds the input to the control on some devices.
-        lens(depth, displacement, chromaticAberration = .2f * pull,
-            frostRadius = (if (strong) 5.2.dp else 2.6.dp).toPx(), dark = dark)
+        // On text-rich surfaces a reflected outer strip reproduces inverted
+        // glyphs. Keep the bevel inside the contour, with a monotonic warp.
+        val bevel = minOf(depth, 7.dp.toPx())
+        lens(bevel, bevel * (.44f + .1f * pull), chromaticAberration = .14f * pull,
+            frostRadius = (if (strong) 5.2.dp else 2.6.dp).toPx(), dark = dark, boundedRim = true)
     }
 }
 

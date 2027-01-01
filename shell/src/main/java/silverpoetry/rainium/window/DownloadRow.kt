@@ -96,7 +96,7 @@ internal fun DownloadRow(item: Transfer, selecting: Boolean, selected: Boolean, 
                 if (!done) {
                     val live = when {
                         item.state != TransferState.RUNNING -> status
-                        item.finalizing -> "正在处理文件"
+                        item.finalizing -> item.savingLabel
                         rateLabel == null -> "正在下载"
                         timeLabel == null -> rateLabel
                         else -> "$rateLabel  ·  $timeLabel"

@@ -44,7 +44,9 @@ class DocumentPlayback(
         return result
     }
 
-    override fun boost(pressed: Boolean) = command(if (pressed) Operation.BOOST else Operation.RELEASE)
+    override fun speed(percent: Int) = command(Operation.SPEED, percent)
+    override fun boost(pressed: Boolean, percent: Int) =
+        command(if (pressed) Operation.BOOST else Operation.RELEASE, percent)
     override fun seek(position: Int) = command(Operation.SEEK, position)
     override fun setPlaying(playing: Boolean) = command(if (playing) Operation.PLAY else Operation.PAUSE)
 

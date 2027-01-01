@@ -72,7 +72,7 @@ public final class TabbedPort implements WindowPort {
                 mActivity.getFullscreenManager().getPersistentFullscreenModeSupplier().get());
     }
     @Override public boolean exitExclusiveAccess() { return mActivity.exitRainiumExclusiveAccess(); }
-    @Override public void newTab(boolean privateMode) {
+    @Override public void newTab(boolean privateMode, boolean start) {
         mActivity.getTabCreator(privateMode).launchNtp(TabLaunchType.FROM_CHROME_UI);
     }
     @Override public String homeUrl() { return "chrome://newtab/"; }

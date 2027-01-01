@@ -28,7 +28,7 @@ public interface WindowPort {
     void fullscreenObserver(Callback<Boolean> listener, boolean add);
     boolean fullscreen();
     boolean exitExclusiveAccess();
-    void newTab(boolean privateMode);
+    void newTab(boolean privateMode, boolean start);
     String homeUrl();
     default boolean managesSessions() { return false; }
     boolean printPage();

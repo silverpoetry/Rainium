@@ -59,6 +59,7 @@ private fun SettingBadge(page: SettingPage?) {
         SettingPage.GUIDE -> Color(0xFF508AFF)
         SettingPage.BARS -> Color(0xFF7667EE)
         SettingPage.WEB, SettingPage.SEARCH -> Color(0xFF4B80F7)
+        SettingPage.ACCESSIBILITY -> Color(0xFF3684DC)
         SettingPage.VIDEO -> Color(0xFFFF8246)
         SettingPage.DATA -> Color(0xFF5CC955)
         SettingPage.UPDATES -> Color(0xFF408BFF)
@@ -96,6 +97,14 @@ private fun SettingBadge(page: SettingPage?) {
                             line(19f, 5.7f, 19f, 12.1f); line(15.8f, 8.9f, 22.2f, 8.9f)
                         } else drawRoundRect(white, Offset(left, top), Size(7f, 7f), CornerRadius(2f))
                     }
+                }
+                SettingPage.ACCESSIBILITY -> {
+                    drawCircle(white, 2.45f, Offset(14f, 6.7f))
+                    line(5.8f, 10.1f, 14f, 11.2f)
+                    line(14f, 11.2f, 22.2f, 10.1f)
+                    line(14f, 11.2f, 14f, 15.8f)
+                    line(14f, 15.8f, 9.5f, 23f)
+                    line(14f, 15.8f, 18.5f, 23f)
                 }
                 SettingPage.SEARCH -> {
                     drawCircle(white, 6.5f, Offset(12.4f, 12.4f), style = stroke)

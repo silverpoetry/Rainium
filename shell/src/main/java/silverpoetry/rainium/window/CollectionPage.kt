@@ -25,6 +25,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -190,9 +191,12 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                         .widthIn(max = if (liquid) 256.dp else 240.dp).fillMaxWidth()
                     // MIUIX settles against selectedIndex as soon as onSelect returns.
                     // Publish the tap now; search, focus and semantics stay with the landed pane.
-                    val selected = indicator.selected(history)
+                    // Select on the pager's midpoint change. A bar tap leads its animation.
+                    // Data, focus and back handling remain bound to the committed page.
+                    val nearest = pager.currentPage == 1
+                    val selected = indicator.selected(nearest)
                     val switch: (Boolean) -> Unit = { past ->
-                        if (both) indicator.request(history, past)?.let { request ->
+                        if (both) indicator.request(nearest, past)?.let { request ->
                             scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                 try {
                                     pager.animateScrollToPage(if (past) 1 else 0, animationSpec = BrowserMotion.step())
@@ -218,7 +222,7 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                         Row(bar, horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically) {
                             if (both) Box(Modifier.weight(1f)) {
-                                LibraryDestinations(selected, pager, switch)
+                                LibraryDestinations(selected, switch)
                             }
                             FloatingSurface(Modifier.size(LibraryBarHeight), colors.surface) {
                                 Box(Modifier.fillMaxSize().clip(CircleShape).clickable(role = Role.Button, onClick = search),
@@ -339,11 +343,19 @@ internal fun LibraryCheck(checked: Boolean) {
 }
 
 @Composable
-internal fun LibraryCaption(title: String, detail: String, modifier: Modifier) {
+internal fun LibraryCaption(title: String, detail: String, modifier: Modifier, time: String? = null) {
     Column(modifier) {
         LibraryTitle(title)
-        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val style = MaterialTheme.typography.bodySmall
+        val color = MaterialTheme.colorScheme.onSurfaceVariant
+        if (time == null || detail.isEmpty()) {
+            Text(time ?: detail, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else Row {
+            // Reserve the timestamp even when a host name is long.
+            Text(detail, Modifier.weight(1f, fill = false), style = style, color = color,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("  ·  $time", style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -362,21 +374,21 @@ private val listShape = RoundedCornerShape(listRadius)
  * as content padding. The first row, scroll anchor and bottom inset stay put. */
 @Composable
 internal fun LibraryRows(
-    state: LazyListState, dockSpace: Dp, topSpace: Dp = 0.dp, underCategories: Boolean = false,
+    state: LazyListState, dockSpace: Dp, topSpace: Dp = 0.dp, underCategories: Boolean = false, grouped: Boolean = false,
     content: LazyListScope.() -> Unit,
 ) {
     val miuix = LocalMiuix.current
     // The glass bar already measured its entire pinned filter row.
     val bar = LocalLibraryOverlap.current
     val overlap = if (miuix && underCategories && bar == 0.dp) 40.dp else bar
-    val surface = if (miuix) Modifier.librarySurface(state, overlap) else Modifier
+    val surface = if (miuix) Modifier.librarySurface(state, overlap, grouped) else Modifier
     LazyColumn(Modifier.fillMaxWidth().scrollSemantics(state).then(surface), state = state,
         contentPadding = PaddingValues(top = topSpace + overlap, bottom = dockSpace + 8.dp),
         content = content)
 }
 
 @Composable
-private fun Modifier.librarySurface(state: LazyListState, overlap: Dp): Modifier {
+private fun Modifier.librarySurface(state: LazyListState, overlap: Dp, grouped: Boolean): Modifier {
     val paper = collectionPaper()
     val card = MaterialTheme.colorScheme.surface
     val bar = LocalLibraryOverlap.current
@@ -404,7 +416,7 @@ private fun Modifier.librarySurface(state: LazyListState, overlap: Dp): Modifier
         onDrawWithContent {
             val travel = distance
             val top = (inset - travel).coerceAtLeast(0).toFloat()
-            drawRoundRect(card, Offset(0f, top), Size(size.width, size.height - top), radius)
+            if (!grouped) drawRoundRect(card, Offset(0f, top), Size(size.width, size.height - top), radius)
             drawContent()
             if (travel > 0 && (header == 0 || inset > header)) drawRect(fade,
                 topLeft = Offset(0f, header.toFloat()), size = Size(size.width, (height - header).coerceAtLeast(0f)),
@@ -413,18 +425,22 @@ private fun Modifier.librarySurface(state: LazyListState, overlap: Dp): Modifier
     }
 }
 
-internal fun Modifier.libraryAction(checked: Boolean?, action: () -> Unit): Modifier =
-    if (checked == null) clickable(onClick = action)
-    else toggleable(checked, role = Role.Checkbox) { action() }
+internal fun Modifier.libraryAction(checked: Boolean?, action: () -> Unit,
+    select: (() -> Unit)? = null): Modifier = when {
+    checked != null -> toggleable(checked, role = Role.Checkbox) { action() }
+    select != null -> combinedClickable(onClick = action, onLongClickLabel = "多选", onLongClick = select)
+    else -> clickable(onClick = action)
+}
 
 @Composable
-private fun LibraryDestinations(history: Boolean, pager: PagerState, onSwitch: (Boolean) -> Unit) {
+private fun LibraryDestinations(history: Boolean, onSwitch: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    val position by androidx.compose.animation.core.animateFloatAsState(
+        if (history) 1f else 0f, BrowserMotion.step(), label = "library selection")
     FloatingSurface(Modifier.fillMaxWidth().height(LibraryBarHeight), colors.surface) {
         Box(Modifier.fillMaxSize().padding(3.dp)) {
             Spacer(Modifier.fillMaxWidth(.5f).fillMaxHeight().graphicsLayer {
-                val position = pager.currentPage + pager.currentPageOffsetFraction
                 translationX = size.width * position.coerceIn(0f, 1f) * direction
             }
                 .background(colors.onSurface.copy(alpha = .085f), CircleShape))

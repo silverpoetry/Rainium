@@ -15,7 +15,23 @@ data class PageVideo(val token: UUID, val paused: Boolean, val speed: Double, va
     }
 }
 
-enum class VideoAction { PAUSE, PLAY, REWIND, FORWARD, NORMAL, FAST, DOUBLE, DISMISS }
+enum class VideoAction(val percent: Int = 0) {
+    PAUSE, PLAY, REWIND, FORWARD, DISMISS,
+    SLOW(75), NORMAL(100), BRISK(125), FAST(150), FASTER(175), DOUBLE(200), RAPID(250), TRIPLE(300);
+
+    val rateLabel get() = (percent / 100f).toString().removeSuffix(".0") + "×"
+    companion object {
+        val speeds = entries.filter { it.percent > 0 }
+        val holdSpeeds = speeds.filter { it.percent > 100 }
+    }
+}
+
+object VideoPreferences {
+    const val HOLD_RATE = "video_hold_percent"
+    const val TOOLS = "video_toolbar"
+    const val TRANSPORT = "player_bottom_bar"
+    const val INLINE_TOOLS = "inline_video_toolbar"
+}
 
 /** A document-bound player. The media URL, credentials and decoder stay in the renderer. */
 interface DocumentPlayer : AutoCloseable {

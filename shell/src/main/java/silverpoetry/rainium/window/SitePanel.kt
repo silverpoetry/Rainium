@@ -1,6 +1,7 @@
 package silverpoetry.rainium.window
 
 import silverpoetry.rainium.design.BrowserSheet
+import androidx.compose.ui.res.vectorResource
 import silverpoetry.rainium.design.BrowserChoiceSheet
 import android.Manifest.permission
 import android.content.Intent
@@ -191,6 +192,13 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
                             color = colors.error, style = type.bodyMedium)
                     }
                 }
+            }
+        }
+        val percent = remember(initial.key) { browser.pageZoom() }
+        if (percent != null && commands.enabled(BrowserCommand.TEXT_SIZE)) {
+            DialogGroup {
+                DialogLink("网页缩放", androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ic_page),
+                    summary = "$percent%") { finish { if (!run(BrowserCommand.TEXT_SIZE)) dismiss() } }
             }
         }
         permissions("网站权限", accessPermissions)

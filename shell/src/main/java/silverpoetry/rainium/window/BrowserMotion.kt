@@ -114,7 +114,7 @@ internal fun rememberWindowCorners(): RoundedCornerShape {
                 insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0)
         } else 0
         // A uniform radius keeps the animation on the round-rect outline path.
-        RoundedCornerShape(if (radius > 0) radius.toFloat() else with(density) { 24.dp.toPx() })
+        RoundedCornerShape(if (radius > 0) radius.toFloat() else with(density) { 48.dp.toPx() })
     }
 }
 

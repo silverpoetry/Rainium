@@ -16,16 +16,17 @@ class PlaybackRateTest {
         assertEquals(1.5f, rate.current)
     }
 
-    @Test fun speedSelectionEndsHoldAndCyclesWithoutDrift() {
+    @Test fun customHoldNeverSlowsPlaybackOrOverwritesANewChoice() {
         val rate = PlaybackRate()
         rate.select(2f)
-        rate.boost(true, false)
-        assertEquals(3f, rate.current)
-        rate.cycle()
+        rate.boost(true, false, 1.5f)
         assertFalse(rate.boosted)
-        assertEquals(.75f, rate.current)
-        rate.cycle()
-        assertEquals(1f, rate.current)
+        rate.boost(true, false, 3f)
+        assertEquals(3f, rate.current)
+        rate.select(2.5f)
+        rate.boost(false, false)
+        assertFalse(rate.boosted)
+        assertEquals(2.5f, rate.current)
         rate.select(3.5f)
         rate.boost(true, false)
         assertEquals(3.5f, rate.current)

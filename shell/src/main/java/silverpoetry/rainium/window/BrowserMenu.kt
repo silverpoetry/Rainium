@@ -141,9 +141,7 @@ internal fun BrowserMenu(commands: CommandContext, actions: BrowserActions, bar:
                 .padding(bottom = 16.dp).semantics { paneTitle = if (showList) "扩展" else "浏览器菜单" }) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (showList && entry.shortcutId == null) IconButton(actions::backMenu) { Icon(painterResource(Glyphs.drawable.ic_back), "返回菜单") }
-                    val title = if (!showList && MenuEntry.Tool(MENU_SETTINGS) !in header && MenuEntry.Tool(MENU_SETTINGS) !in entries && openSettings != null)
-                        Modifier.clickable(onClickLabel = "设置", onClick = openSettings)
-                    else if (!showList && edit != null) Modifier.clickable(onClickLabel = "编辑菜单") { edit(ToolbarSection.MENU) }
+                    val title = if (!showList && edit != null) Modifier.clickable(onClickLabel = "编辑菜单") { edit(ToolbarSection.MENU) }
                     else Modifier
                     Text(if (showList) "扩展" else "菜单", Modifier.weight(1f).then(title).padding(start = 8.dp),
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -240,7 +238,7 @@ internal fun BrowserMenuGrid(
                         val tile = Modifier.weight(1f).draggableTool(editing, index, 29.dp)
                             .clip(RoundedCornerShape(16.dp))
                         val editor = if (editing != null)
-                            tile.selectableTool(editing, index, entry.label(byId), !palette) else null
+                            tile.selectableTool(editing, index, entry.label(byId), !palette && entry != MenuEntry.Tool(MENU_SETTINGS)) else null
                         when (entry) {
                             is MenuEntry.Tool -> {
                                 val slot = entry.command

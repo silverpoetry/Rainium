@@ -16,6 +16,7 @@ class SourceLaunchTabs : SourceTabs {
     private var active = true
     private var desktop: Boolean? = null
     private var dark: Boolean? = null
+    private var launchZoom: Int? = null
     private var topInset = 0
     private var inset = 0
     private var underlay = 0
@@ -38,6 +39,8 @@ class SourceLaunchTabs : SourceTabs {
 
     fun ready() {
         val target = live ?: return
+        launchZoom?.let(target::setDefaultZoom)
+        launchZoom = null
         desktop?.let(target::defaultDesktop)
         dark?.let(target::darkPages)
         while (pending.isNotEmpty()) pending.removeFirst()(target)
@@ -64,7 +67,7 @@ class SourceLaunchTabs : SourceTabs {
         return true
     }
     override fun localFavicon(url: String, done: Consumer<Bitmap?>) = send { it.localFavicon(url, done) }
-    override fun open(privateMode: Boolean) = send { it.open(privateMode) }
+    override fun open(privateMode: Boolean, start: Boolean) = send { it.open(privateMode, start) }
     override fun storeState(id: String) = live?.storeState(id) ?: -1
     override fun installStoreFile(id: String, path: String, done: Consumer<String>) =
         live?.installStoreFile(id, path, done) ?: false
@@ -131,6 +134,16 @@ class SourceLaunchTabs : SourceTabs {
     override fun edges(done: Consumer<IntArray?>) = live?.edges(done) ?: done.accept(null)
     override fun find(text: String, forward: Boolean) = live?.find(text, forward) ?: false
     override fun finishFind() { live?.finishFind() }
+    override fun defaultZoom() = live?.defaultZoom() ?: 0
+    override fun setDefaultZoom(percent: Int): Boolean {
+        if (live?.setDefaultZoom(percent) == true) return true
+        // The native tab may bind after the initial system-font configuration.
+        if (viewport == null || live?.defaultZoom()?.let { it > 0 } == true) return false
+        launchZoom = percent
+        return true
+    }
+    override fun zoomExceptions() = live?.zoomExceptions().orEmpty()
+    override fun setHostZoom(host: String, percent: Int) = live?.setHostZoom(host, percent) == true
     override fun zoom() = live?.zoom() ?: 0
     override fun zoomTo(percent: Int) = live?.zoomTo(percent) ?: false
     override fun currentCertificate() = live?.currentCertificate()

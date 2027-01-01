@@ -5,7 +5,6 @@ import silverpoetry.rainium.design.BrowserLazySheet
 import silverpoetry.rainium.design.readOnlyLabel
 import silverpoetry.rainium.design.browserVerticalScroll
 import silverpoetry.rainium.design.scrollSemantics
-import silverpoetry.rainium.design.NamedIconButton
 import silverpoetry.rainium.design.CategoryFolderButton
 import silverpoetry.rainium.design.DialogChoice
 import silverpoetry.rainium.design.preferenceGutter
@@ -20,7 +19,6 @@ import silverpoetry.rainium.design.CommandChoiceGroup
 import androidx.compose.material.icons.Icons as MenuIcons
 import androidx.compose.material.icons.outlined.*
 import android.database.SQLException
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
@@ -124,18 +122,13 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
                     picked = if (all) picked - batch.keys else picked + batch
                 }
             } else {
-                val quickSelect = LocalMiuix.current
                 val canSelect = !busy && !loaded.value?.items.isNullOrEmpty()
-                if (quickSelect) NamedIconButton("进入书签多选", { mode = true },
-                    Modifier.libraryControl(compact), enabled = canSelect) {
-                    Icon(MenuIcons.Outlined.CheckBox, null)
-                }
                 Box(Modifier.libraryControl(compact)) {
                     CommandMenuButton(menu, { menu = it }, "书签选项", icon = {
                         if (LocalMiuix.current) Icon(MenuIcons.Outlined.MoreVert, null)
                         else Icon(painterResource(Icons.drawable.ic_more), null)
                     }) {
-                        if (!quickSelect) CommandItem("选择书签", MenuIcons.Outlined.Checklist, enabled = canSelect) {
+                        CommandItem("选择书签", MenuIcons.Outlined.Checklist, enabled = canSelect) {
                             menu = false; mode = true
                         }
                         if (removed.isNotEmpty()) CommandItem("撤销删除", MenuIcons.Outlined.Restore) {
@@ -145,7 +138,7 @@ internal fun BookmarkPanel(actions: BrowserActions, ui: LibraryInteraction, stor
                         if (page != null) CommandItem("收藏此页", MenuIcons.Outlined.BookmarkAdd) {
                             menu = false; adding = page
                         }
-                        if (!quickSelect || removed.isNotEmpty() || page != null) CommandDivider()
+                        CommandDivider()
                         CommandChoiceGroup("排序方式", MenuIcons.Outlined.Sort,
                             listOf("从新到旧", "从旧到新", "按标题排序", "按网址排序"), order.ordinal) { index ->
                             pane.sort(BookmarkOrder.entries[index])
@@ -397,9 +390,7 @@ internal fun BookmarkRow(item: Bookmark, open: () -> Unit, modifier: Modifier = 
     val subtitle = remember(item.folder, item.origin) {
         if (item.folder.isEmpty()) item.origin.label else item.folder + " · " + item.origin.label
     }
-    val action = (if (select != null && checked == null)
-        Modifier.combinedClickable(onClick = open, onLongClickLabel = "选择书签", onLongClick = select)
-    else Modifier.libraryAction(checked, open)).readOnlyLabel(item.title, subtitle)
+    val action = Modifier.libraryAction(checked, open, select).readOnlyLabel(item.title, subtitle)
     Row(modifier.fillMaxWidth().then(if (checked != null) action else Modifier).heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).then(if (checked == null) action else Modifier)

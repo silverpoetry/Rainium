@@ -3,6 +3,8 @@ package silverpoetry.rainium.window
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -28,47 +30,24 @@ internal fun InterfacePreferences(
     window: WindowLayout, options: BrowserPreferences, bar: Toolbar?, writing: Boolean,
     save: (Toolbar) -> Unit, edit: (Toolbar, ToolbarSection) -> Unit,
 ) {
-    SettingsGroup("外观") {
-        SettingPair("界面风格", "Material", "MIUIX", options[Option.MIUIX]) { options.set(Option.MIUIX, it) }
-    }
-    SettingsGroup("标签页") {
-        SettingPair("标签页视图", "卡片", "列表", options[Option.TAB_LIST]) { options.set(Option.TAB_LIST, it) }
-        SettingsToggle("从底部排列标签页", "第一行靠近屏幕底部，后面的标签页往上排", options[Option.TABS_FROM_BOTTOM]) {
-            options.set(Option.TABS_FROM_BOTTOM, it)
-        }
-    }
     val top = window.tablet
-    SettingsGroup("主页") {
-        SettingsToggle("主页编辑按钮", "也可长按主页空白处编辑", options[Option.HOME_EDIT]) {
-            options.set(Option.HOME_EDIT, it)
-        }
-        if (options[Option.HOME_EDIT]) SettingPair("编辑按钮位置", "左侧", "右侧", !options[Option.HOME_EDIT_LEFT]) {
-            options.set(Option.HOME_EDIT_LEFT, !it)
-        }
-    }
-    SettingsGroup("布局") {
-        SettingsToggle("顶栏模式",
-            "把地址栏和标签页放在屏幕顶部",
-            top, !writing) { options.set(window.switch, window.overrideForTablet(it)) }
-        if (window.floating || window.floatingTop) {
-            SettingsToggle("背景模糊",
-                "用于工具栏、搜索建议和菜单", options[Option.DOCK_BLUR], !writing) {
-                options.set(Option.DOCK_BLUR, it)
-            }
-            val glassReady = silverpoetry.rainium.design.supportsGlass()
-            SettingsToggle("液态玻璃", when {
-                !glassReady -> "当前设备不支持折射效果"
-                !options[Option.DOCK_BLUR] -> "请先开启背景模糊"
-                else -> "为搜索框、导航栏、菜单和浮动按钮添加折射与高光"
-            }, options[Option.LIQUID_BAR], glassReady && options[Option.DOCK_BLUR] && !writing) {
-                options.set(Option.LIQUID_BAR, it)
-            }
-            if (glassReady && options[Option.DOCK_BLUR] && options[Option.LIQUID_BAR]) {
-                SettingPair("玻璃模糊程度", "轻柔", "较强", options[Option.STRONG_GLASS_BLUR]) {
-                    options.set(Option.STRONG_GLASS_BLUR, it)
+    val immersive = options[Option.WEB_TOP_UNDERLAY]
+    val canImmerse = !top || window.floatingTop
+    SettingsGroup("地址栏位置") {
+        Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            for (above in listOf(false, true)) {
+                LayoutChoice(above, top == above, immersive && (!above || options[Option.MIUIX]),
+                    window.expanded, !writing) {
+                    if (above != top) options.set(window.switch, window.overrideForTablet(above))
                 }
             }
         }
+        SettingsToggle("网页顶栏沉浸", when {
+            !canImmerse -> "切换到底栏或 MIUIX 风格后可用"
+            top -> "网页延伸到状态栏和悬浮顶栏下方"
+            else -> "网页延伸到状态栏下方"
+        }, immersive, canImmerse && !writing) { options.set(Option.WEB_TOP_UNDERLAY, it) }
         if (bar != null) {
             val label = when {
                 top -> "自动隐藏顶栏"
@@ -87,15 +66,88 @@ internal fun InterfacePreferences(
         if (bar == null) {
             Text("无法读取布局，原有设置已保留", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
         } else {
-            SettingLink("编辑工具栏", "调整按钮和扩展的位置，设置长按和上滑操作",
+            SettingLink("编辑工具栏", "排列按钮和扩展，设置长按与上滑操作",
                 R.drawable.ic_toolbar, enabled = !writing) { edit(bar, ToolbarSection.BUTTONS) }
-            SettingsToggle("上滑快捷方式", "从按钮向上滑动执行，滑回原位取消", options[Option.SWIPE_UP], !writing) {
-                options.set(Option.SWIPE_UP, it)
-            }
-            SettingLink("编辑菜单", "选择菜单里的功能和扩展，调整顺序", R.drawable.ic_grid, enabled = !writing) {
+            SettingLink("编辑菜单", "选择功能和扩展，调整顺序", R.drawable.ic_grid, enabled = !writing) {
                 edit(bar, ToolbarSection.MENU)
             }
+            SettingsToggle("上滑快捷方式", "上滑工具栏按钮执行快捷操作", options[Option.SWIPE_UP], !writing) {
+                options.set(Option.SWIPE_UP, it)
+            }
         }
+    }
+    SettingsGroup("界面与材质") {
+        SettingPair("界面风格", "Material", "MIUIX", options[Option.MIUIX]) { options.set(Option.MIUIX, it) }
+        if (window.floating || window.floatingTop) {
+            SettingsToggle("背景模糊",
+                "用于工具栏、搜索建议和菜单", options[Option.DOCK_BLUR], !writing) {
+                options.set(Option.DOCK_BLUR, it)
+            }
+            val glassReady = silverpoetry.rainium.design.supportsGlass()
+            SettingsToggle("液态玻璃", when {
+                !glassReady -> "当前设备不支持折射效果"
+                !options[Option.DOCK_BLUR] -> "请先开启背景模糊"
+                else -> "为悬浮控件增加折射和高光"
+            }, options[Option.LIQUID_BAR], glassReady && options[Option.DOCK_BLUR] && !writing) {
+                options.set(Option.LIQUID_BAR, it)
+            }
+            if (glassReady && options[Option.DOCK_BLUR] && options[Option.LIQUID_BAR]) {
+                SettingPair("玻璃模糊程度", "轻柔", "较强", options[Option.STRONG_GLASS_BLUR]) {
+                    options.set(Option.STRONG_GLASS_BLUR, it)
+                }
+            }
+        }
+    }
+    SettingsGroup("标签页") {
+        SettingPair("标签页视图", "卡片", "列表", options[Option.TAB_LIST]) { options.set(Option.TAB_LIST, it) }
+        SettingsToggle("从底部排列标签页", "第一行靠近屏幕底部，后面的标签页往上排", options[Option.TABS_FROM_BOTTOM]) {
+            options.set(Option.TABS_FROM_BOTTOM, it)
+        }
+    }
+    SettingsGroup("主页") {
+        SettingsToggle("主页编辑按钮", "也可长按主页空白处编辑", options[Option.HOME_EDIT]) {
+            options.set(Option.HOME_EDIT, it)
+        }
+        if (options[Option.HOME_EDIT]) SettingPair("编辑按钮位置", "左侧", "右侧", !options[Option.HOME_EDIT_LEFT]) {
+            options.set(Option.HOME_EDIT_LEFT, !it)
+        }
+    }
+}
+
+/** The two previews are the actual radio controls. No thumbnails or live browser layers. */
+@Composable
+private fun RowScope.LayoutChoice(top: Boolean, selected: Boolean, immersive: Boolean, wide: Boolean,
+    enabled: Boolean, choose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    val ink = if (selected) colors.primary else colors.onSurfaceVariant
+    Column(Modifier.weight(1f).clip(shape).background(colors.onSurface.copy(if (selected) 0f else .045f))
+        .then(if (selected) Modifier.background(ink.copy(.075f)).border(1.5.dp, ink, shape) else Modifier)
+        .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = choose)
+        .padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(if (wide) 102.dp else 58.dp, if (wide) 68.dp else 84.dp)
+            .clip(RoundedCornerShape(10.dp)).background(colors.surface)
+            .border(1.dp, ink.copy(.34f), RoundedCornerShape(10.dp))) {
+            Column(Modifier.fillMaxSize().padding(top = if (immersive) 0.dp else 8.dp)) {
+                Spacer(Modifier.fillMaxWidth().height(if (top) 32.dp else 26.dp).background(ink.copy(.16f)))
+                for (width in listOf(.92f, .84f, .65f)) {
+                    Spacer(Modifier.padding(start = 6.dp, top = 5.dp).fillMaxWidth(width).height(3.dp)
+                        .background(colors.onSurface.copy(.14f), CircleShape))
+                }
+            }
+            Row(Modifier.align(if (top) Alignment.TopCenter else Alignment.BottomCenter)
+                .padding(horizontal = 5.dp, vertical = 6.dp).fillMaxWidth().height(10.dp)
+                .background(ink, CircleShape).padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                val glyph = if (selected) colors.onPrimary else colors.surface
+                Spacer(Modifier.size(3.dp).background(glyph, CircleShape))
+                Spacer(Modifier.weight(1f).height(4.dp).background(glyph.copy(.72f), CircleShape))
+                Spacer(Modifier.size(3.dp).background(glyph, CircleShape))
+            }
+        }
+        Text(if (top) "顶部" else "底部", color = ink, style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal)
     }
 }
 

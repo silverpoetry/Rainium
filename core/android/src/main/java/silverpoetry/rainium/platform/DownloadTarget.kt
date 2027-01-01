@@ -33,14 +33,19 @@ sealed class DownloadTarget {
                 val intent = if (view) viewIntent(address.value)
                     else shareIntent().putExtra(Intent.EXTRA_TEXT, address.value)
                 val offered = manager.queryIntentActivities(intent.setPackage(component.packageName),
-                    PackageManager.GET_RESOLVED_FILTER).any {
+                    PackageManager.GET_RESOLVED_FILTER).firstOrNull {
                     val activity = it.activityInfo
                     acceptsLinks(it) && activity.exported && activity.enabled &&
                         activity.name == component.className &&
                         activity.packageName == component.packageName
                 }
-                if (!offered) return false
+                if (offered == null) return false
                 context.startActivity(intent.setComponent(component))
+                // Dispatch already succeeded. A receipt failure must never resubmit the URL.
+                runCatching {
+                    val host = Uri.parse(address.value).host.orEmpty()
+                    DownloadHandoffs.record(context, host, label(offered.activityInfo, manager))
+                }
                 true
             } catch (_: android.content.ActivityNotFoundException) {
                 false

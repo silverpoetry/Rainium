@@ -24,6 +24,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import silverpoetry.rainium.platform.VideoPresentation
 import silverpoetry.rainium.browser.DocumentPlayer.Operation
 import silverpoetry.rainium.player.PlayerFrame
+import silverpoetry.rainium.design.LocalGlassSource
 
 /** Chrome media stays with its document. Rainium owns a separate, opaque presentation. */
 @Composable
@@ -36,7 +37,6 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
     val systemGestureInsets = rememberPlayerGestureInsets()
     var locked by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(PictureMode.FIT) }
-    var fixedWide by remember { mutableStateOf<Boolean?>(null) }
     var panel by remember(player) { mutableStateOf<PlayerPanel?>(null) }
     val settings = panel != null
     var preview by remember { mutableStateOf<SeekPreview?>(null) }
@@ -55,7 +55,7 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
     if (regular && bindController != null && current != null) {
         SystemPlayback(playback, frames, rememberMediaCard(label, origin, null, options), bindController)
     }
-    PlayerOrientation(fixedWide ?: true.takeIf { auto })
+    PlayerOrientation(true.takeIf { auto })
     chrome.AutoHide((current?.paused == false || locked) && !settings)
     fun exit() = playback.close()
     BackHandler(enabled = !settings) {
@@ -103,7 +103,6 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
                         scaleY = y
                     },
                     update = { it.keepScreenOn = playing && options[Option.SCREEN_ON] })
-                val wide = maxWidth > maxHeight
                 val safe = WindowInsets.displayCutout.asPaddingValues()
                 if (locked && !pip.hideControls) {
                     Box(Modifier.matchParentSize().pointerInput(chrome) {
@@ -113,27 +112,20 @@ internal fun DocumentPlayerOverlay(player: VideoPresentation, options: BrowserPr
                     Box(Modifier.matchParentSize().playerGestures(playback, { frames.value },
                         brightness, chrome, options, { feedback = it }, { preview = it }, systemGestureInsets))
                 }
-                val rate = current?.speed?.toString()?.removeSuffix(".0")?.plus("×")
                 val hint = playbackHint(feedback, preview, current?.speed?.takeIf { current.boosted })
-                if (hint != null && !pip.hideControls) GestureHint(hint, safe)
                 if (!pip.hideControls && hint == null && (current == null || current.waiting)) {
                     CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp), color = Color.White)
                 }
                 if (!pip.hideControls && locked && chrome.visible) {
-                    FilledTonalButton({ locked = false }, Modifier.align(Alignment.TopCenter).padding(16.dp)) { Text("解锁") }
+                    ScreenLock(locked = true, safe) { locked = false }
                 }
-                if (!pip.hideControls && !locked && !settings && hint == null && (chrome.visible || !playing)) {
-                    PlayerHeader(safe, rate, if (wide) "竖屏" else "横屏", label.takeIf { maxWidth >= 326.dp },
-                        { panel = PlayerPanel.QUICK }, ::exit,
-                        { playback.command(Operation.SPEED) }, { fixedWide = !wide })
-                    if (current != null) {
-                        PlaybackBar(frames, preview, wide && maxWidth >= 540.dp, safe,
-                            Modifier.align(Alignment.BottomCenter), playback::seek,
-                            { playback.command(Operation.TOGGLE) }, { playback.command(Operation.MUTE) }, null)
-                    }
+                // Chromium uses a separate SurfaceView. Never sample the page behind the video.
+                if (!pip.hideControls) CompositionLocalProvider(LocalGlassSource provides null) {
+                    PlaybackControls(frames, current, !locked && !settings && hint == null && (chrome.visible || !playing),
+                        safe, label, preview, hint, options, panel, { panel = it }, mode, { mode = it }, ::exit,
+                        { locked = true }, pip.enter, null, playback::speed, playback::seek,
+                        { playback.command(Operation.TOGGLE) }, { playback.command(Operation.MUTE) })
                 }
-                if (!pip.hideControls) PlayerSettings(panel, options, mode, { mode = it },
-                    { panel = it }, { locked = true }, pip.enter)
             }
         }
     }

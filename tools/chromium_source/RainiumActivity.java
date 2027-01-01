@@ -374,10 +374,11 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         mHost = new ChromiumHost(this, task, mHome);
         if (mLaunchTabs != null) mLaunchTabs.bind(mHost);
         Tab initial = intent == null ? null : receive(intent);
-        // The launcher and Home always open Rainium. Only a user-created
-        // normal tab may be claimed by an enabled new-tab extension.
-        if (initial == null) createTab(false, homeUrl());
-        else if (Intent.ACTION_VIEW.equals(intent.getAction()) && !isTabShortcut(intent)) {
+        // A supplied intent already owns its target. Never navigate that tab twice.
+        if (initial == null) {
+            String start = mHost.shell().regularStartPage();
+            createTab(false, start.isEmpty() ? homeUrl() : start);
+        } else if (Intent.ACTION_VIEW.equals(intent.getAction()) && !isTabShortcut(intent)) {
             mLaunch.expectDocument(initial.getId());
         }
         mLifecycle.dispatchNativeInitializationFinished();
@@ -479,7 +480,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
             boolean incognito = intent.getBooleanExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB, false);
             if (incognito && !org.chromium.chrome.browser.incognito.IncognitoUtils
                     .isIncognitoModeEnabled(ProfileManager.getLastUsedRegularProfile())) return null;
-            return creator(incognito).createNewTab(new LoadUrlParams(homeUrl()),
+            return creator(incognito).createNewTab(new LoadUrlParams(newTabUrl(incognito, true)),
                     TabLaunchType.FROM_CHROME_UI, null);
         }
         if ((getPackageName() + ".SHOW_DOWNLOADS").equals(intent.getAction())) {
@@ -546,10 +547,17 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         if (mHost == null) mIncoming.addLast(intent);
         else if (receive(intent) != null) setIntent(intent);
     }
-    @Override public void newTab(boolean privateMode) {
-        String override = privateMode ? "" : org.chromium.chrome.browser.ui.extensions.ExtensionUtilBridge
+    private String newTabUrl(boolean privateMode, boolean start) {
+        if (privateMode || !start) return homeUrl();
+        String selected = mHost.shell().regularStartPage();
+        if (!selected.isEmpty()) return selected;
+        String override = org.chromium.chrome.browser.ui.extensions.ExtensionUtilBridge
                 .newTabOverride(ProfileManager.getLastUsedRegularProfile());
-        createTab(privateMode, override.isEmpty() ? homeUrl() : override);
+        return override.isEmpty() ? homeUrl() : override;
+    }
+
+    @Override public void newTab(boolean privateMode, boolean start) {
+        createTab(privateMode, newTabUrl(privateMode, start));
     }
 
     private void createTab(boolean privateMode, String url) {

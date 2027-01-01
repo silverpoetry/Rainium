@@ -90,6 +90,11 @@ interface BrowserWindow : AutoCloseable {
     /** User-initiated operations bound to the committed document. No script execution. */
     fun findOnPage(query: String, forward: Boolean, report: (FindProgress) -> Unit): Boolean
     fun finishFind()
+    fun defaultZoom(): Int?
+    fun setDefaultZoom(percent: Int): Boolean
+    /** Regular profile only. Empty for off-the-record sessions. */
+    fun zoomExceptions(): Map<String, Int>
+    fun setHostZoom(host: String, percent: Int): Boolean
     fun pageZoom(): Int?
     fun setPageZoom(percent: Int): Boolean
     fun listVideos(result: (List<VideoChoice>) -> Unit)
@@ -97,7 +102,7 @@ interface BrowserWindow : AutoCloseable {
     val policy: NavigationPolicy
     var historyStore: VisitHistory?
     fun start()
-    fun open(mode: BrowsingMode)
+    fun open(mode: BrowsingMode, start: Boolean = true)
     fun restoreSession()
     fun select(id: TabId)
     /** Exact, in-memory comparison only. Never expose background URLs in the UI snapshot. */

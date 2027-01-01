@@ -81,7 +81,8 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
         if (phase != null) {
             val task = WebTransfer(id, name, received.coerceAtLeast(0), total.coerceAtLeast(0), created, mode,
                 phase, resume, if (phase == DownloadPhase.INTERRUPTED) DownloadIssue.INTERRUPTED else null,
-                if (phase == DownloadPhase.RUNNING) rates.observe(id, received, sampledAt) else null)
+                if (phase == DownloadPhase.RUNNING) rates.observe(id, received, sampledAt) else null,
+                mediaId.takeIf { !privateMode && it > 0 })
             entries[id] = Entry(task, links)
         } else if (mediaId > 0 && !privateMode) {
             val reference = TransferReference.Saved(mediaId, received.coerceAtLeast(0))

@@ -21,7 +21,7 @@ import silverpoetry.rainium.design.BrowserDialog
 private val ResetGroup.description get() = when (this) {
     ResetGroup.APPEARANCE -> "界面与标签页" to "恢复界面风格和布局，标签页从顶部按卡片排列，保留按钮顺序"
     ResetGroup.WEB -> "网页与浏览偏好" to "恢复网页显示、历史记录、输入建议和无痕显示偏好"
-    ResetGroup.VIDEO -> "播放器与媒体" to "恢复播放、手势、后台播放和媒体卡片选项"
+    ResetGroup.VIDEO -> "播放器与媒体" to "恢复网页视频工具、播放行为与长按倍率"
     ResetGroup.TOOLBAR -> "工具栏与菜单" to "恢复默认按钮和菜单，取消固定的扩展"
     ResetGroup.HOME -> "主页组件" to "恢复组件顺序、位置、间距和显示状态，保留网站和文件夹"
     ResetGroup.CLOCK -> "时钟" to "恢复时钟字体和大小"
@@ -101,6 +101,9 @@ internal fun RestoreDefaults(actions: BrowserActions, modifier: Modifier) {
                     // Chromium profile preferences are UI-thread bound.
                     if (ResetGroup.DOWNLOAD in requested && ResetGroup.DOWNLOAD !in failed) {
                         promptHost?.resetDownloadPrompt()
+                    }
+                    if (ResetGroup.WEB in requested && ResetGroup.WEB !in failed && !actions.adjustDefaultZoom(100)) {
+                        failed.add(ResetGroup.WEB)
                     }
                     val touched = requested.mapNotNullTo(linkedSetOf()) { it.updates }
                     if (touched.isNotEmpty()) actions.refreshSettings(touched)

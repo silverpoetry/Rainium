@@ -128,7 +128,8 @@ final class SourceDownloads implements OfflineContentProvider.Observer,
         };
         if (phase != null) mLive.put(token, item.id);
         else mLive.remove(token);
-        long media = item.state == OfflineItemState.COMPLETE ? publishedId(item.filePath) : 0;
+        long media = !item.isOffTheRecord && (item.state == OfflineItemState.COMPLETE
+                || item.state == OfflineItemState.IN_PROGRESS) ? publishedId(item.filePath) : 0;
         if (initial && phase == null && (media <= 0 || item.isOffTheRecord)) return;
         mTarget.update(token, item.title, item.receivedBytes, item.totalSizeBytes,
                 item.creationTimeMs, item.isOffTheRecord, phase, item.isResumable,

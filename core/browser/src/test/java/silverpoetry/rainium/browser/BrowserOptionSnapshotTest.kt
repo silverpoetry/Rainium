@@ -31,11 +31,12 @@ class BrowserOptionSnapshotTest {
         assertEquals("keep", data["unrelated"])
     }
 
-    @Test fun webTopIsOptInForFreshAndUpgradedProfiles() {
+    @Test fun webTopDefaultsToImmersiveButHonorsStoredChoice() {
         val top = BrowserOption.WEB_TOP_UNDERLAY
         val old = mapOf(BrowserOption.DOCK_BLUR.key to true, BrowserOption.MIUIX.key to true)
-        assertFalse(BrowserOption.snapshot(emptyMap<String, Boolean>()).getValue(top))
-        assertFalse(BrowserOption.snapshot(old).getValue(top))
+        assertTrue(BrowserOption.snapshot(emptyMap<String, Boolean>()).getValue(top))
+        assertTrue(BrowserOption.snapshot(old).getValue(top))
+        assertFalse(BrowserOption.snapshot(old + (top.key to false)).getValue(top))
         assertFalse(BrowserOption.snapshot(mapOf(top.key to "true")).getValue(top))
         assertTrue(BrowserOption.snapshot(old + (top.key to true)).getValue(top))
         assertFalse(BrowserOption.snapshot(old, includeDefaults = false).containsKey(top))
@@ -61,11 +62,11 @@ class BrowserOptionSnapshotTest {
         assertEquals(setOf(BrowserOption.MIUIX, BrowserOption.DOCK_BLUR, BrowserOption.COMPACT_TOP,
             BrowserOption.WIDE_BOTTOM, BrowserOption.TAB_LIST, BrowserOption.TABS_FROM_BOTTOM, BrowserOption.LIQUID_BAR,
             BrowserOption.STRONG_GLASS_BLUR, BrowserOption.SWIPE_UP,
-            BrowserOption.HOME_EDIT, BrowserOption.HOME_EDIT_LEFT),
+            BrowserOption.HOME_EDIT, BrowserOption.HOME_EDIT_LEFT, BrowserOption.WEB_TOP_UNDERLAY),
             options.filter { it.resetGroup == ResetGroup.APPEARANCE }.toSet())
         assertEquals(setOf(BrowserOption.PRIVATE_BOOKMARKS, BrowserOption.PRIVATE_HISTORY, BrowserOption.PRIVATE_SITES,
-            BrowserOption.DESKTOP, BrowserOption.WEB_VIBRATION, BrowserOption.AUTO_DARK,
-                BrowserOption.WEB_TOP_UNDERLAY, BrowserOption.SAVE_HISTORY, BrowserOption.SAVE_SEARCH_HISTORY, BrowserOption.SUGGEST_HISTORY,
+            BrowserOption.DESKTOP, BrowserOption.WEB_VIBRATION, BrowserOption.AUTO_DARK, BrowserOption.SYSTEM_ZOOM,
+                BrowserOption.SAVE_HISTORY, BrowserOption.SAVE_SEARCH_HISTORY, BrowserOption.SUGGEST_HISTORY,
             BrowserOption.SUGGEST_BOOKMARKS, BrowserOption.SUGGEST_TABS),
             options.filter { it.resetGroup == ResetGroup.WEB }.toSet())
         assertEquals(setOf(ResetGroup.VIDEO, ResetGroup.WEB, ResetGroup.APPEARANCE), options.map { it.resetGroup }.toSet())

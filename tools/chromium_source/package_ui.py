@@ -149,17 +149,21 @@ def resources(payload):
         "\n".join(references) + "\n}\n").encode()
     launcher = ROOT / "app/src/main/res"
     # Keep upstream BrowserUI attributes for permission and certificate surfaces.
-    # The launcher itself shares the rain palette and our own splash mark.
+    # Use the same light/dark palette for the GN launcher and local Android build.
+    for folder, name in (("values", "launch.xml"), ("values-night", "colors.xml")):
+        colors = (launcher / folder / name).read_bytes()
+        payload[f"ui/res/{folder}/rainium_launch.xml"] = colors.replace(
+            b"launch_background", b"rainium_launch_surface").replace(
+            b"launch_dark_icons", b"rainium_launch_dark_icons")
     payload["ui/res/values/rainium_window.xml"] = b"""<resources>
-    <color name="rainium_launch_surface">#405E70</color>
     <style name="Base.Theme.RainiumWindow" parent="@style/Theme.Chromium">
         <item name="android:windowBackground">@color/rainium_launch_surface</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:statusBarColor">@color/rainium_launch_surface</item>
         <item name="android:navigationBarColor">@color/rainium_launch_surface</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">@bool/rainium_launch_dark_icons</item>
+        <item name="android:windowLightNavigationBar">@bool/rainium_launch_dark_icons</item>
     </style>
     <style name="Theme.RainiumWindow" parent="@style/Base.Theme.RainiumWindow"/>
 </resources>

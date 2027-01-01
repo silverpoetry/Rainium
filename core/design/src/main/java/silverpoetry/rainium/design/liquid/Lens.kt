@@ -32,6 +32,7 @@ internal fun BackdropEffectScope.lens(
     chromaticAberration: Float = 0f,
     frostRadius: Float = 0f,
     dark: Boolean = false,
+    boundedRim: Boolean = false,
 ) {
     if (!isRuntimeShaderSupported()) return
     if (refractionHeight <= 0f || refractionAmount <= 0f) return
@@ -73,6 +74,7 @@ internal fun BackdropEffectScope.lens(
         setFloatUniform("refractionHeight", scaledRefractionHeight)
         setFloatUniform("refractionAmount", -scaledRefractionAmount)
         setFloatUniform("frost", frostRadius / sf)
+        setFloatUniform("boundedRim", if (boundedRim) 1f else 0f)
         setFloatUniform("ink", if (dark) 1f else 0f)
         setFloatUniform("depthEffect", if (depthEffect) 1f else 0f)
         setFloatUniform("chromaticAberration", chromaticAberration)
@@ -136,6 +138,7 @@ uniform float refractionAmount;
 uniform float depthEffect;
 uniform float frost;
 uniform float ink;
+uniform float boundedRim;
 uniform float chromaticAberration;
 
 $ROUNDED_RECT_SDF
@@ -181,7 +184,10 @@ half4 main(float2 coord) {
     float2 normal = gradSdRoundedRect(p, halfSize, radius);
     float2 direction = normal + depthEffect * p / max(length(p), 0.001);
     float t = 1.0 - inset / refractionHeight;
-    float2 shift = direction * (refractionAmount * (1.0 - sqrt(1.0 - t * t))
+    // A sliding lens must preserve sample order at the edge. A bounded cubic
+    // has a finite slope and meets the flat interior without a visible seam.
+    float falloff = boundedRim > 0.5 ? smoothstep(0.0, 1.0, t) : (1.0 - sqrt(1.0 - t * t));
+    float2 shift = direction * (refractionAmount * falloff
                                 / max(length(direction), 0.001));
     float2 uv = coord + shift;
     half4 glass = soft(uv, frost);
@@ -191,6 +197,8 @@ half4 main(float2 coord) {
         half4 blue = content.eval(uv - spread);
         glass = half4(min(half3(red.r, glass.g, blue.b), half3(glass.a)), glass.a);
     }
+
+    if (boundedRim > 0.5) return legible(glass, smoothstep(0.0, 0.65, inset / refractionHeight));
 
     // The bevel sees the neighbouring page in reverse order. Measure the
     // distance from the contour itself, including on the semicircular ends.

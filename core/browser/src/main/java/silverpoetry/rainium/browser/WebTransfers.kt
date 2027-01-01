@@ -15,6 +15,7 @@ data class WebTransfer(
     val canResume: Boolean,
     val issue: DownloadIssue? = null,
     val rate: TransferRate? = null,
+    val mediaId: Long? = null,
 ) {
     fun permits(command: DownloadCommand): Boolean = when (command) {
         DownloadCommand.PAUSE -> phase == DownloadPhase.RUNNING

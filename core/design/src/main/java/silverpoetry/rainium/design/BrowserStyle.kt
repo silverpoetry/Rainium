@@ -102,12 +102,15 @@ private fun Colors.material(dark: Boolean): ColorScheme {
 }
 
 @Composable
+fun PreferenceHeading(title: String, modifier: Modifier = Modifier) = SmallTitle(
+    text = title, modifier = modifier.semantics { heading() },
+    textColor = if (MaterialTheme.colorScheme.surface.luminance() > .5f) Color(0xFF8088A2) else Color(0xFFA0A8BD),
+    insideMargin = PaddingValues(start = 16.dp, bottom = 13.dp))
+
+@Composable
 fun MiuixPreferenceGroup(title: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth()) {
-        if (!title.isNullOrEmpty()) SmallTitle(
-            text = title, modifier = Modifier.semantics { heading() },
-            textColor = if (MaterialTheme.colorScheme.surface.luminance() > .5f) Color(0xFF8088A2) else Color(0xFFA0A8BD),
-            insideMargin = PaddingValues(start = 16.dp, bottom = 13.dp))
+        if (!title.isNullOrEmpty()) PreferenceHeading(title)
         Card(Modifier.fillMaxWidth(), cornerRadius = if (title.isNullOrEmpty()) 20.dp else 16.dp,
             colors = CardDefaults.defaultColors(color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 contentColor = MaterialTheme.colorScheme.onSurface),

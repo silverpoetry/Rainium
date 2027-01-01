@@ -40,15 +40,26 @@ class SettingEntriesTest {
     @Test fun privateControlsAreSearchableAndThePlayerUsesOneDestination() {
         for (text in listOf("无痕", "无痕扩展", "桌面图标", "收藏夹"))
             assertEquals(listOf(SettingPage.DATA), settingGroups.flatten().filter { it.matches(text) })
-        assertEquals(9, settingGroups.flatten().size)
+        assertEquals(1, settingGroups.flatten().count { it == SettingPage.ACCESSIBILITY })
         assertTrue(SettingPage.GUIDE.matches("必应"))
         assertTrue(SettingPage.EXTENSIONS.matches("扩展权限"))
         assertEquals(1, settingGroups.flatten().count { it == SettingPage.VIDEO })
     }
 
+    @Test fun scaleControlsHaveOneOwnerAndRespectSystemSize() {
+        for (term in listOf("网页缩放", "系统字号", "缩小", "百分比", "字体大小")) {
+            assertEquals(listOf(SettingPage.ACCESSIBILITY), settingGroups.flatten().filter { it.matches(term) })
+        }
+        val reading = silverpoetry.rainium.browser.PageReading
+        assertEquals(85, reading.systemZoom(.85f))
+        assertEquals(115, reading.systemZoom(1.15f))
+        assertEquals(100, reading.systemZoom(Float.NaN))
+        assertEquals(220, reading.systemZoom(3f))
+    }
+
     @Test fun everyPreferenceHasExactlyOneDestination() {
         val entries = settingsByPage.values.flatten()
-        val exposed = Option.entries.toSet() - Option.WEB_VIBRATION
+        val exposed = Option.entries.toSet() - setOf(Option.WEB_VIBRATION, Option.DETAILS, Option.ARTWORK)
         assertEquals(exposed.size, entries.size)
         assertEquals(exposed, entries.map { it.key }.toSet())
         assertEquals(Option.entries.size, Option.entries.distinctBy { it.key }.size)
@@ -58,7 +69,7 @@ class SettingEntriesTest {
     @Test fun webTopCanBeFoundOnPhonesAndTablets() {
         for (tablet in listOf(false, true)) {
             for (query in listOf("网页顶栏沉浸", "状态栏 沉浸")) {
-                assertEquals(listOf(SettingPage.WEB), SettingPage.entries.filter { it.matches(query, tablet) })
+                assertEquals(listOf(SettingPage.BARS), SettingPage.entries.filter { it.matches(query, tablet) })
             }
         }
     }
@@ -69,8 +80,9 @@ class SettingEntriesTest {
         assertEquals(listOf(SettingPage.WEB), search(" ua  电脑 "))
         assertEquals(listOf(SettingPage.WEB), search("夜间 深色"))
         assertEquals(listOf(SettingPage.BARS), search(" 平板   自动隐藏"))
-        assertEquals(listOf(SettingPage.VIDEO), search("音量"))
-        assertEquals(listOf(SettingPage.VIDEO), search("锁屏 封面"))
+        assertTrue(search("右侧滑动调系统音量").isEmpty())
+        assertTrue(search("锁屏 封面").isEmpty())
+        assertEquals(listOf(SettingPage.VIDEO), search("长按倍率"))
         assertEquals(listOf(SettingPage.VIDEO), search("后台播放"))
         assertEquals(listOf(SettingPage.VIDEO), search("智能播放器"))
         assertEquals(listOf(SettingPage.VIDEO), search("Rainium 播放器"))

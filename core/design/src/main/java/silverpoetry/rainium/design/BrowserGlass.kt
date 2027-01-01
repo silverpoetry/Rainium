@@ -25,6 +25,10 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import top.yukonga.miuix.kmp.material.GlassMaterial
+import top.yukonga.miuix.kmp.material.GlassColorLayer
+import top.yukonga.miuix.kmp.material.GlassColorBlendMode
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.LayerOutsets
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShadows
@@ -167,4 +171,23 @@ fun BrowserSegments(
                 minWidth = 48.dp, maxWidth = 186.dp, cornerRadius = height / 2, itemSpacing = 0.dp)
         }
     }
+}
+
+/** White playback glyphs need a stable contrast floor even over a white frame.
+ * Use the same compositor and the same opt-in lens as other floating controls.
+ * A decoder owned by a separate surface has no Compose backdrop to sample. */
+@Composable
+fun Modifier.playbackSurface(shape: Shape = CircleShape, popup: Boolean = false): Modifier {
+    val ink = Color(0xFF13161C)
+    val source = LocalGlassSource.current
+        ?: return clip(shape).background(ink.copy(if (popup) .92f else .72f))
+    if (LocalLiquidGlass.current) {
+        return liquidSurface(source.layer, shape, popup).clip(shape).background(ink.copy(if (popup) .78f else .55f))
+    }
+    val material = remember(popup) {
+        GlassMaterial(if (popup) 20.dp else 12.dp,
+            GlassColorLayer(ink.copy(if (popup) .82f else .61f), GlassColorBlendMode.SrcOver))
+    }
+    val visuals = GlassPopupDefaults.visuals(style = toolbarStyle(), material = material)
+    return then(glassSurface(source.layer, visuals)(shape)).clip(shape)
 }

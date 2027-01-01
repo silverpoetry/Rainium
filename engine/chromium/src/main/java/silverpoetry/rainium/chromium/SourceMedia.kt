@@ -152,7 +152,7 @@ internal class SourceMedia(
         if (action == VideoAction.DISMISS) {
             dismissed = true
             select(null)
-        } else execute(item, action.name) { detect() }
+        } else execute(item, if (action.percent > 0) "SPEED" else action.name, action.percent) { detect() }
         return true
     }
 
@@ -362,11 +362,16 @@ internal class SourceMedia(
                 case 'REWIND': seek(v.currentTime-10); break;
                 case 'FORWARD': seek(v.currentTime+10); break;
                 case 'SEEK': seek(pos/1000); break;
-                case 'NORMAL': v.playbackRate = 1; break;
-                case 'FAST': v.playbackRate = 1.5; break;
-                case 'DOUBLE': v.playbackRate = 2; break;
-                case 'SPEED': v.playbackRate = [1,1.25,1.5,2].find(x => x > v.playbackRate) || 1; break;
-                case 'BOOST': s.boost ||= v.playbackRate; v.playbackRate = 2; break;
+                case 'SPEED':
+                  unboost();
+                  if (pos >= 75 && pos <= 300) v.playbackRate = pos / 100;
+                  break;
+                case 'BOOST':
+                  if (!v.paused && pos <= 300 && pos / 100 > v.playbackRate) {
+                    s.boost ||= v.playbackRate;
+                    v.playbackRate = pos / 100;
+                  }
+                  break;
                 case 'RELEASE': unboost(); break;
               }
               return frame();

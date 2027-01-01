@@ -316,6 +316,8 @@ private fun SettingsCategory(
     if (current == SettingPage.DATA) {
         ProfileSettings(actions, dataPage, back, onDataPage,
             Modifier.fillMaxSize())
+    } else if (current == SettingPage.VIDEO) {
+        PlayerPreferencesPage(actions.options, "返回设置", back)
     } else SettingsPageFrame(current.title, "返回设置", back,
         scrollState = rememberScrollState(), glassEnabled = actions.options[Option.DOCK_BLUR]) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()
@@ -360,15 +362,19 @@ private fun SettingsCategory(
                     SettingsGroup("本机建议") { AddressSuggestions(actions.options) }
                     SettingsGroup("历史记录") { HistoryOptions(actions.options) }
                 }
+                SettingPage.ACCESSIBILITY -> AccessibilityPreferences(actions)
                 SettingPage.WEB -> {
                     SettingsGroup("默认应用") {
                         DefaultBrowserPreference()
                         PasswordSettings(actions)
                     }
                     SettingsGroup("下载") { DownloadPreferences() }
-                    SettingsGroup("网页显示") { SettingsSwitches(current, actions.options) }
+                    SettingsGroup("网页显示") {
+                        PageDefaults(actions)
+                        SettingsSwitches(current, actions.options)
+                    }
                 }
-                SettingPage.VIDEO -> PlayerSettingGroups(actions.options)
+                SettingPage.VIDEO -> Unit
                 else -> Unit // Dedicated pages have their own scaffold.
             }
         }

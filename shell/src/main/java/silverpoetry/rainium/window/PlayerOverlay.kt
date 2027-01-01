@@ -8,17 +8,12 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import android.view.TextureView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -39,6 +34,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import silverpoetry.rainium.browser.VideoHandoff
 import silverpoetry.rainium.player.NativePlayback
 import silverpoetry.rainium.player.PlayerFrame
+import silverpoetry.rainium.design.*
 
 @Composable
 internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
@@ -74,7 +70,6 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
     var disposed by remember { mutableStateOf(false) }
     val chrome = remember(lease, minimized) { PlayerChrome() }
     val automaticWide = remember { options[Option.AUTO_WIDE] }
-    var fixedWide by remember(lease) { mutableStateOf<Boolean?>(null) }
     var mode by remember(lease) { mutableStateOf(PictureMode.FIT) }
     var locked by remember(lease) { mutableStateOf(false) }
     fun unlock() {
@@ -93,7 +88,7 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
     val controls = !compact && !pip.hideControls && !locked && !settings && hint == null &&
         (chrome.visible || !playing)
     val automatic = automaticWide && frame?.let { it.width > it.height && it.height > 0 } == true
-    PlayerOrientation(if (minimized) null else fixedWide ?: true.takeIf { automatic })
+    PlayerOrientation(if (minimized) null else true.takeIf { automatic })
     var shift by remember(lease) { mutableStateOf(Offset.Zero) }
     fun exit() {
         val active = playback
@@ -129,10 +124,9 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
             } else Modifier.fillMaxSize()
             Surface(viewport, shape = androidx.compose.foundation.shape.RoundedCornerShape(if (compact) 18.dp else 0.dp),
                 shadowElevation = if (compact) 6.dp else 0.dp, color = Color.Black, contentColor = Color.White) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val landscape = maxWidth > maxHeight
-                    val showTitle = maxWidth >= 326.dp
-                    val inlineControls = landscape && maxWidth >= 540.dp
+                BoxWithConstraints(Modifier.fillMaxSize()) playerBox@ {
+                    val source = if (!compact && !pip.hideControls && (controls || settings) &&
+                        options[Option.DOCK_BLUR] && supportsGlass()) rememberGlassSource() else null
                     val cutout = WindowInsets.displayCutout
                     val density = LocalDensity.current
                     val direction = LocalLayoutDirection.current
@@ -147,7 +141,7 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                         val rate = frame?.let { it.speed.toString().removeSuffix(".0") + "×" }
                         // Controls are siblings of the full viewport. Never remeasure the decoder
                         // output to accommodate controls, feedback, or the loading indicator.
-                        Box(Modifier.fillMaxSize().then(pip.viewport), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().then(pip.viewport).glassSource(source), contentAlignment = Alignment.Center) {
                             val current = frame
                             AndroidView(modifier = Modifier.pictureBounds(picture), update = { view ->
                                 view.picture = picture
@@ -196,8 +190,7 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                                     detectTapGestures(onTap = { chrome.toggle() }, onLongPress = {})
                                 })
                                 if (chrome.visible) {
-                                    FilledTonalButton(onClick = ::unlock,
-                                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)) { Text("解锁") }
+                                    ScreenLock(locked = true, safe, ::unlock)
                                 }
                             } else if (current != null && !pip.hideControls && compact) {
                                 Box(Modifier.fillMaxSize().pointerInput(playback) {
@@ -215,7 +208,7 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                             Box(Modifier.fillMaxSize()) {
                                 Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.75f), Color.Transparent))),
                                     verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { minimize(false) }) { Icon(painterResource(R.drawable.player_rotate), "返回全屏") }
+                                    IconButton(onClick = { minimize(false) }) { Icon(painterResource(R.drawable.player_open), "返回全屏") }
                                     Spacer(Modifier.weight(1f))
                                     IconButton(onClick = ::exit) { Icon(painterResource(R.drawable.ic_close), "关闭小窗") }
                                 }
@@ -233,150 +226,20 @@ internal fun PlayerOverlay(lease: VideoHandoff, window: android.view.Window?,
                                 }
                             }
                         }
-                        if (controls) {
-                            PlayerHeader(safe, rate, if (landscape) "竖屏" else "横屏",
-                                title.takeIf { showTitle }, { panel = PlayerPanel.QUICK },
-                                ::exit, { playback?.cycleSpeed() }, { fixedWide = !landscape })
-                        }
                         if (current == null && !pip.hideControls) {
                             CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp), color = Color.White)
-                        } else if (controls && current != null) {
-                            PlayerControls(frames, checkNotNull(playback), preview, inlineControls, safe,
-                                Modifier.align(Alignment.BottomCenter)) { minimize(true) }
                         }
-                        if (hint != null && !compact && !pip.hideControls) GestureHint(hint, safe)
-                        if (!pip.hideControls) PlayerSettings(panel, options, mode, { mode = it },
-                            { panel = it }, { locked = true }, pip.enter)
+                        if (!compact && !pip.hideControls) {
+                            CompositionLocalProvider(LocalGlassSource provides source) {
+                                this@playerBox.PlaybackControls(frames, current, controls, safe, title, preview, hint, options, panel,
+                                    { panel = it }, mode, { mode = it }, ::exit, { locked = true }, pip.enter,
+                                    { minimize(true) }, { playback?.speed(it) }, { playback?.seek(it) },
+                                    { playback?.toggle() }, { playback?.mute() })
+                            }
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-internal fun PlayerHeader(safe: PaddingValues, rate: String?, orientation: String,
-    title: String?, preferences: () -> Unit, exit: () -> Unit, speed: () -> Unit, rotate: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.82f), Color.Transparent)))
-        .padding(safe).padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 22.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = exit) {
-            Icon(painterResource(silverpoetry.rainium.design.R.drawable.ic_back), "返回网页")
-        }
-        Box(Modifier.weight(1f)) {
-            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
-        if (rate != null) {
-            TextButton(onClick = speed, modifier = Modifier.width(54.dp), contentPadding = PaddingValues(0.dp)) {
-                Text(rate, color = Color.White, maxLines = 1)
-            }
-            IconButton(onClick = rotate) { Icon(painterResource(R.drawable.player_rotate), orientation) }
-            IconButton(onClick = preferences) { Icon(painterResource(R.drawable.ic_tune), "播放选项") }
-        }
-    }
-}
-
-@Composable
-private fun PlayerControls(frames: State<PlayerFrame?>, player: NativePlayback, preview: SeekPreview?,
-    landscape: Boolean, safe: PaddingValues, modifier: Modifier, minimize: () -> Unit) {
-    PlaybackBar(frames, preview, landscape, safe, modifier, player::seek, player::toggle, player::mute, minimize)
-}
-
-@Composable
-internal fun PlaybackBar(frames: State<PlayerFrame?>, preview: SeekPreview?, landscape: Boolean, safe: PaddingValues,
-    modifier: Modifier, seek: (Int) -> Unit, toggle: () -> Unit, mute: () -> Unit, minimize: (() -> Unit)?) {
-    val frame = frames.value ?: return
-    var drag by remember(frame.duration) { mutableStateOf<Float?>(null) }
-    val current = drag ?: (preview?.target ?: frame.position).toFloat()
-    val backdrop = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.58f), Color.Black.copy(.84f)))
-    val transport: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (frame.duration > 0) SkipButton(false) { seek(frame.position - 10000) }
-            IconButton(onClick = toggle) {
-                Icon(painterResource(if (frame.paused) R.drawable.player_play else R.drawable.player_pause),
-                    if (frame.paused) "继续" else "暂停", Modifier.size(32.dp))
-            }
-            if (frame.duration > 0) SkipButton(true) { seek(frame.position + 10000) }
-        }
-    }
-    val audio: @Composable () -> Unit = {
-        PlayerAudio(frame.muted, mute)
-    }
-    Column(modifier.fillMaxWidth().background(backdrop).padding(safe)
-        .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (landscape) transport()
-            if (frame.duration == 0) Text("直播", Modifier.weight(1f)) else {
-                val clock = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-                val total = remember(frame.duration) { timestamp(frame.duration) }
-                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-                val density = LocalDensity.current
-                // Crossing 9:59 or 59:59 must not move the track under a finger.
-                val timeWidth = remember(measurer, clock, total, density) {
-                    with(density) { measurer.measure(total, clock, maxLines = 1).size.width.toDp() }
-                }
-                Text(timestamp(current.toInt()), Modifier.width(timeWidth), style = clock, maxLines = 1)
-                PlayerTimeline(frame, current, drag != null, Modifier.weight(1f),
-                    change = { drag = it },
-                    finish = {
-                        drag?.let { seek(it.toInt()) }
-                        drag = null
-                    })
-                Text(total, Modifier.width(timeWidth), style = clock, maxLines = 1)
-            }
-            if (landscape) {
-                if (minimize != null) MiniPlayerButton(minimize)
-                audio()
-            }
-        }
-        if (!landscape) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (minimize != null) MiniPlayerButton(minimize, Modifier.align(Alignment.CenterStart))
-            transport()
-            Box(Modifier.align(Alignment.CenterEnd)) { audio() }
-        }
-    }
-}
-
-@Composable
-private fun MiniPlayerButton(minimize: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick = minimize, modifier = modifier) {
-        Icon(painterResource(R.drawable.ic_pip), "小窗")
-    }
-}
-
-@Composable
-private fun SkipButton(forward: Boolean, click: () -> Unit) {
-    IconButton(onClick = click, modifier = Modifier.semantics {
-        contentDescription = if (forward) "前进十秒" else "后退十秒"
-    }) {
-        Box(contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(25.dp)) {
-                val stroke = 1.8.dp.toPx()
-                val x = if (forward) .63f else .37f
-                drawArc(Color.White, if (forward) -38f else -142f, if (forward) 320f else -320f,
-                    false, style = Stroke(stroke, cap = StrokeCap.Round))
-                val tip = Offset(x * size.width, 0f)
-                val step = if (forward) -stroke else stroke
-                drawLine(Color.White, tip, tip + Offset(step, -stroke), stroke, StrokeCap.Round)
-                drawLine(Color.White, tip, tip + Offset(step, stroke), stroke, StrokeCap.Round)
-            }
-            Text("10", style = MaterialTheme.typography.labelSmall)
-        }
-    }
-}
-
-internal fun timestamp(ms: Int): String {
-    val seconds = ms.coerceAtLeast(0) / 1000
-    if (seconds >= 3600) return (seconds / 3600).toString() + ":" +
-        (seconds / 60 % 60).toString().padStart(2, '0') + ":" + (seconds % 60).toString().padStart(2, '0')
-    return (seconds / 60).toString() + ":" + (seconds % 60).toString().padStart(2, '0')
-}
-
-@Composable
-private fun PlayerAudio(muted: Boolean, toggle: () -> Unit, modifier: Modifier = Modifier) {
-    IconButton(onClick = toggle, modifier = modifier) {
-        Icon(painterResource(if (muted) R.drawable.player_mute else R.drawable.player_volume),
-            if (muted) "取消静音" else "静音")
     }
 }

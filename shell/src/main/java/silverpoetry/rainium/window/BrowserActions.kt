@@ -147,6 +147,13 @@ class BrowserActions(
         return true
     }
     internal val options = BrowserPreferences(browser, preferences)
+    internal fun zoomExceptions() = if (regularPage) browser.zoomExceptions() else emptyMap()
+    internal fun setHostZoom(host: String, percent: Int) = regularPage && browser.setHostZoom(host, percent)
+    internal fun defaultZoom() = browser.defaultZoom()
+    internal fun adjustDefaultZoom(percent: Int) = browser.setDefaultZoom(percent)
+    internal fun startCandidate() = current().address.takeIf {
+        regularPage && browser.policy.accepts(it)
+    }.orEmpty()
     fun usesSystemStyle() = options[Option.MIUIX]
     internal val profileData = ProfileDataActions(browser, appDecisions)
     internal val menu = BrowserMenuState()
@@ -452,7 +459,11 @@ class BrowserActions(
         when (command) {
             BACK -> return browser.back()
             FORWARD -> browser.forward()
-            HOME -> browser.showHome()
+            HOME -> {
+                val url = options.startPage
+                if (regularPage && url.isNotEmpty() && url != StartPage.BLANK) return browser.navigate(url)
+                browser.showHome()
+            }
             NEW_TAB, NEW_PRIVATE -> createTab(if (command == NEW_PRIVATE) BrowsingMode.PRIVATE else BrowsingMode.REGULAR)
             CLOSE_TAB -> closeTabs(setOf(checkNotNull(ctx.state.selected).id))
             NEXT_TAB, PREVIOUS_TAB -> browser.select(checkNotNull(ctx.neighbor(command)))
@@ -497,7 +508,8 @@ class BrowserActions(
         val zoom = zoomShortcut(event.keyCode, event.modifiers)
         if (zoom != null) {
             val currentZoom = browser.pageZoom() ?: return false
-            val percent = if (zoom == 0) 100 else (currentZoom + zoom).coerceIn(PageReading.MIN_ZOOM, PageReading.MAX_ZOOM)
+            val percent = if (zoom == 0) (browser.defaultZoom() ?: 100) else
+                (currentZoom + zoom).coerceIn(PageReading.MIN_ZOOM, PageReading.MAX_ZOOM)
             if (!browser.setPageZoom(percent)) return false
         } else {
             val command = shortcut(event.keyCode, event.modifiers, current().selected?.mode) ?: return false

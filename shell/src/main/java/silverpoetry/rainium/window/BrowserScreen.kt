@@ -96,6 +96,14 @@ fun BrowserScreen(browser: BrowserViewport, state: WindowState, catalog: SearchC
     searchModel: SearchModel? = null, overlays: @Composable () -> Unit = {},
     bindController: ((android.media.session.MediaController?) -> Unit)? = null,
     initial: FirstLayout? = null) {
+    val followSystem = actions.options[Option.SYSTEM_ZOOM]
+    val systemZoom = silverpoetry.rainium.browser.PageReading.systemZoom(
+        androidx.compose.ui.platform.LocalConfiguration.current.fontScale)
+    // The first local home may precede the native tab. Recheck when it binds, never on a scroll.
+    LaunchedEffect(browser, followSystem, systemZoom, state.selected?.id) {
+        if (followSystem && state.selected != null && browser.defaultZoom() != systemZoom)
+            browser.setDefaultZoom(systemZoom)
+    }
     val visibleMode = actions.overviewMode ?: state.selected?.mode
     val icons = if (visibleMode == BrowsingMode.REGULAR) browser.icons else null
     CompositionLocalProvider(
@@ -413,7 +421,9 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             .coerceAtLeast(0).toDp().value.toInt()
     }
     val barMode = actions.overviewMode ?: mode
-    val homeWallpaper = (homeEdit?.framing ?: (homeEdit?.draft ?: layout)?.style?.wallpaper(
+    val blankStart = mode == BrowsingMode.REGULAR && homeEdit == null &&
+        actions.options.startPage == silverpoetry.rainium.browser.StartPage.BLANK
+    val homeWallpaper = if (blankStart) null else (homeEdit?.framing ?: (homeEdit?.draft ?: layout)?.style?.wallpaper(
         mode == BrowsingMode.PRIVATE || homeEdit?.framingPrivate == true))?.forAppearance(darkSystemTheme)
     val homeBackdropStyle = homeWallpaper ?: WallpaperStyle()
     val customPicture = online && homeVisible && homeBackdropStyle.picture != null
@@ -428,7 +438,11 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
     val darkPhotoIcons = remember(statusPhoto, homeBackdropStyle, viewport, inset, rtl) {
         statusPhoto?.useDarkStatusIcons(homeBackdropStyle, viewport, inset, rtl)
     }
-    val darkHomeInk = homeWallpaper?.solidInk?.let { it != Color.White }.takeIf { homeVisible }
+    val darkHomeInk = when {
+        !homeVisible -> null
+        blankStart -> colors.surface.luminance() >= .179f
+        else -> homeWallpaper?.solidInk?.let { it != Color.White }
+    }
     val darkStatusIcons = when {
         immersivePlayer || scannerVisible -> false
         plainBars || certificate != null -> !darkSystemTheme && barMode != BrowsingMode.PRIVATE
@@ -513,7 +527,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val homeImageReady = decoded.ready
             val homeContentReady = homeReady && homeImageReady && toolbarLoaded
             // Retain only an identity in the preview cache, never a wallpaper or layout.
-            val homeIdentity = remember(displayed, picture, style.solid, window.kind, actions.options[Option.HOME_EDIT],
+            val homeIdentity = remember(blankStart, displayed, picture, style.solid, window.kind, actions.options[Option.HOME_EDIT],
                 actions.options[Option.HOME_EDIT_LEFT]) { Any() }
             SideEffect { previews.homeLayout = homeIdentity }
             if (overview != null) {
@@ -786,7 +800,11 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             val photo = if (clearHome && wallpaper != null) remember(wallpaper, style, viewport, rtl) {
                 HomePhoto(wallpaper, style, viewport, rtl)
             } else null
-            val artworkInk = if (clearHome) style.solidInk ?: Color.White else null
+            val artworkInk = when {
+                !clearHome -> null
+                blankStart -> colors.onSurface
+                else -> style.solidInk ?: Color.White
+            }
             val railInk = if (clearHome && (groupedTop || dock) && homeCommands == null) {
                 val centre = if (groupedTop) statusHeight + railHeight / 2 else viewport.height - safeBottom - dockDepth / 2
                 remember(photo, centre, artworkInk) { photo?.inkAt(centre) ?: artworkInk }
@@ -800,7 +818,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
             }
             if (homeVisible) {
                 Box(Modifier.matchParentSize().glassSource(glass?.source)) {
-                    HomeScene(editor, style, wallpaper, privateWallpaper)
+                    if (blankStart) Spacer(Modifier.matchParentSize().background(colors.surface))
+                    else HomeScene(editor, style, wallpaper, privateWallpaper)
                 }
             }
             val scroll = remember(collapsed) { ToolbarScroll() }
@@ -971,7 +990,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                     // Cover Chromium's entire surface until the destination presents a frame.
                     // Only interactive controls avoid the dock and the system gesture inset.
                     if (preparing && fromHome) Surface(Modifier.matchParentSize(), color = colors.surface) {
-                        if (online) {
+                        if (online && !blankStart) {
                             val width = frame.width
                             val height = frame.height
                             Box(Modifier.fillMaxSize().clipToBounds()
@@ -996,7 +1015,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                 SelectionBar(selection, commands.enabled(SHARE), actions::editSharedText,
                                     open = { url ->
                                         if (browser.policy.accepts(url)) {
-                                            browser.open(mode)
+                                            browser.open(mode, start = false)
                                             browser.navigate(url)
                                         }
                                     },
@@ -1090,7 +1109,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         }
                         val video = state.video
                         if (video != null && !state.home && !imeVisible && handoff == null && documentPlayer == null) {
-                            VideoPill(video, actions.options[Option.VIDEO_EXPAND],
+                            VideoPill(video, actions.options.tools.inline,
                                 visible = canOverlay && notice == null && !selectionVisible,
                                 chooseVideo = { actions.run(VIDEOS) },
                                 launchPlayer = {
@@ -1110,7 +1129,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         }
                         // Keep the existing composition only when the same tab leaves its home.
                         // Restored pages and external links must not flash an unrelated home.
-                        if (state.home || (online && preparing && fromHome)) {
+                        if (!blankStart && (state.home || (online && preparing && fromHome))) {
                             if (homeContentReady) {
                                 val interactive = state.home && opening == null
                                 // Freeze input, not geometry. Removing the edit affordances or
@@ -1408,7 +1427,7 @@ private fun LibraryNavigation(actions: BrowserActions, state: WindowState, brows
                             { actions.openFromCollection(BOOKMARKS, it.url) }, actions::dismiss, homePins) { list ->
                             val ctx = actions.context()
                             ctx.enabled(BOOKMARKS) && ctx.state.selected == actions.library.owner &&
-                                list.all { item -> browser.open(ctx.mode); browser.navigate(item.url) }
+                                list.all { item -> browser.open(ctx.mode, start = false); browser.navigate(item.url) }
                         }
                     }
                 }

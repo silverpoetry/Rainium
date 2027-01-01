@@ -10,7 +10,6 @@ import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import silverpoetry.rainium.design.FloatingSurface
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,11 +25,9 @@ import silverpoetry.rainium.browser.VideoAction.*
 
 /** Inline controls leave the page focused and the original media element attached. */
 @Composable
-internal fun VideoPill(video: PageVideo, autoExpand: Boolean, visible: Boolean,
+internal fun VideoPill(video: PageVideo, tools: List<VideoTool>, visible: Boolean,
     launchPlayer: () -> Unit, chooseVideo: () -> Unit, perform: (VideoAction) -> Unit) {
-    var expanded by remember(video.token) { mutableStateOf(video.playerOnly || autoExpand) }
     val colors = MaterialTheme.colorScheme
-    val origin = video.externalOrigin?.takeIf { expanded && video.transferable }
     var offset by remember(video.token) { mutableStateOf(Offset.Zero) }
     var measured by remember { mutableStateOf(IntSize.Zero) }
     // A transient notice should not reset a user-positioned control.
@@ -43,64 +40,50 @@ internal fun VideoPill(video: PageVideo, autoExpand: Boolean, visible: Boolean,
             val position = fit(offset)
             IntOffset(position.x.roundToInt(), position.y.roundToInt())
         }, color = colors.surfaceContainerLowest) {
-            Column(horizontalAlignment = Alignment.End) {
-                if (origin != null) {
-                    Text("视频来源  " + origin.authority,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                        style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp, 48.dp).semantics { contentDescription = "拖动视频控制面板" }
-                        .pointerInput(roomX, roomY) {
-                            detectDragGestures { event, delta ->
-                                event.consume()
-                                offset = fit(fit(offset) + delta)
-                            }
-                        }, contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.ic_handle), null, tint = colors.onSurface.copy(.75f))
-                    }
-                    Row(Modifier.weight(1f, fill = false).browserHorizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        val buttons = ButtonDefaults.textButtonColors(contentColor = colors.onSurface)
-                        if (video.candidateCount > 1) {
-                            TextButton(onClick = chooseVideo, colors = buttons,
-                                contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                Text("切换 (" + video.candidateCount + ")", maxLines = 1)
-                            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp, 48.dp).semantics { contentDescription = "拖动视频控制面板" }
+                    .pointerInput(roomX, roomY) {
+                        detectDragGestures { event, delta ->
+                            event.consume()
+                            offset = fit(fit(offset) + delta)
                         }
-                        if (video.playerOnly) {
-                            TextButton(onClick = launchPlayer, colors = buttons, modifier = Modifier.widthIn(min = 112.dp)) {
-                                Text("独立播放")
+                    }, contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_handle), null, tint = colors.onSurface.copy(.75f))
+                }
+                Row(Modifier.weight(1f, fill = false).browserHorizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (video.candidateCount > 1) IconButton(onClick = chooseVideo) {
+                        Icon(painterResource(R.drawable.player_queue), "切换视频，共" + video.candidateCount + "个",
+                            tint = colors.onSurface)
+                    }
+                    for (tool in tools) {
+                        if (video.playerOnly && tool != VideoTool.PLAYER) continue
+                        if (!video.seekable && (tool == VideoTool.BACK || tool == VideoTool.NEXT)) continue
+                        when (tool) {
+                            VideoTool.PLAYER -> IconButton(onClick = launchPlayer) {
+                                Icon(painterResource(tool.icon), tool.label, tint = colors.onSurface)
                             }
-                        } else if (!expanded) {
-                            IconButton(onClick = { expanded = true }) {
-                                Icon(painterResource(R.drawable.ic_tune), "展开视频控制", tint = colors.onSurface)
-                            }
-                        } else {
-                            TextButton(onClick = launchPlayer, colors = buttons, modifier = Modifier.widthIn(min = 64.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                Text("播放器", color = colors.onSurface, style = MaterialTheme.typography.titleSmall)
-                            }
-                            val action = if (video.paused) PLAY else PAUSE
-                            IconButton(onClick = { perform(action) }) {
-                                Icon(painterResource(if (video.paused) R.drawable.player_play else R.drawable.player_pause),
+                            VideoTool.PLAY -> IconButton(onClick = { perform(if (video.paused) PLAY else PAUSE) }) {
+                                Icon(painterResource(if (video.paused) tool.icon else R.drawable.player_pause),
                                     if (video.paused) "继续" else "暂停", tint = colors.onSurface)
                             }
-                            val next = when {
-                                video.speed < 1.5 -> FAST
-                                video.speed < 2 -> DOUBLE
-                                else -> NORMAL
+                            VideoTool.SPEED -> {
+                                val next = VideoAction.speeds.firstOrNull { it.percent > video.speed * 100 } ?: NORMAL
+                                TextButton(onClick = { perform(next) }, contentPadding = PaddingValues(horizontal = 4.dp),
+                                    modifier = Modifier.widthIn(min = 48.dp).semantics { contentDescription = "切换播放速度" }) {
+                                    Text(video.speed.toString().removeSuffix(".0") + "×", color = colors.onSurface)
+                                }
                             }
-                            TextButton(onClick = { perform(next) }, colors = buttons,
-                                contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.widthIn(min = 48.dp)
-                                    .semantics { contentDescription = "切换播放速度" }) {
-                                Text(video.speed.toString().removeSuffix(".0") + "×")
+                            VideoTool.BACK, VideoTool.NEXT -> IconButton(
+                                onClick = { perform(if (tool == VideoTool.BACK) REWIND else FORWARD) }) {
+                                Icon(painterResource(tool.icon), tool.label, tint = colors.onSurface)
                             }
+                            else -> Unit
                         }
                     }
-                    IconButton(onClick = { if (expanded && !video.playerOnly) expanded = false else perform(DISMISS) }) {
-                        Icon(painterResource(R.drawable.ic_close), if (expanded && !video.playerOnly) "收起视频控制" else "本页不再显示", tint = colors.onSurface)
-                    }
+                }
+                IconButton(onClick = { perform(DISMISS) }) {
+                    Icon(painterResource(R.drawable.ic_close), "本页不再显示视频工具", tint = colors.onSurface)
                 }
             }
         }

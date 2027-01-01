@@ -26,7 +26,7 @@ interface SourceTabs {
     fun setActive(active: Boolean)
     fun trackScroll(tracking: ScrollTracking)
     fun isPageFlinging(): Boolean
-    fun open(privateMode: Boolean)
+    fun open(privateMode: Boolean, start: Boolean)
     fun select(key: Int)
     fun remove(key: Int): Boolean
     fun move(key: Int, position: Int): Boolean
@@ -69,6 +69,10 @@ interface SourceTabs {
     fun edges(done: Consumer<IntArray?>)
     fun find(text: String, forward: Boolean): Boolean
     fun finishFind()
+    fun defaultZoom(): Int
+    fun setDefaultZoom(percent: Int): Boolean
+    fun zoomExceptions(): Map<String, Int>
+    fun setHostZoom(host: String, percent: Int): Boolean
     fun zoom(): Int
     fun zoomTo(percent: Int): Boolean
     fun currentCertificate(): ByteArray? = null
@@ -412,7 +416,7 @@ class SourceViewport(
     override fun selectDocument(id: TabId) = select(id)
     override fun matchesDocument(id: TabId, url: String) =
         key(id)?.let { ids[it]?.mode == BrowsingMode.REGULAR && tabs.matches(it, url) } == true
-    override fun open(mode: BrowsingMode) = tabs.open(mode == BrowsingMode.PRIVATE)
+    override fun open(mode: BrowsingMode, start: Boolean) = tabs.open(mode == BrowsingMode.PRIVATE, start)
     override fun remove(id: TabId) { key(id)?.let(tabs::remove) }
     override fun removeTabs(ids: Set<TabId>): TabClosure {
         val before = if (ids.size == 1 && regular()) tabs.recent().firstOrNull()?.key else null
@@ -619,6 +623,12 @@ class SourceViewport(
         matches = null
         tabs.finishFind()
     }
+    override fun defaultZoom() = tabs.defaultZoom().takeIf { it > 0 }
+    override fun setDefaultZoom(percent: Int) =
+        percent in PageReading.MIN_ZOOM..PageReading.MAX_ZOOM && tabs.setDefaultZoom(percent)
+    override fun zoomExceptions() = tabs.zoomExceptions()
+    override fun setHostZoom(host: String, percent: Int) =
+        host.isNotBlank() && percent in PageReading.MIN_ZOOM..PageReading.MAX_ZOOM && tabs.setHostZoom(host, percent)
     override fun pageZoom(): Int? = tabs.zoom().takeIf { it > 0 }
     override fun setPageZoom(percent: Int) =
         percent in PageReading.MIN_ZOOM..PageReading.MAX_ZOOM && tabs.zoomTo(percent)

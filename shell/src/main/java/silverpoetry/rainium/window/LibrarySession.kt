@@ -19,16 +19,16 @@ internal class LibrarySession(val owner: silverpoetry.rainium.browser.TabInfo? =
     val visits by lazy(LazyThreadSafetyMode.NONE) { HistoryPane() }
 }
 
-/** Only explicit bar selections anticipate the pager. Ordinary swipes still commit at rest. */
+/** A tap has priority over the nearest page until its own scroll finishes. */
 @Stable
 internal class LibraryIndicator {
     class Request(val history: Boolean)
     private var pending by mutableStateOf<Request?>(null)
 
-    fun selected(landed: Boolean) = pending?.history ?: landed
+    fun selected(nearest: Boolean) = pending?.history ?: nearest
 
-    fun request(landed: Boolean, history: Boolean): Request? =
-        if (selected(landed) == history) null else Request(history).also { pending = it }
+    fun request(nearest: Boolean, history: Boolean): Request? =
+        if (selected(nearest) == history) null else Request(history).also { pending = it }
 
     fun finish(request: Request) {
         // A superseded scroll also runs its finally block, even on a quick A → B → A.

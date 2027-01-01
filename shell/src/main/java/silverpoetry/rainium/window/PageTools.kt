@@ -2,7 +2,6 @@ package silverpoetry.rainium.window
 
 import silverpoetry.rainium.design.BrowserSheet
 import silverpoetry.rainium.design.BrowserLazySheet
-import silverpoetry.rainium.design.PreferenceSlider
 import silverpoetry.rainium.design.BrowserListItem
 import silverpoetry.rainium.design.BrowserProgress
 import androidx.compose.foundation.*
@@ -23,33 +22,9 @@ internal fun PageTools(command: BrowserCommand, browser: BrowserWindow, onChoose
     dismiss: () -> Unit) {
     if (command == BrowserCommand.TEXT_SIZE) {
         BrowserSheet(command.label, dismiss, inset = 0.dp) {
-            var percent by remember(browser) { mutableIntStateOf(100) }
-            var available by remember(browser) { mutableStateOf<Boolean?>(null) }
-            fun scale(value: Int) {
-                val bounded = value.coerceIn(PageReading.MIN_ZOOM, PageReading.MAX_ZOOM)
-                available = browser.setPageZoom(bounded)
-                if (available == true) percent = bounded
-            }
-            LaunchedEffect(browser) {
-                val initial = browser.pageZoom()
-                available = initial != null
-                if (initial != null) percent = initial
-            }
-            if (available != true) {
-                if (available == false) Text("当前网页无法缩放", Modifier.padding(12.dp))
-                else BrowserProgress(Modifier.fillMaxWidth())
-                return@BrowserSheet
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ scale(percent - 10) }, enabled = percent > 60) { Icon(Icons.Outlined.Remove, "缩小") }
-                PreferenceSlider(percent.toFloat(), { percent = it.toInt() }, modifier = Modifier.weight(1f),
-                    range = 60f..220f, steps = 15, onValueChangeFinished = { scale(percent) })
-                IconButton({ scale(percent + 10) }, enabled = percent < 220) { Icon(Icons.Outlined.Add, "放大") }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("此网站  $percent%", Modifier.weight(1f))
-                TextButton({ scale(100) }, enabled = percent != 100) { Text("恢复默认") }
-            }
+            val initial = remember(browser) { browser.pageZoom() }
+            if (initial == null) Text("当前网页无法缩放", Modifier.padding(12.dp))
+            else ZoomControl(initial, browser.defaultZoom() ?: 100, "此网站", browser::setPageZoom)
         }
         return
     }

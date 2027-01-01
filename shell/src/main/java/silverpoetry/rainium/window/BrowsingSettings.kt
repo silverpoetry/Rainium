@@ -7,7 +7,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import silverpoetry.rainium.browser.VideoAction
+import silverpoetry.rainium.design.BrowserChoiceSheet
+import silverpoetry.rainium.design.DialogChoice
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,20 +25,21 @@ import silverpoetry.rainium.design.LocalMiuix
 import silverpoetry.rainium.design.MiuixPreferenceGroup
 import silverpoetry.rainium.design.MiuixToggle
 
-internal enum class PlayerPanel { QUICK, DETAILS }
+internal enum class PlayerPanel { QUICK, SPEED, EDIT, DETAILS }
 
 @Composable
-internal fun PlayerSettings(panel: PlayerPanel?, options: BrowserPreferences, mode: PictureMode,
-    scale: (PictureMode) -> Unit, open: (PlayerPanel?) -> Unit, lock: () -> Unit, pip: (() -> Unit)?) {
+internal fun PlayerSettings(panel: PlayerPanel, options: BrowserPreferences, mode: PictureMode,
+    scale: (PictureMode) -> Unit, open: (PlayerPanel?) -> Unit, quick: List<VideoTool>,
+    invoke: (VideoTool) -> Unit, rate: Float, speed: (Int) -> Unit) {
     when (panel) {
-        null -> return
-        PlayerPanel.QUICK -> PlayerQuickControls(mode, scale, open, lock, pip)
-        PlayerPanel.DETAILS -> {
+        PlayerPanel.QUICK, PlayerPanel.SPEED ->
+            PlayerQuickControls(panel, options, mode, scale, open, quick, invoke, rate, speed)
+        PlayerPanel.DETAILS, PlayerPanel.EDIT -> {
             val motion = rememberPanelMotion(true) { open(null) }
             BackHandler(onBack = motion::close)
             val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
             val corners = rememberWindowCorners()
-            val title = SettingPage.VIDEO.title
+            val title = if (panel == PlayerPanel.EDIT) "编辑工具栏" else SettingPage.VIDEO.title
             Surface(Modifier.fillMaxSize().graphicsLayer {
                 shape = corners
                 clip = motion.progress < 1f
@@ -43,26 +47,59 @@ internal fun PlayerSettings(panel: PlayerPanel?, options: BrowserPreferences, mo
                     if (direction == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else -1f
             }.blockMovingTouches(motion.closing).semantics { paneTitle = title },
                 color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                SettingsPageFrame(title, "返回播放器", motion::close,
-                    scrollState = rememberScrollState(), glassEnabled = options[Option.DOCK_BLUR]) {
-                    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        PlayerSettingGroups(options)
-                    }
-                }
+                if (panel == PlayerPanel.EDIT) VideoEditorPage(options, "返回播放器", motion::close)
+                else PlayerPreferencesPage(options, "返回播放器", motion::close)
             }
         }
     }
 }
 
+private data object VideoEditorKey : top.yukonga.miuix.kmp.nav.core.NavKey
+
 @Composable
-internal fun PlayerSettingGroups(options: BrowserPreferences) {
-    for ((name, keys) in playerGroups) {
-        SettingsGroup(name) { SettingsSwitches(SettingPage.VIDEO, options, keys = keys) }
+internal fun PlayerPreferencesPage(options: BrowserPreferences, backLabel: String, back: (() -> Unit)?) {
+    var editing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val close = { editing = false }
+    BackHandler(enabled = editing && !LocalMiuix.current, onBack = close)
+    SettingsStack(if (editing) VideoEditorKey else null, onBack = close, index = {
+        SettingsPageFrame(SettingPage.VIDEO.title, backLabel, back,
+            scrollState = rememberScrollState(), glassEnabled = options[Option.DOCK_BLUR]) {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                PlayerSettingGroups(options) { editing = true }
+            }
+        }
+    }, detail = { VideoEditorPage(options, "返回播放器设置", close) })
+}
+
+@Composable
+private fun VideoEditorPage(options: BrowserPreferences, backLabel: String, back: () -> Unit) {
+    SettingsPageFrame("编辑工具栏", backLabel, back,
+        scrollState = rememberScrollState(), glassEnabled = options[Option.DOCK_BLUR]) {
+        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) { VideoToolbarEditor(options) }
     }
-    Text("无痕标签不会在系统媒体卡片中显示。",
-        Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun PlayerSettingGroups(options: BrowserPreferences, edit: () -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    SettingsGroup("") {
+        SettingLink("编辑工具栏", "播放器顶栏、底栏和网页悬浮条", R.drawable.ic_edit, action = edit)
+    }
+    for ((name, keys) in playerGroups) {
+        SettingsGroup(name) {
+            SettingsSwitches(SettingPage.VIDEO, options, keys = keys)
+            if (Option.AUTO_WIDE in keys) {
+                SettingLink("长按倍率", options.holdRate.rateLabel, R.drawable.player_rate) { picking = true }
+            }
+        }
+    }
+    if (picking) BrowserChoiceSheet("长按倍率", { picking = false }, "松开恢复原速。当前播放更快时保持原速。") { finish ->
+        VideoAction.holdSpeeds.forEach { rate ->
+            DialogChoice(rate.rateLabel, rate == options.holdRate) { finish { picking = false; options.chooseRate(rate) } }
+        }
+    }
 }
 
 @Composable
@@ -88,7 +125,6 @@ internal fun SettingsSwitches(page: SettingPage, options: BrowserPreferences, ke
             SettingsToggle(title, "开启浏览历史后才能保存搜索记录", false, enabled = false) {}
             continue
         }
-        if (key == Option.ARTWORK && !options[Option.DETAILS]) continue
         SettingsToggle(title, description, options[key]) { options.set(key, it) }
     }
 }

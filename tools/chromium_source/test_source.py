@@ -1177,6 +1177,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
         self.assertNotIn(b"windowSplashScreen", launch)
         self.assertNotIn(b"TabbedMode", launch)
         self.assertIn(b"android:windowBackground", launch)
+        self.assertIn(b"@bool/rainium_launch_dark_icons", launch)
+        self.assertIn(b"#FAFBFD", bundle["ui/res/values/rainium_launch.xml"])
+        self.assertIn(b"#101316", bundle["ui/res/values-night/rainium_launch.xml"])
+        self.assertIn(b'android:inset="10%"', bundle["ui/res/drawable/rainium_launch_mark.xml"])
         launch = bundle["ui/res/values-v31/rainium_window.xml"]
         self.assertIn(b"windowSplashScreenBackground", launch)
         self.assertIn(b"@drawable/rainium_launch_mark", launch)

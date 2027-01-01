@@ -13,9 +13,12 @@ data class MenuBoard(
     // Empty targets allow inserting into an empty row and appending to a partial row.
     val slots: List<MenuEntry?> = List(first) { null } + top + grid + null + available
 
+    fun removable(item: MenuEntry?) = item != null && item != Tool(BrowserCommand.MENU_SETTINGS)
+
     fun move(from: Int, to: Int): MenuBoard {
         val item = slots.getOrNull(from) ?: return this
         if (to !in slots.indices || from == to || (from > end && to > end)) return this
+        if (!removable(item) && to > end) return this
         val row = top.toMutableList()
         val body = grid.toMutableList()
         val pool = available.toMutableList()
@@ -28,6 +31,7 @@ data class MenuBoard(
                 if (row.size < capacity) row.add(index, item)
                 else {
                     val displaced = row.set(index, item)
+                    if (from > end && !removable(displaced)) return this
                     if (from > end) pool.add(from - end - 1, displaced)
                     else body.add(from - capacity, displaced)
                 }
@@ -50,7 +54,7 @@ data class MenuBoard(
     }
 
     fun applyTo(bar: Toolbar, next: MenuBoard): Toolbar {
-        if (next == this) return bar
+        if (next == this || Tool(BrowserCommand.MENU_SETTINGS) !in next.top + next.grid) return bar
         fun replace(source: List<MenuEntry>, before: List<MenuEntry>, after: List<MenuEntry>): List<MenuEntry> {
             val changed = before.toSet()
             val order = after.iterator()
@@ -79,7 +83,7 @@ data class MenuBoard(
                     mode == BrowsingMode.REGULAR || it in privacy.extensionIds
                 }.map(::Addon)
             return MenuBoard(row, grid, options - (row + grid).toSet(),
-                MenuShortcut.LIMIT - (bar.menuHeader.size - row.size))
+                MenuShortcut.LIMIT - bar.menuHeader.count { it !in row })
         }
     }
 }

@@ -26,30 +26,27 @@ enum class BrowserOption(val key: String, val initial: Boolean = true) {
     // provides no matching per-window control in this build.
     WEB_VIBRATION("web_vibration", false),
     AUTO_DARK("auto_dark_web"),
-    WEB_TOP_UNDERLAY("web_top_underlay", false),
+    WEB_TOP_UNDERLAY("web_top_underlay"),
+    SYSTEM_ZOOM("page_zoom_system", false),
     VIDEO_ASSIST("video_assist"),
-    VIDEO_EXPAND("video_tools_expanded"),
     AUTO_PLAYER("video_player_automatic", false),
     AUTO_PIP("video_pip_automatic", false),
     BACKGROUND("background_audio"),
+    // Read legacy privacy opt-outs so updating never exposes previously hidden metadata.
     DETAILS("media_details"),
     ARTWORK("media_artwork"),
     SCREEN_ON("keep_screen_on"),
-    AUTO_WIDE("landscape_video", false),
-    VOLUME("swipe_volume"),
-    BRIGHTNESS("swipe_brightness"),
-    SCRUB("swipe_seek"),
-    BOOST("hold_speed");
+    AUTO_WIDE("landscape_video", false);
 
     /** Adding an option requires choosing what the user can reset it with. */
     val resetGroup: ResetGroup get() = when (this) {
         MIUIX, DOCK_BLUR, LIQUID_BAR, STRONG_GLASS_BLUR, SWIPE_UP, HOME_EDIT, HOME_EDIT_LEFT, COMPACT_TOP, WIDE_BOTTOM, TAB_LIST,
-        TABS_FROM_BOTTOM -> ResetGroup.APPEARANCE
+        TABS_FROM_BOTTOM, WEB_TOP_UNDERLAY -> ResetGroup.APPEARANCE
         PRIVATE_BOOKMARKS, PRIVATE_HISTORY, PRIVATE_SITES,
         SAVE_HISTORY, SAVE_SEARCH_HISTORY, SUGGEST_HISTORY, SUGGEST_BOOKMARKS, SUGGEST_TABS,
-        DESKTOP, WEB_VIBRATION, AUTO_DARK, WEB_TOP_UNDERLAY -> ResetGroup.WEB
-        VIDEO_ASSIST, VIDEO_EXPAND, AUTO_PLAYER, AUTO_PIP, BACKGROUND, DETAILS, ARTWORK,
-        SCREEN_ON, AUTO_WIDE, VOLUME, BRIGHTNESS, SCRUB, BOOST -> ResetGroup.VIDEO
+        DESKTOP, WEB_VIBRATION, AUTO_DARK, SYSTEM_ZOOM -> ResetGroup.WEB
+        VIDEO_ASSIST, AUTO_PLAYER, AUTO_PIP, BACKGROUND, DETAILS, ARTWORK,
+        SCREEN_ON, AUTO_WIDE -> ResetGroup.VIDEO
     }
 
     companion object {

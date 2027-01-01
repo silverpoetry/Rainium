@@ -158,13 +158,18 @@ data class Toolbar(
         enabled: Set<String>, privateVisibility: PrivateVisibility = PrivateVisibility()): List<MenuEntry> {
         val buttons = MenuPins(menuHeader.filterIsInstance<MenuEntry.Tool>().map { it.command })
             .visible(home, mode, canBack, canForward, privateVisibility)
-        return menuHeader.filter {
+        // Old and imported layouts may have removed Settings from both zones.
+        // Repair the visible projection without displacing a saved command.
+        val header = menuHeader.filter {
             when (it) {
                 is MenuEntry.Tool -> it.command in buttons
                 is MenuEntry.Addon -> !home && it.id in enabled &&
                     (mode == BrowsingMode.REGULAR || it.id in privateVisibility.extensionIds)
             }
         }
+        if (MENU_SETTINGS !in pins.items && MenuEntry.Tool(MENU_SETTINGS) !in menuHeader &&
+            menuHeader.size < MenuShortcut.LIMIT) return header + MenuEntry.Tool(MENU_SETTINGS)
+        return header
     }
 
     fun visibleMenu(home: Boolean, mode: BrowsingMode, canBack: Boolean, canForward: Boolean,
@@ -174,14 +179,16 @@ data class Toolbar(
         // Home keeps the Extensions tool, but there is no page to run an action on.
         // Project only commands so saved pins stay in place for the next web page.
         // The private toolbar receives only actions from the off-the-record profile.
-        if (home) return tools.map(MenuEntry::Tool)
+        val repair = if (menuHeader.size == MenuShortcut.LIMIT && MENU_SETTINGS !in pins.items &&
+            MenuEntry.Tool(MENU_SETTINGS) !in menuHeader) listOf(MenuEntry.Tool(MENU_SETTINGS)) else emptyList()
+        if (home) return tools.map(MenuEntry::Tool) + repair
         val active = if (mode == BrowsingMode.PRIVATE) enabled intersect privateVisibility.extensionIds else enabled
         return withDefaultActions(active).menu.filter {
             when (it) {
                 is MenuEntry.Tool -> it.command in tools
                 is MenuEntry.Addon -> it.id in active && it !in menuHeader
             }
-        }
+        } + repair
     }
 
     fun toggleMenuExtension(id: String): Toolbar {

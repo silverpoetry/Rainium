@@ -113,15 +113,15 @@ internal class MediaPlayback(
         player?.setVideoSurface(surface)
     }
 
-    override fun cycleSpeed() {
+    override fun speed(percent: Int) {
         val p = player ?: return
-        rate.cycle()
+        rate.select(percent.coerceIn(75, 300) / 100f)
         p.setPlaybackSpeed(rate.current)
     }
 
-    override fun boost(pressed: Boolean) {
+    override fun boost(pressed: Boolean, percent: Int) {
         val p = player ?: return
-        rate.boost(pressed, !p.playWhenReady || p.playbackState == Player.STATE_ENDED)
+        rate.boost(pressed, !p.playWhenReady || p.playbackState == Player.STATE_ENDED, percent / 100f)
         p.setPlaybackSpeed(rate.current)
     }
 

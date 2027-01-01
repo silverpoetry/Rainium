@@ -1,7 +1,6 @@
 package silverpoetry.rainium.window
 
 import silverpoetry.rainium.design.readOnlyLabel
-import silverpoetry.rainium.design.NamedIconButton
 import silverpoetry.rainium.design.preferenceGutter
 import silverpoetry.rainium.design.BrowserDialog
 import silverpoetry.rainium.design.CommandChoiceGroup
@@ -12,7 +11,13 @@ import silverpoetry.rainium.design.CommandDivider
 import androidx.compose.material.icons.Icons as MenuIcons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import silverpoetry.rainium.design.PreferenceHeading
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -50,9 +55,18 @@ internal fun historyMatches(store: VisitHistory?, query: String): List<Visit> {
 
 private val shortTime = DateTimeFormatter.ofPattern("HH:mm")
 private val fullTime = DateTimeFormatter.ofPattern("MM-dd HH:mm")
-private val dayLabel = DateTimeFormatter.ofPattern("yyyy年M月d日")
+private val monthLabel = DateTimeFormatter.ofPattern("yyyy年M月")
+private val visitTime = DateTimeFormatter.ofPattern("M/d HH:mm")
 
-private class VisitLine(val visit: Visit, time: String) {
+internal fun historyStamp(date: java.time.LocalDateTime, today: java.time.LocalDate): String =
+    when (date.toLocalDate()) {
+        today -> "今天 " + date.format(shortTime)
+        today.minusDays(1) -> "昨天 " + date.format(shortTime)
+        else -> date.format(visitTime)
+    }
+
+
+private class VisitLine(val visit: Visit, val time: String) {
     val title = visit.title.ifBlank { visit.host }
     val detail = if (visit.title.isBlank()) time else visit.host + "  ·  " + time
 }
@@ -63,18 +77,13 @@ private class HistoryContent(val page: VisitPage, val groups: Map<String, List<V
 private suspend fun VisitPage.present(bySite: Boolean): HistoryContent = withContext(Dispatchers.Default) {
     val zone = ZoneId.systemDefault()
     val today = java.time.LocalDate.now(zone)
-    val yesterday = today.minusDays(1)
-    val format = if (bySite) fullTime else shortTime
     val groups = linkedMapOf<String, MutableList<VisitLine>>()
     for (visit in items) {
         ensureActive()
         val date = Instant.ofEpochMilli(visit.time).atZone(zone)
-        val label = if (bySite) visit.host else when (val day = date.toLocalDate()) {
-            today -> "今天"
-            yesterday -> "昨天"
-            else -> day.format(dayLabel)
-        }
-        groups.getOrPut(label) { ArrayList() }.add(VisitLine(visit, date.format(format)))
+        val label = if (bySite) visit.host else date.format(monthLabel)
+        val stamp = if (bySite) date.format(fullTime) else historyStamp(date.toLocalDateTime(), today)
+        groups.getOrPut(label) { ArrayList() }.add(VisitLine(visit, stamp))
     }
     HistoryContent(this@present, groups)
 }
@@ -89,18 +98,19 @@ internal fun VisitRow(visit: Visit, open: () -> Unit) {
 
 @Composable
 private fun VisitRow(line: VisitLine, open: () -> Unit, modifier: Modifier = Modifier,
-    remove: (() -> Unit)? = null, homePins: HomePins? = null, checked: Boolean? = null) {
+    remove: (() -> Unit)? = null, homePins: HomePins? = null, checked: Boolean? = null, select: (() -> Unit)? = null) {
     val visit = line.visit
     val colors = MaterialTheme.colorScheme
     val hasMenu = checked == null && (remove != null || homePins != null)
     val label = Modifier.readOnlyLabel(line.title, line.detail)
-    Row(modifier.fillMaxWidth().libraryAction(checked, open)
+    Row(modifier.fillMaxWidth().libraryAction(checked, open, select)
         .then(if (hasMenu) Modifier else label).heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         OriginIcon(visit.origin, Modifier.size(24.dp)) {
             Icon(painterResource(R.drawable.ic_history), null, tint = colors.onSurfaceVariant)
         }
-        LibraryCaption(line.title, line.detail, Modifier.weight(1f).then(if (hasMenu) label else Modifier))
+        LibraryCaption(line.title, if (visit.title.isBlank()) "" else visit.host,
+            Modifier.weight(1f).then(if (hasMenu) label else Modifier), line.time)
         if (checked != null) LibraryCheck(checked)
         else if (hasMenu) Box {
             var expanded by remember(visit.id) { mutableStateOf(false) }
@@ -177,11 +187,6 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
     var more by remember { mutableStateOf(false) }
     CollectionPage(true, actions, ui, if (selecting) ::finish else dismiss,
         if (selecting) "已选择${picked.size}项" else null, header = { compact ->
-            val quickSelect = LocalMiuix.current
-            if (!readOnly && !selecting && quickSelect) NamedIconButton("进入历史多选", { selecting = true },
-                Modifier.libraryControl(compact), enabled = !visits.isNullOrEmpty()) {
-                Icon(MenuIcons.Outlined.CheckBox, null)
-            }
             if (selecting) {
                 val rows = visits.orEmpty()
                 val all = rows.isNotEmpty() && rows.all { it.id in picked }
@@ -205,7 +210,7 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
                         pane.regroup(); more = false
                     }
                     if (!readOnly) {
-                        if (!quickSelect) CommandItem("选择记录", MenuIcons.Outlined.Checklist, enabled = !visits.isNullOrEmpty()) {
+                        CommandItem("选择记录", MenuIcons.Outlined.Checklist, enabled = !visits.isNullOrEmpty()) {
                             selecting = true; more = false
                         }
                         CommandDivider()
@@ -233,18 +238,27 @@ internal fun HistoryPanel(actions: BrowserActions, ui: LibraryInteraction, store
                 failed -> TextButton({ revision++ }) { Text("无法访问浏览历史，点按重试") }
                 visible == null || page == null -> LibraryLoading()
                 page.items.isEmpty() && page.unreadable == 0 -> Text(if (query.isBlank()) "暂无浏览历史" else "未找到记录", Modifier.padding(16.dp))
-                else -> LibraryRows(pane.position, dockSpace) {
+                else -> LibraryRows(pane.position, dockSpace, grouped = true) {
                     if (page.unreadable > 0) item(key = "unreadable") {
                         LibraryIssue(page.unreadable, "历史记录")
                     }
                     for ((label, group) in visible.groups) {
                         item(key = "group:$label", contentType = "group") {
-                            Text(label, Modifier.libraryMotion(this).padding(12.dp), color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.labelLarge) }
-                        items(group, key = { "visit:" + it.visit.id }, contentType = { "visit" }) { line ->
+                            val title = Modifier.libraryMotion(this).padding(top = 12.dp)
+                            if (LocalMiuix.current) PreferenceHeading(label, title)
+                            else Text(label, title.padding(horizontal = 16.dp, vertical = 10.dp).semantics { heading() },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                        }
+                        itemsIndexed(group, key = { _, line -> "visit:" + line.visit.id }, contentType = { _, _ -> "visit" }) { index, line ->
+                            val start = if (index == 0) 18.dp else 0.dp
+                            val end = if (index == group.lastIndex) 18.dp else 0.dp
+                            val row = Modifier.libraryMotion(this).then(if (start == end && start == 0.dp) Modifier
+                                else Modifier.clip(RoundedCornerShape(start, start, end, end)))
+                                .background(MaterialTheme.colorScheme.surface)
                             val visit = line.visit
                             VisitRow(line, { if (selecting) pick(visit.id) else open(visit) },
-                                modifier = Modifier.libraryMotion(this), remove = if (readOnly) null else ({ delete(visit.id) }), homePins = homePins,
+                                modifier = row, select = if (readOnly) null else ({ picked = setOf(visit.id); selecting = true }),
+                                remove = if (readOnly) null else ({ delete(visit.id) }), homePins = homePins,
                                 checked = if (selecting) visit.id in picked else null)
                         }
                     }

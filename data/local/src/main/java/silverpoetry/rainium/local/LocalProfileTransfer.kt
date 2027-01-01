@@ -32,6 +32,11 @@ class LocalProfileTransfer(
                 val keys = BrowserOption.entries.filter { it.resetGroup == group }
                 val change = options.edit()
                 keys.forEach { change.remove(it.key) }
+                if (group == ResetGroup.WEB) change.remove(StartPage.KEY).remove(silverpoetry.rainium.browser.PageReading.MANUAL_ZOOM)
+                if (group == ResetGroup.VIDEO) {
+                    change.remove(VideoPreferences.HOLD_RATE).remove(VideoPreferences.TOOLS)
+                        .remove(VideoPreferences.INLINE_TOOLS).remove(VideoPreferences.TRANSPORT)
+                }
                 if (!change.commit() || keys.any { options.contains(it.key) }) throw IOException("Options reset failed")
             }
             ResetGroup.TOOLBAR -> {

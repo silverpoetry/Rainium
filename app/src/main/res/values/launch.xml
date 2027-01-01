@@ -1,0 +1,4 @@
+<resources>
+    <color name="launch_background">#FAFBFD</color>
+    <bool name="launch_dark_icons">true</bool>
+</resources>

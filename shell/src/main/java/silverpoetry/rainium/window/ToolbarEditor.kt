@@ -159,7 +159,7 @@ internal fun ToolbarEditor(
     fun remove(index: Int) {
         if (locked) return
         if (board == null) put(index, null)
-        else slots.getOrNull(index)?.let { item ->
+        else slots.getOrNull(index)?.takeIf(board::removable)?.let { item ->
             place(board, board.copy(top = board.top - item, grid = board.grid - item))
         }
     }
@@ -242,7 +242,7 @@ internal fun ToolbarEditor(
             header(locked)
             if (!menu && !phone) selection()
             if (menu) {
-                MenuEditorHeader(home, selected?.label(byId), locked, true,
+                MenuEditorHeader(home, selected?.label(byId), locked, board?.removable(selected) == true,
                     { picked = -1 }, { remove(picked) }, { home = it; picked = -1 })
             }
             Column(Modifier.fillMaxWidth().weight(1f).reorderViewport(viewport).padding(bottom = 22.dp),
@@ -355,7 +355,7 @@ private fun MenuWorkspace(board: MenuBoard, editor: ToolEditing, columns: Int,
                 val item = board.slots[i]
                 val cell = Modifier.size(48.dp).draggableTool(editor, i, 24.dp)
                 if (item != null) {
-                    Box(cell.clip(CircleShape).selectableTool(editor, i, item.label(byId), true),
+                    Box(cell.clip(CircleShape).selectableTool(editor, i, item.label(byId), board.removable(item)),
                         contentAlignment = Alignment.Center) { MenuGlyph(item, actions, byId) }
                 } else {
                     val active = editor.drag.target == i || editor.selected >= 0

@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -49,7 +51,7 @@ fun QrScanner(active: Boolean, open: (String) -> Unit, close: () -> Unit) {
     var streaming by remember { mutableStateOf(false) }
     var denied by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    var flash by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var controls by remember { mutableStateOf<CameraControls?>(null) }
     var lit by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -78,20 +80,20 @@ fun QrScanner(active: Boolean, open: (String) -> Unit, close: () -> Unit) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> { access = permitted(); resumed = true }
-                Lifecycle.Event.ON_PAUSE -> { resumed = false; lit = false; flash = null }
+                Lifecycle.Event.ON_PAUSE -> { resumed = false; lit = false; controls = null }
                 else -> Unit
             }
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    fun reset() { result = null; lit = false; flash = null; error = "" }
+    fun reset() { result = null; lit = false; controls = null; error = "" }
     BackHandler(enabled = active) { if (result == null) close() else reset() }
     val live = active && access && resumed && !failed && result == null && !picking
     LaunchedEffect(live) { if (!live) streaming = false }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
         listOf(Color(0xFF17283C), Color(0xFF101D32), Color(0xFF070C16))))) {
-        if (live) CameraFeed(Modifier.fillMaxSize(), { flash = it }, { lit = it }, { streaming = it },
+        if (live) CameraFeed(Modifier.fillMaxSize(), controls, { controls = it }, { lit = it }, { streaming = it },
             { failed = true; lit = false }, { if (!picking && resumed && result == null) { result = it; lit = false } })
         if (!streaming) Canvas(Modifier.matchParentSize()) {
             drawRect(Brush.radialGradient(listOf(Color(0x6C1963C6), Color.Transparent),
@@ -101,7 +103,8 @@ fun QrScanner(active: Boolean, open: (String) -> Unit, close: () -> Unit) {
         val code = result
         Column(Modifier.fillMaxSize().windowInsetsPadding(safe).padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            // The mask extends past the frame. Keep the title and close action above it.
+            Row(Modifier.fillMaxWidth().zIndex(1f).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 IconButton(close, Modifier.background(glass, CircleShape)) {
                     Icon(painterResource(R.drawable.scanner_close), "关闭扫码", tint = Color.White)
@@ -176,12 +179,15 @@ fun QrScanner(active: Boolean, open: (String) -> Unit, close: () -> Unit) {
                         Text(when {
                             error.isNotBlank() -> error
                             picking -> "正在识别图片…"
+                            live && !streaming -> "正在打开相机…"
                             live -> "将二维码放入框内"
                             else -> "也可以直接选择相册里的图片"
                         }, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .88f),
                             textAlign = TextAlign.Center)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            val toggle = flash
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (streaming) controls?.takeIf { it.maxZoom > 1f }?.let { ZoomButton(it) }
+                            val toggle = controls?.flash
                             if (toggle != null && live) ScanTool(R.drawable.scanner_flash,
                                 if (lit) "关灯" else "开灯", lit, true, toggle)
                             ScanTool(R.drawable.scanner_gallery, "相册", false, !picking) {
@@ -209,10 +215,44 @@ private fun ScanTool(icon: Int, label: String, on: Boolean, enabled: Boolean, ac
     Row(Modifier.clip(CircleShape).background(if (on) Color.White else glass)
         .border(1.dp, Color.White.copy(alpha = .15f), CircleShape)
         .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = action)
-        .heightIn(min = 52.dp).padding(horizontal = 19.dp, vertical = 9.dp),
+        .heightIn(min = 52.dp).padding(horizontal = 13.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(icon), null, Modifier.size(21.dp), tint = ink)
         Text(label, color = ink, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+@Composable
+private fun ZoomButton(controls: CameraControls) {
+    val tenths = (controls.zoom * 10 + .5f).toInt()
+    val label = if (tenths % 10 == 0) "${tenths / 10}×" else "${tenths / 10}.${tenths % 10}×"
+    val limit = minOf(3f, controls.maxZoom)
+    val next = when {
+        controls.zoom >= limit - .01f -> 1f
+        controls.zoom < 1.99f -> minOf(2f, limit)
+        else -> limit
+    }
+    Box(Modifier.clip(CircleShape).background(glass)
+        .border(1.dp, Color.White.copy(alpha = .15f), CircleShape)
+        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "切换变焦倍数") {
+            controls.zoomTo(next)
+        }.sizeIn(minWidth = 52.dp, minHeight = 52.dp).padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center) {
+        Text(label, color = Color.White, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+@Composable
+internal fun FocusRing(center: Offset) {
+    Canvas(Modifier.fillMaxSize()) {
+        val radius = 30.dp.toPx()
+        val top = Offset(center.x - radius, center.y - radius)
+        val box = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+        val corners = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx())
+        drawRoundRect(Color.Black.copy(alpha = .24f), top, box, corners,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+        drawRoundRect(Color.White, top, box, corners,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
     }
 }
 
@@ -222,7 +262,7 @@ private fun ScanFrame(live: Boolean) {
         val transition = rememberInfiniteTransition(label = "scan")
         transition.animateFloat(.08f, .92f, infiniteRepeatable(tween(1900), RepeatMode.Reverse), label = "position")
     } else null
-    Canvas(Modifier.fillMaxSize()) {
+    Spacer(Modifier.fillMaxSize().drawWithCache {
         val w = size.width
         val r = minOf(29.dp.toPx(), w * .19f)
         val corner = Path().apply {
@@ -231,18 +271,20 @@ private fun ScanFrame(live: Boolean) {
             arcTo(androidx.compose.ui.geometry.Rect(0f, 0f, 2 * r, 2 * r), 180f, 90f, false)
             lineTo(1.6f * r, 0f)
         }
-        drawRoundRect(Color.White.copy(alpha = .16f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-        repeat(4) { i -> rotate(90f * i) {
-            drawPath(corner, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(
-                3.dp.toPx(), cap = StrokeCap.Round))
-        } }
-        if (line != null) {
-            val y = line.value * w
-            drawLine(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFF82DDFF), Color.Transparent)),
-                Offset(0f, y), Offset(w, y), 2.dp.toPx(), StrokeCap.Round)
+        val border = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+        val light = Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFF82DDFF), Color.Transparent))
+        val thickness = 2.dp.toPx()
+        onDrawBehind {
+            drawRoundRect(Color.White.copy(alpha = .16f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r),
+                style = border)
+            repeat(4) { i -> rotate(90f * i) { drawPath(corner, Color.White, style = stroke) } }
+            if (line != null) {
+                val y = line.value * w
+                drawLine(light, Offset(0f, y), Offset(w, y), thickness, StrokeCap.Round)
+            }
         }
-    }
+    })
 }
 
 @Composable

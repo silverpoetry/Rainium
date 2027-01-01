@@ -1,4 +1,4 @@
 <!-- Startup and launcher have different optical sizes. Reuse just the vector,
      without the adaptive icon background or a second splash activity. -->
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/ic_rainium_mark" android:inset="37%" />
+    android:drawable="@drawable/ic_rainium_mark" android:inset="10%" />

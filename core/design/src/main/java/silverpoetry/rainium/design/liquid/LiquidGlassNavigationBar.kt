@@ -37,11 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -56,7 +54,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -66,14 +63,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.drawBackdrop
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.material.EdgeLightSource
 import top.yukonga.miuix.kmp.material.EdgePeak
 import top.yukonga.miuix.kmp.material.EdgeStroke
@@ -94,8 +88,6 @@ import androidx.compose.ui.unit.Dp
 import silverpoetry.rainium.design.LocalStrongGlassBlur
 
 internal data class LiquidTab(val label: String, val icon: ImageVector? = null)
-
-private val LocalIosTabScale = staticCompositionLocalOf { { 1f } }
 
 internal val iosIndicatorSpecular: EdgeStroke = EdgeStroke(
     width = 1.dp,
@@ -204,7 +196,6 @@ internal fun IosLiquidGlassNavigationBar(
     val surfaceContainer = if (isDark) MiuixTheme.colorScheme.surfaceContainer else MiuixTheme.colorScheme.surface
     val containerColor = surfaceContainer.copy(alpha = if (strong) .19f else .11f)
 
-    val tabsBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val animationScope = rememberCoroutineScope()
@@ -245,7 +236,7 @@ internal fun IosLiquidGlassNavigationBar(
             valueRange = 0f..(tabsCount - 1).toFloat(),
             visibilityThreshold = 0.001f,
             initialScale = 1f,
-            pressedScale = 78f / 56f,
+            pressedScale = 1.26f,
             canDrag = { position ->
                 position.x in 0f..totalWidthPx
             },
@@ -319,10 +310,7 @@ internal fun IosLiquidGlassNavigationBar(
     val baseStroke = rememberGravityRotatedStroke(iosIndicatorSpecular, extraDegrees = -45f)
     val pillStroke = rememberGravityRotatedStroke(iosIndicatorSpecular, extraDegrees = 90f)
 
-    val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
-
     val tabsContent: @Composable RowScope.() -> Unit = {
-        val tabScale = LocalIosTabScale.current
         items.forEachIndexed { index, item ->
             Column(
                 modifier = Modifier
@@ -349,95 +337,51 @@ internal fun IosLiquidGlassNavigationBar(
                     .weight(1f)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        val s = tabScale()
+                        val proximity = 1f - abs(dampedDrag.value - index).coerceIn(0f, 1f)
+                        val s = 1f + .06f * proximity * dampedDrag.pressProgress
                         scaleX = s
                         scaleY = s
                     },
                 verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
                 horizontalAlignment = CenterHorizontally,
             ) {
-                item.icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(22.dp)) }
-                Text(
-                    text = item.label,
-                    fontSize = if (item.icon == null) 14.sp else 11.sp,
-                    fontWeight = FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                CompositionLocalProvider(LocalContentColor provides
+                    if (index == currentIndex) accentColor else tabContentColor) {
+                    item.icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(22.dp)) }
+                    Text(
+                        text = item.label,
+                        fontSize = if (item.icon == null) 14.sp else 11.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
 
     Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
-        CompositionLocalProvider(LocalContentColor provides tabContentColor) {
-            Row(
-                modifier = Modifier
-                    .selectableGroup()
-                    .onSizeChanged { coords ->
-                        totalWidthPx = coords.width.toFloat()
-                        val contentWidthPx = totalWidthPx - with(density) { 8.dp.toPx() }
-                        tabWidthPx = (contentWidthPx / tabsCount).coerceAtLeast(0f)
-                    }
-                    .graphicsLayer { translationX = panelOffset }
-                    .dropShadow(
-                        shape = pillShape,
-                        shadow = Shadow(
-                            radius = 10.dp,
-                            color = Color.Black,
-                            // Lighter in light theme to avoid a visible gray fringe.
-                            alpha = if (isDark) 0.2f else 0.1f,
-                        ),
-                    )
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { pillShape },
-                        effects = { liquidBase(strong, isDark) },
-                        onDrawFront = {
-                            drawEdgeStroke(shape = pillShape, stroke = baseStroke.value, alpha = .52f)
-                        },
-                        layerBlock = {
-                            val width = size.width.coerceAtLeast(1f)
-                            val s = lerp(1f, 1f + 16.dp.toPx() / width, dampedDrag.pressProgress)
-                            scaleX = s
-                            scaleY = s
-                        },
-                        onDrawSurface = { drawRect(containerColor) },
-                    )
-                    .then(interactiveHighlight.modifier)
-                    .then(interactiveHighlight.gestureModifier)
-                    .then(dampedDrag.modifier)
-                    .height(height)
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = tabsContent,
-            )
-        }
-
-        // The lens samples the accent-coloured copy. Only the base tabs receive input.
-        CompositionLocalProvider(
-            LocalIosTabScale provides { lerp(1f, 1.2f, dampedDrag.pressProgress) },
-            LocalContentColor provides accentColor,
-        ) {
-            Row(
-                modifier = Modifier
-                    .clearAndSetSemantics {}
-                    .alpha(0f)
-                    .layerBackdrop(tabsBackdrop)
-                    .graphicsLayer { translationX = panelOffset }
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { pillShape },
-                        effects = { liquidBase(strong, isDark) },
-                        onDrawSurface = { drawRect(containerColor) },
-                    )
-                    .then(interactiveHighlight.modifier)
-                    .height(thumbHeight)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = tabsContent,
-            )
-        }
-
+        // Rail and thumb are siblings. Only the top row owns input, semantics and text.
+        Box(Modifier.matchParentSize().graphicsLayer { translationX = panelOffset }
+                .dropShadow(
+                    shape = pillShape,
+                    shadow = Shadow(
+                        radius = 10.dp,
+                        color = Color.Black,
+                        // Lighter in light theme to avoid a visible gray fringe.
+                        alpha = if (isDark) 0.2f else 0.1f,
+                    ),
+                )
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { pillShape },
+                    effects = { liquidBase(strong, isDark) },
+                    onDrawFront = {
+                        drawEdgeStroke(shape = pillShape, stroke = baseStroke.value, alpha = .52f)
+                    },
+                    onDrawSurface = { drawRect(containerColor) },
+                )
+                .then(interactiveHighlight.modifier))
         if (tabWidthPx > 0f) {
             val tabWidthDp = with(density) { tabWidthPx.toDp() }
             Box(
@@ -449,15 +393,20 @@ internal fun IosLiquidGlassNavigationBar(
                         translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
                     }
                     .drawBackdrop(
-                        backdrop = combinedBackdrop,
+                        backdrop = backdrop,
                         shape = { pillShape },
                         effects = {
-                            val progress = dampedDrag.pressProgress
+                            // One optical pass from the original page. The rail edge and
+                            // foreground glyphs never enter the moving lens texture.
+                            val progress = dampedDrag.pressProgress.coerceIn(0f, 1f)
+                            val bevel = minOf(6.dp.toPx(), size.minDimension * .14f)
                             lens(
-                                refractionHeight = 10.dp.toPx() * progress,
-                                refractionAmount = 14.dp.toPx() * progress,
-                                depthEffect = true,
-                                chromaticAberration = 0.5f,
+                                refractionHeight = bevel,
+                                refractionAmount = bevel * (.08f + .48f * progress),
+                                chromaticAberration = .18f * progress,
+                                frostRadius = (if (strong) 5.2.dp else 2.6.dp).toPx(),
+                                dark = isDark,
+                                boundedRim = true,
                             )
                         },
                         onDrawFront = {
@@ -468,16 +417,16 @@ internal fun IosLiquidGlassNavigationBar(
                             )
                         },
                         layerBlock = {
-                            scaleX = dampedDrag.scaleX
-                            scaleY = dampedDrag.scaleY
-                            val v = dampedDrag.velocity / 10f
-                            scaleX /= 1f - (v * 0.75f).coerceIn(-0.2f, 0.2f)
-                            scaleY *= 1f - (v * 0.25f).coerceIn(-0.2f, 0.2f)
-                            // Wide labels share the row with independent actions at both ends.
-                            scaleX = minOf(scaleX, 1f + 32.dp.toPx() / size.width.coerceAtLeast(1f))
+                            val speed = abs(dampedDrag.velocity).coerceAtMost(1f)
+                            // Lift a few dp above the rail at every density, including compact segments.
+                            val limit = 1f + 20.dp.toPx() / size.width.coerceAtLeast(1f)
+                            scaleX = minOf(dampedDrag.scaleX * (1f + .045f * speed), limit)
+                            scaleY = (dampedDrag.scaleY * (1f - .035f * speed))
+                                .coerceIn(.98f, 1f + 14.dp.toPx() / size.height.coerceAtLeast(1f))
                         },
                         onDrawSurface = {
                             val progress = dampedDrag.pressProgress
+                            drawRect(containerColor)
                             drawRect(
                                 color = if (!isDark) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.1f),
                                 alpha = 1f - progress,
@@ -487,8 +436,8 @@ internal fun IosLiquidGlassNavigationBar(
                     )
                     .innerShadow(shape = pillShape) {
                         InnerShadow(
-                            radius = 8.dp * dampedDrag.pressProgress,
-                            color = Color.Black.copy(alpha = 0.15f),
+                            radius = 3.dp * dampedDrag.pressProgress,
+                            color = Color.Black.copy(alpha = 0.09f),
                             alpha = dampedDrag.pressProgress,
                         )
                     }
@@ -496,5 +445,21 @@ internal fun IosLiquidGlassNavigationBar(
                     .width(tabWidthDp),
             )
         }
+        Row(
+            modifier = Modifier
+                .selectableGroup()
+                .onSizeChanged { coords ->
+                    totalWidthPx = coords.width.toFloat()
+                    val contentWidthPx = totalWidthPx - with(density) { 8.dp.toPx() }
+                    tabWidthPx = (contentWidthPx / tabsCount).coerceAtLeast(0f)
+                }
+                .graphicsLayer { translationX = panelOffset }
+                .then(interactiveHighlight.gestureModifier)
+                .then(dampedDrag.modifier)
+                .height(height)
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = tabsContent,
+        )
     }
 }

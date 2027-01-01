@@ -39,10 +39,12 @@ data class Transfer(
     val rate: silverpoetry.rainium.browser.TransferRate? = null,
     val directory: String? = null,
     val connected: Boolean = false,
+    val mediaId: Long? = null,
 ) {
     override fun toString() = "Transfer($state)"
     val active: Boolean get() = state != TransferState.COMPLETE && state != TransferState.FAILED
     val finalizing: Boolean get() = state == TransferState.RUNNING && length > 0 && done >= length
+    val savingLabel: String get() = if (key is TransferKey.SystemJob) "等待系统确认保存" else "正在保存到下载目录"
     val percent: Int? get() = if (length <= 0) null else
         (100.0 * done.coerceIn(0L, length) / length).toInt()
 }
@@ -64,9 +66,29 @@ class AndroidDownloads(context: Context) {
         return AutoCloseable { resolver.unregisterContentObserver(observer) }
     }
 
-    fun list(): List<Transfer> {
-        val records = mutableListOf<Transfer>()
-        val indexed = mutableSetOf<Long>()
+    /** Fresh reads for operations must fail closed. Only the list may retain a
+     * previous provider's snapshot during a transient binder or permission error. */
+    fun list() = readAll(null).rows
+    fun snapshot(last: List<Transfer>) = readAll(last)
+
+    private fun readAll(last: List<Transfer>?): DownloadSnapshot {
+        val missing = mutableListOf<String>()
+        fun source(name: String, owns: (TransferKey) -> Boolean, query: () -> List<Transfer>): List<Transfer> =
+            try { query() } catch (failure: RuntimeException) {
+                if (last == null || failure is java.util.concurrent.CancellationException) throw failure
+                missing += name
+                last.filter { owns(it.key) }
+            }
+        val system = source("系统下载", { it is TransferKey.SystemJob }, ::systemJobs)
+        val media = source("已保存文件", { it is TransferKey.Published }, ::publishedFiles)
+        val legacy = source("旧版记录", { it is TransferKey.Previous }, previous::list)
+        val skipped = cleared.all.keys
+        // Deduplicate before applying hidden-row preferences, including after a refresh.
+        val rows = mergeDownloads(system, media) + legacy
+        return DownloadSnapshot(rows.filterNot { it.recordId() in skipped }.sortedByDescending(Transfer::modifiedMillis), missing)
+    }
+
+    private fun systemJobs(): List<Transfer> = buildList {
         checkNotNull(service.query(DownloadManager.Query())).use { cursor ->
             val id = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
             val title = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
@@ -84,30 +106,32 @@ class AndroidDownloads(context: Context) {
                     DownloadManager.STATUS_PAUSED -> TransferState.PAUSED
                     else -> TransferState.QUEUED
                 }
-                if (media >= 0 && status == TransferState.COMPLETE) {
-                    cursor.getString(media)?.let { Uri.parse(it).lastPathSegment?.toLongOrNull() }?.let(indexed::add)
-                }
-                records += Transfer(TransferKey.SystemJob(cursor.getLong(id)), cursor.getString(title).orEmpty(),
+                // OEM cursors sometimes expose this optional column but deny its contents.
+                val mediaId = if (media < 0) null else runCatching {
+                    cursor.getString(media)?.let { Uri.parse(it).lastPathSegment?.toLongOrNull() }
+                }.getOrNull()
+                val reasonCode = if (reason >= 0 && (status == TransferState.FAILED || status == TransferState.PAUSED))
+                    runCatching { cursor.getInt(reason) }.getOrNull() else null
+                add(Transfer(TransferKey.SystemJob(cursor.getLong(id)), cursor.getString(title).orEmpty(),
                     status, cursor.getLong(done), cursor.getLong(size), cursor.getLong(modified),
-                    issue = if (reason >= 0) systemIssue(status, cursor.getInt(reason)) else null)
+                    issue = reasonCode?.let { systemIssue(status, it) }, mediaId = mediaId))
             }
         }
+    }
+
+    private fun publishedFiles(): List<Transfer> = buildList {
         if (Build.VERSION.SDK_INT >= 29) {
             val fields = arrayOf("_id", "_display_name", "_size", "date_modified", "relative_path")
             checkNotNull(resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, fields,
                 "owner_package_name=? AND is_pending=0", arrayOf(app.packageName), null)).use { rows ->
                 while (rows.moveToNext()) {
                     val id = rows.getLong(0)
-                    if (id in indexed) continue
                     val size = rows.getLong(2)
-                    records += Transfer(TransferKey.Published(id), rows.getString(1).orEmpty(),
-                        TransferState.COMPLETE, size, size, rows.getLong(3) * 1000, directory = rows.getString(4))
+                    add(Transfer(TransferKey.Published(id), rows.getString(1).orEmpty(),
+                        TransferState.COMPLETE, size, size, rows.getLong(3) * 1000, directory = rows.getString(4)))
                 }
             }
         }
-        records += previous.list()
-        val skipped = cleared.all.keys
-        return records.filterNot { it.recordId() in skipped }.sortedByDescending(Transfer::modifiedMillis)
     }
 
     private fun readable(key: TransferKey, displayName: ((String) -> Unit)? = null): Pair<Uri, String> {
@@ -318,7 +342,7 @@ fun WebTransfer.row() = Transfer(
         DownloadPhase.PAUSED -> TransferState.PAUSED
         DownloadPhase.INTERRUPTED -> TransferState.FAILED
     },
-    received, total, created, canResume, issue, rate,
+    received, total, created, canResume, issue, rate, mediaId = mediaId,
 )
 
 internal fun systemIssue(state: TransferState, reason: Int): DownloadIssue? = when (state) {

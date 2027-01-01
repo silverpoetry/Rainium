@@ -42,18 +42,13 @@ internal fun previewSeek(start: Int, duration: Int, fraction: Float): SeekPrevie
 
 internal enum class Slide { TAP, SEEK, BRIGHTNESS, VOLUME, CANCEL }
 
-/** Reserve the centre of the screen for navigation and ordinary page gestures. */
+/** Lock to the starting half of the usable viewport. Crossing the centre never changes controls. */
 internal fun direction(x: Float, y: Float, startX: Float, width: Float,
     leftSafe: Float = 0f, rightSafe: Float = 0f): Slide {
     if (width <= leftSafe + rightSafe || startX <= leftSafe || startX >= width - rightSafe) return Slide.CANCEL
     if (abs(x) > abs(y)) return Slide.SEEK
     val usable = width - leftSafe - rightSafe
-    val fraction = (startX - leftSafe) / usable
-    return when {
-        fraction <= .20f -> Slide.BRIGHTNESS
-        fraction >= .80f -> Slide.VOLUME
-        else -> Slide.CANCEL
-    }
+    return if (startX - leftSafe < usable * .5f) Slide.BRIGHTNESS else Slide.VOLUME
 }
 
 internal data class PlayerGestureInsets(val left: Float, val right: Float, val bottom: Float)
@@ -135,15 +130,14 @@ internal fun Modifier.playerGestures(player: PlayerControls, frame: () -> Player
                         if (!initial.paused && frame()?.paused == false && !chrome.touched) chrome.toggle()
                     }
                 }
-            } else if (moved == null && options[Option.BOOST] && !initial.paused && frame()?.paused == false) {
+            } else if (moved == null && !initial.paused && frame()?.paused == false) {
                 try {
-                    player.boost(true)
+                    player.boost(true, options.holdRate.percent)
                     waitForUpOrCancellation()
                 } finally { player.boost(false) }
             } else if (moved == Slide.VOLUME || moved == Slide.BRIGHTNESS) {
                 val light = moved == Slide.BRIGHTNESS
-                if ((light && (brightness == null || !options[Option.BRIGHTNESS])) ||
-                    (!light && !options[Option.VOLUME])) return@awaitEachGesture
+                if (light && brightness == null) return@awaitEachGesture
                 val previous = brightness?.current()
                 val start = if (light) checkNotNull(brightness).startLevel() else player.beginVolume()
                 var committed = false
@@ -172,7 +166,7 @@ internal fun Modifier.playerGestures(player: PlayerControls, frame: () -> Player
                     }
                     feedback(null)
                 }
-            } else if (moved == Slide.SEEK && initial.duration > 0 && options[Option.SCRUB]) {
+            } else if (moved == Slide.SEEK && initial.duration > 0) {
                 try {
                     while (true) {
                         val change = currentEvent.changes.singleOrNull() ?: break

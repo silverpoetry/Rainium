@@ -50,7 +50,9 @@ import org.chromium.content_public.browser.WebContents;
 import org.chromium.url.GURL;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import silverpoetry.rainium.chromium.ScrollTracking;
@@ -611,8 +613,8 @@ public final class ChromiumHost implements SourceTabs {
     }
 
     @Override
-    public void open(boolean privateMode) {
-        mPort.newTab(privateMode);
+    public void open(boolean privateMode, boolean start) {
+        mPort.newTab(privateMode, start);
     }
 
     /** Return to an existing tab without recreating a player or reloading the document. */
@@ -649,7 +651,7 @@ public final class ChromiumHost implements SourceTabs {
             if (tab.isOffTheRecord() && mSelector.getModel(false).getCount() > 0) {
                 mSelector.selectModel(false);
             } else {
-                open(false);
+                open(false, true);
             }
         }
         model.getTabRemover().closeTabs(
@@ -941,6 +943,43 @@ public final class ChromiumHost implements SourceTabs {
         }
         mFind = null;
         mFindPage = null;
+    }
+
+    @Override public int defaultZoom() {
+        Tab tab = current();
+        if (tab == null) return 0;
+        double level = HostZoomMap.getDefaultZoomLevel(tab.getProfile().getOriginalProfile());
+        return (int) Math.round(100 * Math.pow(1.2, level));
+    }
+
+    @Override public boolean setDefaultZoom(int percent) {
+        Tab tab = current();
+        if (tab == null || percent < 60 || percent > 220) return false;
+        if (defaultZoom() == percent) return true;
+        HostZoomMap.setDefaultZoomLevel(tab.getProfile().getOriginalProfile(),
+                Math.log(percent / 100.0) / Math.log(1.2));
+        return true;
+    }
+
+    @Override public Map<String, Integer> zoomExceptions() {
+        Tab tab = current();
+        Map<String, Integer> result = new HashMap<>();
+        if (tab == null || tab.isOffTheRecord()) return result;
+        HostZoomMap.getAllHostZoomLevels(tab.getProfile()).forEach((host, level) -> {
+            if (!host.isEmpty()) result.put(host, (int) Math.round(100 * Math.pow(1.2, level)));
+        });
+        return result;
+    }
+
+    @Override public boolean setHostZoom(String host, int percent) {
+        Tab tab = current();
+        if (tab == null || tab.isOffTheRecord() || host.isEmpty() || percent < 60 || percent > 220)
+            return false;
+        // An exception equal to the exact profile default is removed by Chromium.
+        double level = percent == defaultZoom() ? HostZoomMap.getDefaultZoomLevel(tab.getProfile())
+                : Math.log(percent / 100.0) / Math.log(1.2);
+        HostZoomMap.setZoomLevelForHost(tab.getProfile(), host, level);
+        return true;
     }
 
     @Override public int zoom() {

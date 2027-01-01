@@ -16,7 +16,6 @@ internal interface PlaybackControls : PlayerControls {
     fun toggle()
     fun mute()
     fun allowPlayback(allowed: Boolean)
-    fun cycleSpeed()
 }
 
 /** Commands shared by the native decoder, page video and system media controls. */
@@ -25,7 +24,8 @@ interface PlayerControls : AutoCloseable {
     fun setPlaying(playing: Boolean)
     fun beginVolume(): Float?
     fun volume(level: Float?, commit: Boolean): Float?
-    fun boost(pressed: Boolean)
+    fun speed(percent: Int)
+    fun boost(pressed: Boolean, percent: Int = 200)
 }
 
 class NativePlayback(
@@ -70,8 +70,8 @@ class NativePlayback(
         allowed = value
         active?.allowPlayback(value)
     }
-    fun cycleSpeed() { active?.cycleSpeed() }
-    override fun boost(pressed: Boolean) { active?.boost(pressed) }
+    override fun speed(percent: Int) { active?.speed(percent) }
+    override fun boost(pressed: Boolean, percent: Int) { active?.boost(pressed, percent) }
 
     private fun cancel(failed: Boolean) {
         if (closed) return

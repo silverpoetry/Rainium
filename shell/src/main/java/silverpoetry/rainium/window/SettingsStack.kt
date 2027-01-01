@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.roundToInt
 import silverpoetry.rainium.design.LocalMiuix
+import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
@@ -54,7 +55,14 @@ internal inline fun <reified T : NavKey> SettingsStack(
             Box(Modifier.fillMaxSize().background(paper)) { currentIndex() }
         }
         entry<T> { page ->
-            Box(Modifier.fillMaxSize().background(paper)) { currentDetail(page) }
+            val transition = LocalNavTransitionScope.current
+            val corners = rememberWindowCorners()
+            // MIUIX owns both the push and predictive pop. Only its foreground entry
+            // has negative depth. Clip the complete sheet, including the paper.
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                shape = corners
+                clip = (transition?.relativeDepth ?: 0f) < 0f
+            }.background(paper)) { currentDetail(page) }
         }
     }
 }
