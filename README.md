@@ -5,7 +5,7 @@
 [English](README_EN.md) · [安装与校验](docs/installation.md) · [使用指南](docs/features.md) · [隐私说明](docs/privacy.md) · [参与开发](CONTRIBUTING.md)
 
 [![CI](https://github.com/silverpoetry/Rainium/actions/workflows/ci.yml/badge.svg)](https://github.com/silverpoetry/Rainium/actions/workflows/ci.yml)
-[![预览版](https://img.shields.io/github/v/release/silverpoetry/Rainium?label=preview&color=176b85)](https://github.com/silverpoetry/Rainium/releases/latest)
+[![正式版](https://img.shields.io/github/v/release/silverpoetry/Rainium?label=release&color=176b85)](https://github.com/silverpoetry/Rainium/releases/latest)
 [![Android 10+](https://img.shields.io/badge/Android-10%2B-267561)](docs/installation.md)
 [![许可](https://img.shields.io/badge/license-MITNC--1.0-335d84)](LICENSE)
 
@@ -13,7 +13,7 @@ Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromi
 
 <a id="download"></a>
 
-**[下载最新版 · Android ARM64](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.18/Rainium-current-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.18)　[更新日志](CHANGELOG.md)
+**[下载最新版 · Android ARM64](https://github.com/silverpoetry/Rainium/releases/download/v1.0.0/Rainium-v1.0.0-arm64-v8a.apk)**　[发布说明与校验文件](https://github.com/silverpoetry/Rainium/releases/tag/v1.0.0)　[更新日志](CHANGELOG.md)
 
 ## 在手机上
 
@@ -47,7 +47,7 @@ Rainium 是一款为手机和平板设计的 Android 浏览器。它把 **Chromi
 
 ## 第一次安装
 
-适用于 **Android 10 及以上、ARM64** 设备。预览版的 APK 已包含自编 Chromium，不需要另装内核。首次使用建议先试常访问的网站，确认扩展、视频和下载符合预期后再决定是否设为默认浏览器。
+适用于 **Android 10 及以上、ARM64** 设备。正式版的 APK 已包含自编 Chromium，不需要另装内核。首次使用建议先试常访问的网站，确认扩展、视频和下载符合预期后再决定是否设为默认浏览器。
 
 公开版使用独立包名 `silverpoetry.rainium.browser`，可与开发版并装。不同包之间不会自动共享历史、Cookie 或登录状态。请先阅读[安装及数据说明](docs/installation.md)。
 

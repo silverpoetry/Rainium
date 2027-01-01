@@ -1,7 +1,12 @@
 package silverpoetry.rainium.window
 
 import silverpoetry.rainium.design.browserHorizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalAccessibilityManager
+import kotlinx.coroutines.delay
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
@@ -37,8 +42,10 @@ import silverpoetry.rainium.browser.PageVideo
 import silverpoetry.rainium.browser.VideoAction
 import silverpoetry.rainium.browser.VideoAction.*
 
+private const val PILL_IDLE_MILLIS = 3_000L
+
 /** Fractions keep a dragged control reachable when the viewport changes.
- * Only horizontal intent at a side can tuck the strip away. */
+ * Only the default location and the two edges auto-hide. */
 @Stable
 internal class VideoPillPosition {
     var x by mutableFloatStateOf(1f)
@@ -48,9 +55,30 @@ internal class VideoPillPosition {
     var tucked by mutableStateOf(false)
         private set
 
+    private var touching by mutableStateOf(false)
+    private var interaction by mutableIntStateOf(0)
+
+    fun touch(down: Boolean) {
+        touching = down
+        // Even a down + up between two frames must restart the full timeout.
+        if (down) interaction++
+    }
+
+    fun idleRequest(room: Float, edge: Float): Int? =
+        if (touching || tucked || minOf(x, 1f - x) * room > edge) null else interaction
+
+    fun tuckIfIdle(request: Int, room: Float, edge: Float) {
+        if (idleRequest(room, edge) == request) tuck()
+    }
+
+    private fun tuck() {
+        x = if (x < .5f) 0f else 1f
+        tucked = true
+    }
+
     fun toggle() {
-        if (!tucked) x = if (x < .5f) 0f else 1f
-        tucked = !tucked
+        interaction++
+        if (tucked) tucked = false else tuck()
     }
 
     fun move(dx: Float, dy: Float, roomX: Float, roomY: Float) {
@@ -59,7 +87,10 @@ internal class VideoPillPosition {
     }
 
     fun release(dx: Float, dy: Float, room: Float, edge: Float) {
-        if (kotlin.math.abs(dx) < edge || kotlin.math.abs(dx) < kotlin.math.abs(dy) * .45f) return
+        if (kotlin.math.abs(dx) < edge || kotlin.math.abs(dx) < kotlin.math.abs(dy) * .45f) {
+            if (tucked) tuck() // A vertical drag keeps the handle flush with its edge.
+            return
+        }
         val left = dx < 0 && x * room <= edge
         val right = dx > 0 && (1f - x) * room <= edge
         if (left || right) {
@@ -87,11 +118,33 @@ internal fun VideoPill(video: PageVideo, tools: List<VideoTool>, backdrop: DockB
         val roomY = (constraints.maxHeight - measured.height).coerceAtLeast(0).toFloat()
         val room by rememberUpdatedState(Offset(roomX, roomY))
         val edge = with(density) { 24.dp.toPx() }
+        val timeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
+            PILL_IDLE_MILLIS, containsIcons = true, containsText = true, containsControls = true) ?: PILL_IDLE_MILLIS
+        // A changing playback clock, speed or backdrop must not re-arm the timer.
+        val request = position.idleRequest(roomX, edge)
+        if (request != null) LaunchedEffect(position, request, timeout) {
+            delay(timeout)
+            position.tuckIfIdle(request, room.x, edge)
+        }
         val pageColor = pageInk(backdrop, origin, measured)
         val ink = pageColor ?: colors.onSurface
         CompositionLocalProvider(LocalPageInk provides pageColor) {
             FloatingSurface(Modifier.widthIn(max = (maxWidth - 20.dp).coerceAtLeast(0.dp))
                 .absoluteOffset { IntOffset(inset + (position.x * room.x).roundToInt(), (position.y * room.y).roundToInt()) }
+                .pointerInput(position) {
+                    // Observe the whole strip without consuming button, horizontal scroll or drag events.
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        position.touch(true)
+                        try {
+                            do {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                            } while (event.changes.any { it.pressed })
+                        } finally {
+                            position.touch(false)
+                        }
+                    }
+                }
                 .onGloballyPositioned {
                     origin = it.positionInWindow().round()
                     measured = it.size

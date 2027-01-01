@@ -8,7 +8,7 @@ Rainium is an Android browser for phones and tablets. It pairs Chromium extensio
 
 <a id="download"></a>
 
-**[Download the latest ARM64 build](https://github.com/silverpoetry/Rainium/releases/download/v0.1.0-preview.18/Rainium-current-arm64-v8a.apk)** · [Release notes and checksums](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.18)
+**[Download the latest ARM64 build](https://github.com/silverpoetry/Rainium/releases/download/v1.0.0/Rainium-v1.0.0-arm64-v8a.apk)** · [Release notes and checksums](https://github.com/silverpoetry/Rainium/releases/tag/v1.0.0)
 
 ## On a phone
 
@@ -36,7 +36,7 @@ Regular and private tabs have separate vector scenes. Captured on a physical pho
 
 ## Install and build
 
-The preview requires **Android 10+ on ARM64**. It ships with Chromium. The public package is `silverpoetry.rainium.browser`. Development builds have separate profiles. Keep your previous installation until you have verified your data. [Verify the signing certificate](docs/release-signing.md) before installing updates.
+Rainium requires **Android 10+ on ARM64**. It ships with Chromium. The public package is `silverpoetry.rainium.browser`. Development builds have separate profiles. Keep your previous installation until you have verified your data. [Verify the signing certificate](docs/release-signing.md) before installing updates.
 
 Gradle builds the UI preview and unit tests. Building the browser requires a pinned Chromium checkout on Linux and GN. Follow the [build guide](docs/build.md) and run `python3 -B tools/chromium_source/build_browser.py --variant public -j 8` from the Rainium checkout after setup.
 

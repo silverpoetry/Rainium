@@ -51,6 +51,56 @@ class PlayerPictureTest {
         assertFalse(position.tucked)
     }
 
+    @Test fun idleTuckIsOneShotAndIgnoresPlaybackRecomposition() {
+        val pill = VideoPillPosition()
+        val initial = requireNotNull(pill.idleRequest(300f, 24f))
+        assertEquals(initial, pill.idleRequest(300f, 24f))
+        pill.tuckIfIdle(initial, 300f, 24f)
+        assertTrue(pill.tucked)
+        assertNull(pill.idleRequest(300f, 24f))
+        pill.toggle()
+        pill.tuckIfIdle(initial, 300f, 24f)
+        assertFalse(pill.tucked)
+        val again = requireNotNull(pill.idleRequest(300f, 24f))
+        pill.tuckIfIdle(again, 300f, 24f)
+        assertTrue(pill.tucked)
+    }
+
+    @Test fun touchesCancelPendingTuckAndRestartOnLastRelease() {
+        val pill = VideoPillPosition()
+        val initial = requireNotNull(pill.idleRequest(100f, 24f))
+        pill.touch(true)
+        assertNull(pill.idleRequest(100f, 24f))
+        pill.tuckIfIdle(initial, 100f, 24f)
+        assertFalse(pill.tucked)
+        pill.touch(false)
+        pill.tuckIfIdle(initial, 100f, 24f)
+        assertFalse(pill.tucked)
+        assertNotEquals(initial, requireNotNull(pill.idleRequest(100f, 24f)))
+    }
+
+    @Test fun idleTuckPreservesHeightAndLeavesFloatingToolsAlone() {
+        val pill = VideoPillPosition()
+        val old = requireNotNull(pill.idleRequest(200f, 24f))
+        pill.move(-100f, -100f, 200f, 400f)
+        assertNull(pill.idleRequest(200f, 24f))
+        pill.tuckIfIdle(old, 200f, 24f)
+        assertFalse(pill.tucked)
+        pill.move(-90f, 0f, 200f, 400f)
+        val left = requireNotNull(pill.idleRequest(200f, 24f))
+        pill.tuckIfIdle(left, 200f, 24f)
+        assertTrue(pill.tucked)
+        assertEquals(0f, pill.x)
+        assertEquals(.75f, pill.y)
+        pill.move(6f, -100f, 200f, 400f)
+        pill.release(6f, -100f, 200f, 24f)
+        assertTrue(pill.tucked)
+        assertEquals(0f, pill.x)
+        assertEquals(.5f, pill.y)
+        pill.toggle()
+        assertNotNull(pill.idleRequest(0f, 24f))
+    }
+
     @Test fun pageInkPreservesPolarityAcrossSmallToneChanges() {
         assertTrue(useWhiteInk(.18f, false))
         assertTrue(useWhiteInk(.51f, true))

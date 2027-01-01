@@ -3,9 +3,9 @@ package silverpoetry.rainium.browser
 /** Android builds advance independently of Chromium. For a local build, keep BASE at
  * the last published tag so the next public release is still offered. */
 object RainiumRelease {
-    const val BASE = "v0.1.0-preview.18"
-    const val SUFFIX = "+2"
-    const val ANDROID_CODE = 815411319
+    const val BASE = "v1.0.0"
+    const val SUFFIX = ""
+    const val ANDROID_CODE = 815411320
     const val DISPLAY = BASE + SUFFIX
     const val PAGE = "https://github.com/silverpoetry/Rainium/releases"
     const val API = "https://api.github.com/repos/silverpoetry/Rainium/releases?per_page=20"
