@@ -187,7 +187,12 @@ class SourceTests(unittest.TestCase):
         header = (design / "HeaderFade.kt").read_text(encoding="utf-8")
         self.assertNotIn("LocalLiquidGlass", header.split("fun Modifier.headerControl")[0])
         self.assertIn("backdrop = source.layer", header)
-        self.assertIn("liquidSurface(source.layer)", header)
+        self.assertIn("liquidSurface(source.layer, headerBlur = radius)", header)
+        liquid = (design / "liquid/LiquidSurface.kt").read_text(encoding="utf-8")
+        pinned = liquid.split("if (headerBlur != null) {", 1)[1].split("} else {", 1)[0]
+        self.assertEqual(pinned.count("blur(headerBlur.toPx())"), 1)
+        self.assertLess(pinned.index("blur("), pinned.index("lens("))
+        self.assertNotIn("frostRadius", pinned)
 
     def test_background_exception_is_bound_to_the_attached_decoder(self):
         hook = "bool WebMediaPlayerImpl::ShouldPausePlaybackWhenHidden() const {"

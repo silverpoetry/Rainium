@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import silverpoetry.rainium.design.LocalStrongGlassBlur
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
@@ -56,13 +57,19 @@ internal fun Modifier.liquidSurface(
     popup: Boolean = false,
     drag: (() -> Float)? = null,
     shadow: Boolean = true,
+    headerBlur: Dp? = null,
 ): Modifier {
-    val clear = !popup && LocalWallpaperInk.current != null
+    val clear = headerBlur == null && !popup && LocalWallpaperInk.current != null
     val strong = LocalStrongGlassBlur.current
     val scheme = MiuixTheme.colorScheme
     val dark = scheme.surface.luminance() < .5f
     val surface = if (dark) scheme.surfaceContainer else scheme.surface
-    val tint = surface.copy(alpha = if (popup) .72f else if (strong) .19f else .11f)
+    val tint = surface.copy(alpha = when {
+        popup -> .72f
+        headerBlur != null -> .36f
+        strong -> .19f
+        else -> .11f
+    })
     val stroke = rememberGravityRotatedStroke(iosIndicatorSpecular, -45f)
     val elevation = if (shadow) Modifier.dropShadow(shape, Shadow(
         radius = 10.dp, color = Color.Black, alpha = if (dark) .2f else .1f,
@@ -74,7 +81,18 @@ internal fun Modifier.liquidSurface(
     }
     return then(elevation).drawBackdrop(
         backdrop = backdrop, shape = { shape },
-        effects = { liquidBase(strong, dark, popup, abs(drag?.invoke() ?: 0f).coerceIn(0f, 1f), clear) },
+        effects = {
+            if (headerBlur != null) {
+                // A scrolling icon can align exactly with a fixed one. Use the
+                // header's blur once, then bend only the rim of that result.
+                val rim = minOf(7.dp.toPx(), size.minDimension * .28f)
+                padding = maxOf(padding, headerBlur.toPx() + rim * 1.65f)
+                blur(headerBlur.toPx())
+                lens(rim, rim * .44f, boundedRim = true)
+            } else {
+                liquidBase(strong, dark, popup, abs(drag?.invoke() ?: 0f).coerceIn(0f, 1f), clear)
+            }
+        },
         onDrawSurface = { if (!clear) drawRect(tint) },
         onDrawFront = { drawEdgeStroke(shape, stroke.value, alpha = if (popup) .75f else .52f) },
     ).then(feedback)

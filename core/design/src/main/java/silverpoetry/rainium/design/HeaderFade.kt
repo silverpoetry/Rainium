@@ -39,8 +39,8 @@ internal fun rememberHeaderSource(paper: Color, active: Boolean): GlassSource? {
 fun Modifier.headerControl(): Modifier {
     val paper = MaterialTheme.colorScheme.surface
     val source = LocalHeaderSource.current ?: return this
-    if (LocalLiquidGlass.current) return liquidSurface(source.layer)
     val radius = if (LocalStrongGlassBlur.current) 16.dp else 9.dp
+    if (LocalLiquidGlass.current) return liquidSurface(source.layer, headerBlur = radius)
     return dropShadow(CircleShape, Shadow(radius = 7.dp, color = Color.Black, alpha = .09f))
         .drawBackdrop(
             backdrop = source.layer, shape = { CircleShape },

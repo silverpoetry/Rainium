@@ -1,5 +1,9 @@
 # 更新日志
 
+## [v0.1.0-preview.18+1](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.18)
+
+- 改善液态玻璃顶栏的可读性。书签、历史、设置和弹窗里的固定按钮能透出背景颜色，列表图标经过时不再和按钮轮廓重叠。
+
 ## [v0.1.0-preview.18](https://github.com/silverpoetry/Rainium/releases/tag/v0.1.0-preview.18)
 
 - 改善视频接管和后台播放。网页和独立播放器共用系统媒体控制，减少切回桌面后停播及恢复画中画时露出网页的问题。增加对网页组件内视频的识别。
