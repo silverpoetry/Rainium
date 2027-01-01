@@ -1,5 +1,10 @@
 # 更新日志
 
+## [v1.0.0+2](https://github.com/silverpoetry/Rainium/releases/tag/v1.0.0)
+
+- 液态玻璃沿用 1.0.0+1 的边缘折射，提升中心清晰度，并减少边缘背景取样时的降采样。
+- 统一设置、书签、历史等页面的顶部渐隐。书签和历史的底部模糊只跟随悬浮控件。
+
 ## [v1.0.0+1](https://github.com/silverpoetry/Rainium/releases/tag/v1.0.0)
 
 - 修复系统下载暂时无法刷新时，已经保存的文件也无法移除的问题。批量操作后只保留未处理的选项，方便重试。
