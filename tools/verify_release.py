@@ -5,7 +5,6 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 from zipfile import ZipFile
 
 CERT = "e348a44da109d80f26db58efd7ce093763778efb760777cb0be65582f52d656b"
