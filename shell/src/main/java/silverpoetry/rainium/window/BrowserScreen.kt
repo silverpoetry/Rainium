@@ -1172,7 +1172,8 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                                                 if (interactive && editor == null && saved != null && mode == BrowsingMode.REGULAR) {
                                                     homeEdit = HomeEditSession(saved).apply { editTile(from, to) }
                                                 }
-                                            }) {
+                                            },
+                                            dismissResume = { if (interactive) browser.dismissSessionRestore() }) {
                                                 if (interactive) browser.restoreSession()
                                             }
                                     }

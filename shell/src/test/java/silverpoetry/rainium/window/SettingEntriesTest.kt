@@ -38,8 +38,12 @@ class SettingEntriesTest {
     }
 
     @Test fun privateControlsAreSearchableAndThePlayerUsesOneDestination() {
-        for (text in listOf("无痕", "无痕扩展", "桌面图标", "收藏夹"))
+        for (text in listOf("无痕", "无痕扩展", "桌面图标", "收藏夹", "保持无痕", "默认无痕"))
             assertEquals(listOf(SettingPage.DATA), settingGroups.flatten().filter { it.matches(text) })
+        for (text in listOf("恢复上次的标签页", "恢复提示"))
+            assertEquals(listOf(SettingPage.WEB), settingGroups.flatten().filter { it.matches(text) })
+        assertEquals("example.com", "[*.]example.com".displaySite())
+        assertEquals("https://example.com", "https://example.com:443".displaySite())
         assertEquals(1, settingGroups.flatten().count { it == SettingPage.ACCESSIBILITY })
         assertTrue(SettingPage.GUIDE.matches("必应"))
         assertTrue(SettingPage.EXTENSIONS.matches("扩展权限"))

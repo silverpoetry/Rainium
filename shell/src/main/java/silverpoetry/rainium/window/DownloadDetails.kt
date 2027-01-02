@@ -151,7 +151,7 @@ internal fun DownloadDetails(
             else -> "旧版下载 · 未关联"
         }
         TransferState.FAILED -> item.issue?.downloadLabel ?: "下载中断"
-        TransferState.PAUSED -> "已暂停"
+        TransferState.PAUSED -> item.issue?.downloadLabel ?: "已暂停"
         TransferState.RUNNING -> if (item.finalizing) item.savingLabel else "正在下载"
         TransferState.QUEUED -> "等待下载"
     }

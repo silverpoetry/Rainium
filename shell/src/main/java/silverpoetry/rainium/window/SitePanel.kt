@@ -74,7 +74,11 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
             return
         }
         val updated = browser.siteControls(initial.key, feature to rule)
-        failed = updated == null || updated.values[feature]?.rule != rule
+        val result = updated?.values?.get(feature)
+        failed = result == null || when {
+            feature.permission || rule == SiteRule.INHERIT -> result.rule != rule
+            else -> result.enabled != (rule == SiteRule.ALLOW)
+        }
         if (updated != null) current = updated
     }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -296,6 +300,7 @@ internal fun SitePanel(initial: SiteControls, browser: BrowserWindow, dismiss: (
 }
 
 internal val SiteFeature.label get() = when (this) {
+    SiteFeature.DESKTOP -> "始终使用电脑版"
     SiteFeature.SCRIPT -> "JavaScript"
     SiteFeature.SOUND -> "声音"
     SiteFeature.AUTO_DARK -> "自动深色网页"
@@ -340,9 +345,12 @@ private fun PageControl(feature: SiteFeature, value: SiteValue, change: (SiteRul
         FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.align(Alignment.CenterVertically).padding(vertical = 6.dp)) {
                 Text(feature.label, style = type.bodyLarge)
-                if (feature == SiteFeature.AUTO_DARK) {
-                    Text(if (value.enabled) "深色模式下转换浅色网页" else "使用网站原有配色",
+                when (feature) {
+                    SiteFeature.DESKTOP -> Text(if (value.enabled) "请求桌面版网页" else "使用手机版网页",
                         style = type.bodySmall, color = colors.onSurfaceVariant)
+                    SiteFeature.AUTO_DARK -> Text(if (value.enabled) "深色模式下转换浅色网页" else "使用网站原有配色",
+                        style = type.bodySmall, color = colors.onSurfaceVariant)
+                    else -> Unit
                 }
             }
             if (value.rule != SiteRule.INHERIT) {

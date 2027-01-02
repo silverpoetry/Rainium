@@ -10,12 +10,13 @@ import silverpoetry.rainium.browser.*
  * received on the local home before the profile exists is replayed only once,
  * after binding that same home, and is discarded if its Activity goes away.
  */
-class SourceLaunchTabs : SourceTabs {
+class SourceLaunchTabs(val initialPrivate: Boolean = false) : SourceTabs {
     private var live: SourceTabs? = null
     private var viewport: SourceViewport? = null
     private var active = true
     private var desktop: Boolean? = null
     private var dark: Boolean? = null
+    private var restoreEnabled: Boolean? = null
     private var launchZoom: Int? = null
     private var topInset = 0
     private var inset = 0
@@ -25,7 +26,7 @@ class SourceLaunchTabs : SourceTabs {
 
     override fun attach(window: SourceViewport) {
         viewport = window
-        window.startHome()
+        window.startHome(initialPrivate)
     }
 
     fun bind(source: SourceTabs) {
@@ -43,6 +44,7 @@ class SourceLaunchTabs : SourceTabs {
         launchZoom = null
         desktop?.let(target::defaultDesktop)
         dark?.let(target::darkPages)
+        restoreEnabled?.let(target::setRestoreEnabled)
         while (pending.isNotEmpty()) pending.removeFirst()(target)
     }
 
@@ -105,6 +107,10 @@ class SourceLaunchTabs : SourceTabs {
     override fun restoreCount() = live?.restoreCount() ?: 0
     override fun restoreWindow() { live?.restoreWindow() }
     override fun clearWindow() = send { it.clearWindow() }
+    override fun setRestoreEnabled(enabled: Boolean) {
+        restoreEnabled = enabled
+        live?.setRestoreEnabled(enabled)
+    }
     override fun goForward() { live?.goForward() }
     override fun reloadOrStop() { live?.reloadOrStop() }
     override fun home() { live?.home() }

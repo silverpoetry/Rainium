@@ -64,6 +64,8 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     private val preferences = host.browserOptions
     fun regularStartPage(): String = silverpoetry.rainium.browser.StartPage.read(
         preferences.all[silverpoetry.rainium.browser.StartPage.KEY])
+    fun keepPrivateOnClose(): Boolean = preferences.getBoolean(
+        BrowserOption.KEEP_PRIVATE.key, BrowserOption.KEEP_PRIVATE.initial)
     private val appDecisions = LocalAppDecisions(host.applicationContext)
     private val commands = BrowserActions(
         session, { state }, settings = null,
@@ -134,6 +136,16 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     }
 
     companion object {
+        fun shouldStartPrivate(context: android.content.Context): Boolean {
+            val prefs = context.browserOptions
+            return prefs.getBoolean(BrowserOption.KEEP_PRIVATE.key, BrowserOption.KEEP_PRIVATE.initial) &&
+                prefs.getBoolean(BrowserOption.ACTIVE_PRIVATE_KEY, false)
+        }
+
+        fun clearPrivateStart(context: android.content.Context) {
+            context.browserOptions.edit().remove(BrowserOption.ACTIVE_PRIVATE_KEY).apply()
+        }
+
         fun sharedText(raw: String): String? {
             if (raw.length > 8192) return null
             return raw.replace(Regex("[\\r\\n\\t]+"), " ").trim()
@@ -199,7 +211,19 @@ class SourceWindow(private val host: ComponentActivity, private val source: Sour
     private fun present(next: WindowState) {
         if (state.selected != next.selected || state.documentEpoch != next.documentEpoch) commands.resetSiteNotices()
         if (state.selected != next.selected) commands.dismissDownload()
-        if (state.selected?.mode != next.selected?.mode) commands.cancelDownloadTargets()
+        if (state.selected?.mode != next.selected?.mode) {
+            commands.cancelDownloadTargets()
+            next.selected?.mode?.let { mode ->
+                val keepPrivate = mode == BrowsingMode.PRIVATE && keepPrivateOnClose()
+                val recorded = preferences.getBoolean(BrowserOption.ACTIVE_PRIVATE_KEY, false)
+                if (keepPrivate != recorded) {
+                    val editor = preferences.edit()
+                    if (keepPrivate) editor.putBoolean(BrowserOption.ACTIVE_PRIVATE_KEY, true)
+                    else editor.remove(BrowserOption.ACTIVE_PRIVATE_KEY)
+                    editor.apply()
+                }
+            }
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             val hidden = next.tabs.any { it.mode == BrowsingMode.PRIVATE }
             if (privateRecents != hidden) host.setRecentsScreenshotEnabled(!hidden)

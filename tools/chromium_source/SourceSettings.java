@@ -50,9 +50,12 @@ final class SourceSettings implements SourceProfile {
     private final WebsitePreferenceBridge mPrefs = new WebsitePreferenceBridge();
 
     private final Runnable mRefreshThemes;
+    private final Runnable mSyncDesktop;
 
-    SourceSettings(Context context, Supplier<@Nullable Tab> current, Runnable refreshThemes) {
+    SourceSettings(Context context, Supplier<@Nullable Tab> current,
+            Runnable refreshThemes, Runnable syncDesktop) {
         mRefreshThemes = refreshThemes;
+        mSyncDesktop = syncDesktop;
         mContext = context;
         mCurrent = current;
     }
@@ -101,6 +104,7 @@ final class SourceSettings implements SourceProfile {
 
     private static int type(SiteFeature feature) {
         return switch (feature) {
+            case DESKTOP -> ContentSettingsType.REQUEST_DESKTOP_SITE;
             case SCRIPT -> ContentSettingsType.JAVASCRIPT;
             case SOUND -> ContentSettingsType.SOUND;
             case IMAGES -> ContentSettingsType.IMAGES;
@@ -244,6 +248,69 @@ final class SourceSettings implements SourceProfile {
         return rows;
     }
 
+    static boolean matchesSitePattern(GURL url, String origin, String pattern) {
+        if (origin.equals(pattern) || origin.equals(pattern + "/")) return true;
+        String host = url.getHost();
+        if (host.isEmpty()) return false;
+        if (host.equalsIgnoreCase(pattern)) return true;
+        if (pattern.startsWith("[*.]")) {
+            String domain = pattern.substring(4);
+            return !domain.isEmpty() && (host.equalsIgnoreCase(domain)
+                    || (host.length() > domain.length()
+                            && host.charAt(host.length() - domain.length() - 1) == '.'
+                            && host.regionMatches(true, host.length() - domain.length(),
+                                    domain, 0, domain.length())));
+        }
+        return false;
+    }
+
+    private SiteRule matchingRule(Profile profile, SiteFeature feature, GURL url, String origin) {
+        for (WebsiteRule row : exceptions(profile, feature)) {
+            boolean matched = feature == SiteFeature.DESKTOP
+                    ? matchesSitePattern(url, origin, row.getOrigin())
+                    : (origin.equals(row.getOrigin()) || origin.equals(row.getOrigin() + "/"));
+            if (!matched) continue;
+            String embedder = row.getSecondary();
+            if (embedder.isEmpty() || embedder.equals("*") || embedder.equals(row.getOrigin())) {
+                return row.getDecision();
+            }
+        }
+        return SiteRule.INHERIT;
+    }
+
+    boolean setSiteDesktop(Profile profile, GURL url, SiteRule rule) {
+        int category = ContentSettingsType.REQUEST_DESKTOP_SITE;
+        String origin = url.getOrigin().getSpec();
+        if (origin.isEmpty() || WebsitePreferenceBridge.isContentSettingManaged(profile, category)) {
+            return false;
+        }
+        String pattern = WebsitePreferenceBridge.toDomainWildcardPattern(url.getSpec());
+        if (pattern == null || pattern.isEmpty()) pattern = origin;
+        for (WebsiteRule row : exceptions(profile, SiteFeature.DESKTOP)) {
+            if (!matchesSitePattern(url, origin, row.getOrigin())) continue;
+            String secondary = row.getSecondary().isEmpty() ? "*" : row.getSecondary();
+            if (!row.getOrigin().equals(pattern) || !"*".equals(secondary)) {
+                WebsitePreferenceBridge.setContentSettingCustomScope(
+                        profile, category, row.getOrigin(), secondary, ContentSetting.DEFAULT);
+            }
+        }
+        int value = switch (rule) {
+            case ALLOW -> ContentSetting.ALLOW;
+            case BLOCK -> ContentSetting.BLOCK;
+            default -> ContentSetting.DEFAULT;
+        };
+        if (profile.isOffTheRecord() && value != ContentSetting.DEFAULT) {
+            Profile original = profile.getOriginalProfile();
+            boolean inheritedDesktop = org.chromium.chrome.browser.desktop_site.DesktopSiteUtils
+                    .shouldOverrideDesktopSite(original, url, mContext);
+            if (inheritedDesktop == (rule == SiteRule.ALLOW)) {
+                value = ContentSetting.DEFAULT;
+            }
+        }
+        WebsitePreferenceBridge.setContentSettingCustomScope(profile, category, pattern, "*", value);
+        return true;
+    }
+
     @Override public @Nullable Map<SiteFeature, SiteValue> settings(
             String address, @Nullable SiteFeature change, @Nullable SiteRule rule) {
         Tab tab = mCurrent.get();
@@ -260,35 +327,40 @@ final class SourceSettings implements SourceProfile {
                     && rule != SiteRule.INHERIT && rule != SiteRule.BLOCK) return null;
             if (rule == SiteRule.ASK && (!change.getPermission() || change == SiteFeature.SENSORS)) return null;
             if (change.getPermission() && rule == SiteRule.ALLOW && !granted(change)) return null;
-            int value = switch (rule) {
-                case INHERIT -> ContentSetting.DEFAULT;
-                case ALLOW -> ContentSetting.ALLOW;
-                case BLOCK -> ContentSetting.BLOCK;
-                case ASK -> ContentSetting.ASK;
-            };
-            if (change.getPermission()) {
-                setPermission(profile, type(change), origin, origin, value);
+            if (change == SiteFeature.DESKTOP) {
+                if (!setSiteDesktop(profile, url, rule)) return null;
             } else {
-                WebsitePreferenceBridge.setContentSettingDefaultScope(profile, type(change), url, url, value);
+                int value = switch (rule) {
+                    case INHERIT -> ContentSetting.DEFAULT;
+                    case ALLOW -> ContentSetting.ALLOW;
+                    case BLOCK -> ContentSetting.BLOCK;
+                    case ASK -> ContentSetting.ASK;
+                };
+                if (change.getPermission()) {
+                    setPermission(profile, type(change), origin, origin, value);
+                } else {
+                    WebsitePreferenceBridge.setContentSettingDefaultScope(profile, type(change), url, url, value);
+                }
             }
         }
         if (change == SiteFeature.AUTO_DARK && rule != null) mRefreshThemes.run();
+        if (change == SiteFeature.DESKTOP && rule != null) mSyncDesktop.run();
         var values = new EnumMap<SiteFeature, SiteValue>(SiteFeature.class);
         for (SiteFeature feature : SiteFeature.values()) {
             int category = type(feature);
             int effective = category == ContentSettingsType.GEOLOCATION_WITH_OPTIONS
                     ? WebsitePreferenceBridge.getGeolocationSettingForOrigin(profile, origin, origin).mApproximate
                     : WebsitePreferenceBridge.getContentSetting(profile, category, url, url);
-            SiteRule chosen = SiteRule.INHERIT;
-            for (WebsiteRule row : exceptions(profile, feature)) {
-                if (!(origin.equals(row.getOrigin()) || origin.equals(row.getOrigin() + "/"))) continue;
-                String embedder = row.getSecondary();
-                if (embedder.isEmpty() || embedder.equals("*") || embedder.equals(row.getOrigin())) {
-                    chosen = row.getDecision();
-                    break;
-                }
+            boolean enabled = feature == SiteFeature.DESKTOP
+                    ? org.chromium.chrome.browser.desktop_site.DesktopSiteUtils
+                            .shouldOverrideDesktopSite(profile, url, mContext)
+                    : effective == ContentSetting.ALLOW;
+            SiteRule chosen = matchingRule(profile, feature, url, origin);
+            if (profile.isOffTheRecord() && !feature.getPermission() && chosen != SiteRule.INHERIT
+                    && chosen == matchingRule(profile.getOriginalProfile(), feature, url, origin)) {
+                chosen = SiteRule.INHERIT;
             }
-            values.put(feature, new SiteValue(chosen, effective == ContentSetting.ALLOW,
+            values.put(feature, new SiteValue(chosen, enabled,
                     effective == ContentSetting.ASK, granted(feature),
                     feature.getPermission() ? defaultRule(profile, category) : SiteRule.INHERIT));
         }
@@ -331,6 +403,7 @@ final class SourceSettings implements SourceProfile {
                     row.getSecondary(), ContentSetting.DEFAULT);
         }
         if (feature == SiteFeature.AUTO_DARK) mRefreshThemes.run();
+        if (feature == SiteFeature.DESKTOP) mSyncDesktop.run();
         return !exceptions(profile, feature).contains(row);
     }
 

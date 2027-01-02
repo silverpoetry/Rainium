@@ -39,6 +39,7 @@ interface SourceTabs {
     fun restoreCount(): Int
     fun restoreWindow()
     fun clearWindow()
+    fun setRestoreEnabled(enabled: Boolean) {}
     fun goForward()
     fun reloadOrStop()
     fun home()
@@ -205,13 +206,14 @@ class SourceViewport(
     }
 
     private var initialHome: TabInfo? = null
+    private var sessionRestoreAllowed = true
 
-    /** The launcher owns one regular home before Chromium allocates its first tab.
+    /** The launcher owns one home before Chromium allocates its first tab.
      * Keep its identity when the native model arrives so the open IME and typed
      * query survive the handoff. No URL, profile, or web history is synthesized. */
-    fun startHome() {
+    fun startHome(privateMode: Boolean = false) {
         check(state.selected == null && !closed)
-        val home = TabInfo(TabId(), BrowsingMode.REGULAR)
+        val home = TabInfo(TabId(), if (privateMode) BrowsingMode.PRIVATE else BrowsingMode.REGULAR)
         initialHome = home
         view.visibility = View.INVISIBLE
         state = WindowState(tabs = listOf(home), selected = home, home = true)
@@ -250,7 +252,7 @@ class SourceViewport(
         if (closed || !active) return
         val current = rows.firstOrNull { it.key == key } ?: return
         initialHome?.let { home ->
-            if (current.home && !current.privateMode) ids[key] = home
+            if (current.home && current.privateMode == (home.mode == BrowsingMode.PRIVATE)) ids[key] = home
             initialHome = null
         }
         val keys = rows.mapTo(hashSetOf()) { it.key }
@@ -313,7 +315,7 @@ class SourceViewport(
                 else topColors.get(selected, origins[selected.id]),
             showProgress = keepHome || loading && !current.home && key !in painted,
             restorableTabs = when {
-                current.privateMode -> 0
+                !sessionRestoreAllowed || current.privateMode -> 0
                 keepHome && state.selected == selected -> state.restorableTabs
                 current.home -> tabs.restoreCount()
                 else -> 0
@@ -596,6 +598,19 @@ class SourceViewport(
 
     override fun restoreSession() {
         if (regular() && state.home && state.restorableTabs > 0) tabs.restoreWindow()
+    }
+    override fun dismissSessionRestore() {
+        if (regular() && state.home && state.restorableTabs > 0) tabs.clearWindow()
+    }
+    override fun allowSessionRestore(enabled: Boolean) {
+        if (closed) return
+        val changed = sessionRestoreAllowed != enabled
+        sessionRestoreAllowed = enabled
+        tabs.setRestoreEnabled(enabled)
+        if (changed && !enabled && state.restorableTabs > 0) {
+            state = state.copy(restorableTabs = 0)
+            publish(state)
+        }
     }
     override fun pin(id: TabId, value: Boolean) = key(id)?.let { tabs.pin(it, value) } == true
     override fun recentlyClosed() = if (regular()) tabs.recent() else emptyList()

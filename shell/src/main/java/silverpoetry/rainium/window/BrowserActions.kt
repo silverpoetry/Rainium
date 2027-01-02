@@ -146,7 +146,7 @@ class BrowserActions(
         panel = origin.second
         return true
     }
-    internal val options = BrowserPreferences(browser, preferences)
+    internal val options = BrowserPreferences(browser, preferences) { current().selected?.mode == BrowsingMode.PRIVATE }
     internal fun zoomExceptions() = if (regularPage) browser.zoomExceptions() else emptyMap()
     internal fun setHostZoom(host: String, percent: Int) = regularPage && browser.setHostZoom(host, percent)
     internal fun defaultZoom() = browser.defaultZoom()
@@ -408,9 +408,7 @@ class BrowserActions(
         val tab = state.selected ?: return false
         if (state.loading || state.desktop == null) return false
         // Never save a click from a stale menu (navigation, tab switch, POST).
-        if (!browser.requestDesktop(tab.id, state.address, enabled)) return false
-        options.set(Option.DESKTOP, enabled)
-        return true
+        return browser.requestDesktop(tab.id, state.address, enabled)
     }
 
     internal fun icon(item: ExtensionShortcut) = browser.extensionIcon(item)

@@ -29,7 +29,8 @@ class WindowCoordinator<T : WindowPage>(
     private var phase = Phase.NEW
     // Previous sessions are data, never live tabs until the user accepts the offer.
     private var pendingSession: WindowSession? = null
-    val restorableTabs: Int get() = if (ready && selected?.mode == BrowsingMode.REGULAR &&
+    private var restoreAllowed = true
+    val restorableTabs: Int get() = if (restoreAllowed && ready && selected?.mode == BrowsingMode.REGULAR &&
         current?.history?.position == HomeHistory.Position.EMPTY) pendingSession?.tabs?.size ?: 0 else 0
 
     private var regularSelection: TabId? = null
@@ -50,7 +51,7 @@ class WindowCoordinator<T : WindowPage>(
         phase = Phase.READING
         fun begin(saved: WindowSession?) {
             if (phase != Phase.READING) return
-            pendingSession = saved?.takeIf { session -> session.tabs.any { it.state.isNotEmpty() } }
+            pendingSession = if (restoreAllowed) saved?.takeIf { session -> session.tabs.any { it.state.isNotEmpty() } } else null
             phase = Phase.READY
             open(BrowsingMode.REGULAR)
             onReady()
@@ -76,6 +77,22 @@ class WindowCoordinator<T : WindowPage>(
         revealDocument()
         tabs.remove(placeholder)
         return true
+    }
+
+    fun dismissSessionRestore(): Boolean {
+        if (pendingSession == null) return false
+        pendingSession = null
+        storage?.write(null)
+        return true
+    }
+
+    fun allowSessionRestore(enabled: Boolean) {
+        if (restoreAllowed == enabled) return
+        restoreAllowed = enabled
+        if (!enabled) {
+            pendingSession = null
+            storage?.write(null)
+        }
     }
 
     fun open(mode: BrowsingMode) {
@@ -231,6 +248,11 @@ class WindowCoordinator<T : WindowPage>(
 
     fun save() {
         if (!ready || storage == null) return
+        if (!restoreAllowed) {
+            pendingSession = null
+            storage.write(null)
+            return
+        }
         val regular = tabs.tabs(BrowsingMode.REGULAR)
         if (regular.isEmpty()) {
             if (pendingSession == null) storage.write(null)

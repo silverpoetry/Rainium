@@ -215,4 +215,26 @@ class SourceTransfersTest {
         assertTrue(transfers.decide(mode, first, true))
         assertEquals(listOf("second-false", "first-true"), answers)
     }
+
+    @Test fun pendingNetworkAndDetailedFailureIssuesPreserveResumeAndRetryLinks() {
+        var rows = emptyList<WebTransfer>()
+        transfers.watch(BrowsingMode.REGULAR) { rows = it }
+        val link = DownloadLinks.resolve("https://cdn.example.org/app.apk", null, "https://example.org/")
+        transfers.update("LEGACY_DOWNLOAD:wifi", "app.apk", 4096, 8192, 10, false,
+            DownloadPhase.PAUSED, true, link, 0, 0, false, 1000, DownloadIssue.WAITING_WIFI)
+        val waiting = rows.single()
+        assertEquals(DownloadPhase.PAUSED, waiting.phase)
+        assertEquals(DownloadIssue.WAITING_WIFI, waiting.issue)
+        assertTrue(waiting.permits(DownloadCommand.RESUME))
+        assertTrue(transfers.control(BrowsingMode.REGULAR, "LEGACY_DOWNLOAD:wifi", DownloadCommand.RESUME))
+
+        transfers.update("LEGACY_DOWNLOAD:norng", "archive.zip", 1024, 4096, 20, false,
+            DownloadPhase.INTERRUPTED, false, link, 0, 0, false, 2000, DownloadIssue.NO_RANGE)
+        val failed = rows.first { it.id == "LEGACY_DOWNLOAD:norng" }
+        assertEquals(DownloadIssue.NO_RANGE, failed.issue)
+        assertFalse(failed.canResume)
+        var resolved: DownloadLinks? = null
+        transfers.resolve(BrowsingMode.REGULAR, TransferReference.Live("LEGACY_DOWNLOAD:norng")) { resolved = it }
+        assertEquals("https://cdn.example.org/app.apk", resolved?.download?.value)
+    }
 }

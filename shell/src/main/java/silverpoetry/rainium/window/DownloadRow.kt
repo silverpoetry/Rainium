@@ -119,7 +119,7 @@ internal fun DownloadRow(item: Transfer, selecting: Boolean, selected: Boolean, 
                     NamedIconButton("暂停下载", { action(FileAction.PAUSE) }) { Icon(Icons.Outlined.Pause, null) }
                 else if (isNative && item.resumable && item.state != TransferState.RUNNING)
                     NamedIconButton("继续下载", { action(FileAction.RESUME) }) { Icon(Icons.Outlined.PlayArrow, null) }
-                else if (failed && item.key is TransferKey.SystemJob)
+                else if (failed && (item.key is TransferKey.SystemJob || regular && isNative && !item.resumable))
                     NamedIconButton("重新下载", { action(FileAction.RETRY) }) { Icon(Icons.Outlined.Refresh, null) }
                 Box {
                     CommandMenuButton(menu, { menu = it }, "文件操作 " + shortName, icon = {

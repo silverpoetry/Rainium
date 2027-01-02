@@ -27,7 +27,8 @@ import silverpoetry.rainium.browser.*
 import silverpoetry.rainium.design.BrowserDialog
 import silverpoetry.rainium.design.DialogChoice
 
-private fun String.displaySite() = WebAddress.parse(this)?.let { it.scheme + "://" + it.authority } ?: this
+internal fun String.displaySite() = if (startsWith("[*.]")) removePrefix("[*.]")
+    else WebAddress.parse(this)?.let { it.scheme + "://" + it.authority } ?: this
 
 private sealed interface Choice {
     val origin: String
@@ -40,6 +41,7 @@ private sealed interface Choice {
         override val allow = row.decision == SiteRule.ALLOW
         override val subtitle = when {
             row.automatic -> "已自动阻止"
+            row.feature == SiteFeature.DESKTOP -> if (allow) "已开启（电脑版）" else "已关闭（手机版）"
             row.decision == SiteRule.ASK -> "使用时询问"
             allow -> "允许"
             else -> "拒绝"

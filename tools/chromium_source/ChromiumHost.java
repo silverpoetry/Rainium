@@ -181,7 +181,7 @@ public final class ChromiumHost implements SourceTabs {
         mRoot = mActivity.getWindow().getDecorView();
         mSelector = port.tabs();
         mSession = port.managesSessions() ? new NativeSession(mActivity, mSelector, this::schedule) : null;
-        mSettings = new SourceSettings(mActivity, this::current, this::refreshThemes);
+        mSettings = new SourceSettings(mActivity, this::current, this::refreshThemes, this::syncCurrentDesktop);
         mWindow = launcher != null ? launcher
                 : new SourceWindow(mActivity, this, port.viewport(), port.launch(),
                         silverpoetry.rainium.resources.Icons.notices,
@@ -252,6 +252,9 @@ public final class ChromiumHost implements SourceTabs {
     }
     @Override public void clearWindow() {
         if (mSession != null) mSession.clear();
+    }
+    @Override public void setRestoreEnabled(boolean enabled) {
+        if (mSession != null) mSession.setEnabled(enabled);
     }
     private void sessionChanged() {
         if (mSession != null && mViewport != null) mSession.changed();
@@ -659,15 +662,21 @@ public final class ChromiumHost implements SourceTabs {
         Tab tab = mSelector.getTabById(key);
         if (tab == null || !live(tab)) return false;
         TabModel model = mSelector.getModel(tab.isOffTheRecord());
+        boolean reopenPrivate = false;
         if (model.getCount() == 1) {
             if (tab.isOffTheRecord() && mSelector.getModel(false).getCount() > 0) {
                 mSelector.selectModel(false);
+            } else if (tab.isOffTheRecord() && mWindow.keepPrivateOnClose()
+                    && org.chromium.chrome.browser.incognito.IncognitoUtils
+                            .isIncognitoModeEnabled(tab.getProfile().getOriginalProfile())) {
+                reopenPrivate = true;
             } else {
                 open(false, true);
             }
         }
         model.getTabRemover().closeTabs(
                 TabClosureParams.closeTab(tab).allowUndo(false).build(), true);
+        if (reopenPrivate) open(true, true);
         schedule();
         return true;
     }
@@ -755,9 +764,27 @@ public final class ChromiumHost implements SourceTabs {
         if (tab == null || tab.getId() != key || !tab.getUrl().getSpec().equals(address)) return false;
         WebContents page = tab.getWebContents();
         if (page == null || page.isDestroyed()) return false;
-        page.getNavigationController().setUseDesktopUserAgent(enabled, true, false);
+        if (!mSettings.setSiteDesktop(tab.getProfile(), tab.getUrl(),
+                enabled ? silverpoetry.rainium.browser.SiteRule.ALLOW
+                        : silverpoetry.rainium.browser.SiteRule.BLOCK)) {
+            return false;
+        }
+        page.getNavigationController().setUseDesktopUserAgent(
+                enabled, !homeTab(tab) && !tab.isNativePage(), false);
         schedule();
         return true;
+    }
+
+    private void syncCurrentDesktop() {
+        Tab tab = current();
+        WebContents page = currentPage();
+        if (tab == null || page == null) return;
+        boolean shouldUseDesktop = org.chromium.chrome.browser.desktop_site.DesktopSiteUtils
+                .shouldOverrideDesktopSite(tab.getProfile(), tab.getUrl(), mActivity);
+        if (shouldUseDesktop != page.getNavigationController().getUseDesktopUserAgent()) {
+            page.getNavigationController().setUseDesktopUserAgent(shouldUseDesktop, true, false);
+            schedule();
+        }
     }
 
     private @Nullable WebContents currentPage() {
@@ -1434,6 +1461,7 @@ public final class ChromiumHost implements SourceTabs {
 
     @Override public void defaultDesktop(boolean enabled) {
         mSettings.defaultDesktop(enabled);
+        syncCurrentDesktop();
     }
 
     @Override public void darkPages(boolean automatic) {

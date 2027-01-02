@@ -6,13 +6,13 @@ import silverpoetry.rainium.design.R as Icons
 /** Settings search and both playback entry points use the same labels and preference keys. */
 internal enum class SettingPage(val title: String, val summary: String, val icon: Int, val keywords: String) : NavKey {
     SEARCH("搜索与地址栏", "搜索引擎、搜索历史、输入建议", Icons.drawable.ic_search, "搜索联想 搜索建议 联网建议 关键词 网址 收藏 默认搜索引擎 主页搜索引擎 管理搜索引擎 本机建议"),
-    WEB("常规与网页", "起始页、下载、网页显示", R.drawable.ic_page, "起始页 空白页 新建标签 指定网址 主页 默认浏览器 UA 桌面版 电脑版 默认下载器 第三方下载器 系统下载 下载方式 下载位置 保存路径 每次下载前询问 保存前确认文件来源 下载后再次确认 保存安装包前再次确认 确认保存 文件类型 APK 下载通知 下载进度 下载完成 提醒 通知权限 密码 自动填充 暗色 黑夜 夜间模式 深色网页"),
+    WEB("常规与网页", "起始页、下载、网页显示", R.drawable.ic_page, "起始页 空白页 新建标签 指定网址 主页 恢复标签页 恢复提示 恢复上次 继续浏览 启动恢复 默认浏览器 UA 桌面版 电脑版 默认下载器 第三方下载器 系统下载 下载方式 下载位置 保存路径 每次下载前询问 保存前确认文件来源 下载后再次确认 保存安装包前再次确认 确认保存 文件类型 APK 下载通知 下载进度 下载完成 提醒 通知权限 密码 自动填充 暗色 黑夜 夜间模式 深色网页"),
     ACCESSIBILITY("无障碍", "网页缩放、系统字号与网站例外", R.drawable.ic_zoom_in,
         "网页显示 文字大小 字体大小 字体缩放 百分比 放大 缩小 默认比例 网站设置 单独缩放 页面缩放"),
     BARS("外观与操作", "界面风格、工具栏与菜单、标签页", R.drawable.ic_toolbar,
         "界面设置 地址栏位置 界面与材质 编辑工具栏 顶栏模式 编辑悬浮底栏 工具栏与菜单 编辑菜单 位置 自定义 前进 后退 刷新 常驻 风格 外观 主题 样式 Material MIUIX 小米 悬浮底栏 紧凑 平板模式 顶栏 手机 导航 卡片 标签页 扩展按钮 固定扩展 地址栏固定 滚动 收起 自动隐藏 长按"),
     DATA("隐私与数据", "网站权限、打开其他应用、数据清理与备份", R.drawable.ic_history,
-        "无痕模式 无痕扩展 插件 收藏夹 主页图标 桌面图标 快捷方式 历史记录 最近关闭 清理 缓存 浏览记录 Cookie 登录状态 网站权限 权限设置 默认拒绝 使用时询问 默认行为 外部应用 打开App 跳转 链接 记住 授权 拦截 通知 摄像头 相机 麦克风 位置 定位 传感器 剪贴板 局域网 本地网络设备 本机服务 恢复默认设置 重置 网站存储 空间用量 导出 导入 恢复 书签 资料 备份 迁移"),
+        "无痕模式 保持无痕 默认无痕 退出保留无痕 无痕扩展 插件 收藏夹 主页图标 桌面图标 快捷方式 历史记录 最近关闭 清理 缓存 浏览记录 Cookie 登录状态 网站权限 权限设置 默认拒绝 使用时询问 默认行为 外部应用 打开App 跳转 链接 记住 授权 拦截 通知 摄像头 相机 麦克风 位置 定位 传感器 剪贴板 局域网 本地网络设备 本机服务 恢复默认设置 重置 网站存储 空间用量 导出 导入 恢复 书签 资料 备份 迁移"),
     UPDATES("检查更新", "Rainium 与已安装扩展", R.drawable.ic_refresh, "升级 自动检查更新 自动更新 扩展更新 新版本 GitHub"),
     LICENSES("开源许可", "Chromium、界面和媒体组件", R.drawable.ic_page,
         "关于 授权 第三方 声明 版权 credits license MIUIX AndroidX Media3"),
@@ -46,6 +46,7 @@ internal val settingsByPage = mapOf(
         ToggleEntry(Option.WIDE_BOTTOM, "顶栏模式", "平板模式 宽窗口改用底栏"),
     ),
     SettingPage.DATA to listOf(
+        ToggleEntry(Option.KEEP_PRIVATE, "退出后保持无痕模式", "在无痕模式下退出后，下次启动仍默认进入无痕主页，不保留上次的无痕标签"),
         ToggleEntry(Option.PRIVATE_BOOKMARKS, "显示书签"),
         ToggleEntry(Option.PRIVATE_HISTORY, "显示历史记录"),
         ToggleEntry(Option.PRIVATE_SITES, "显示主页图标", "同步显示普通主页的网站和文件夹"),
@@ -61,7 +62,8 @@ internal val settingsByPage = mapOf(
         ToggleEntry(Option.SYSTEM_ZOOM, "跟随系统字号", "按系统字体大小缩放整个网页"),
     ),
     SettingPage.WEB to listOf(
-        ToggleEntry(Option.DESKTOP, "使用电脑版", "与菜单同步，所有新打开的网页都跟随此设置"),
+        ToggleEntry(Option.RESTORE_TABS, "提示恢复上次的标签页", "启动浏览器时，在主页显示上次未关闭的普通标签页"),
+        ToggleEntry(Option.DESKTOP, "默认使用电脑版", "新打开且未单独设置的网站默认请求电脑版网页"),
         ToggleEntry(Option.AUTO_DARK, "自动深色网页", "系统开启深色模式时，用 Chromium 将浅色网页转为深色。可为单个网站关闭"),
     ),
     SettingPage.VIDEO to listOf(
@@ -74,6 +76,7 @@ internal val settingsByPage = mapOf(
     )
 )
 
+internal val privateDisplayKeys = setOf(Option.PRIVATE_BOOKMARKS, Option.PRIVATE_HISTORY, Option.PRIVATE_SITES)
 internal val videoEntryOptions = setOf(Option.VIDEO_ASSIST, Option.AUTO_PLAYER)
 internal val playerGroups = linkedMapOf(
     "网页视频工具" to videoEntryOptions,

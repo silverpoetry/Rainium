@@ -15,7 +15,11 @@ import silverpoetry.rainium.browser.VideoPreferences
 internal typealias Option = silverpoetry.rainium.browser.BrowserOption
 
 /** Window-local snapshot of user defaults. Never stores browsing data. */
-internal class BrowserPreferences(private val browser: BrowserWindow, private val store: SharedPreferences?) {
+internal class BrowserPreferences(
+    private val browser: BrowserWindow,
+    private val store: SharedPreferences?,
+    private val privateActive: () -> Boolean = { false },
+) {
     private fun read() = Option.snapshot(store?.all.orEmpty())
     private var values by mutableStateOf(read())
 
@@ -84,11 +88,19 @@ internal class BrowserPreferences(private val browser: BrowserWindow, private va
         startPage = StartPage.read(store?.all?.get(StartPage.KEY))
         holdRate = readRate()
         tools = VideoToolbar.read(store?.all.orEmpty())
+        syncPrivateStart()
         applyDefaults()
+    }
+
+    private fun syncPrivateStart() {
+        val keep = get(Option.KEEP_PRIVATE) && privateActive()
+        if (keep) store?.edit { putBoolean(Option.ACTIVE_PRIVATE_KEY, true) }
+        else if (store?.contains(Option.ACTIVE_PRIVATE_KEY) == true) store.edit { remove(Option.ACTIVE_PRIVATE_KEY) }
     }
 
     private fun applyDefaults() {
         browser.defaultDesktop(get(Option.DESKTOP))
+        browser.allowSessionRestore(get(Option.RESTORE_TABS))
         browser.enableVideoAssist(get(Option.VIDEO_ASSIST))
         browser.backgroundMediaPlayback(get(Option.BACKGROUND))
     }
@@ -98,10 +110,17 @@ internal class BrowserPreferences(private val browser: BrowserWindow, private va
 
     fun set(option: Option, value: Boolean) {
         if (get(option) == value) return
-        store?.edit { putBoolean(option.key, value) }
+        store?.edit {
+            putBoolean(option.key, value)
+            if (option == Option.KEEP_PRIVATE) {
+                if (value && privateActive()) putBoolean(Option.ACTIVE_PRIVATE_KEY, true)
+                else remove(Option.ACTIVE_PRIVATE_KEY)
+            }
+        }
         values = values + (option to value)
         when (option) {
             Option.DESKTOP -> browser.defaultDesktop(value)
+            Option.RESTORE_TABS -> browser.allowSessionRestore(value)
             Option.VIDEO_ASSIST -> browser.enableVideoAssist(value)
             Option.BACKGROUND -> browser.backgroundMediaPlayback(value)
             else -> Unit

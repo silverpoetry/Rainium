@@ -534,7 +534,7 @@ bool SelectionPopupController::ShowSelectionMenu(
         self.assertIn("pref_provider_->SetWebsiteSetting(primary_pattern, secondary_pattern,", patched)
         self.assertNotIn("Wildcard()", patched)
         for token in ("!is_off_the_record_", "SessionModel::DURABLE", "GEOLOCATION_WITH_OPTIONS",
-                      "ContentSettingsType::LOCAL_NETWORK"):
+                      "ContentSettingsType::LOCAL_NETWORK", "ContentSettingsType::REQUEST_DESKTOP_SITE"):
             self.assertLess(patched.index(token), patched.index("prefs_->CommitPendingWrite()"))
         self.assertEqual(patched.count("prefs_->CommitPendingWrite()"), 1)
 
@@ -736,8 +736,41 @@ bool ChromeDownloadManagerDelegate::
     def test_pre_target_reader_does_not_run_on_cancel_or_manual_resume(self):
         item = apply_source.patch_download_item(
             "      if (job_)\n        job_->Resume(true);\n"
+            "  if (etag_ != new_create_info.etag ||\n"
+            "      last_modified_time_ != new_create_info.last_modified) {\n"
+            "    received_slices_.clear();\n"
+            "    destination_info_.received_bytes = 0;\n"
+            "  }\n"
+            "  download_file_ = std::move(file);\n"
+            "  if (state_ == RESUMING_INTERNAL) {\n"
+            "    if (total_bytes_ == 0 && new_create_info.total_bytes > 0)\n"
+            "      total_bytes_ = new_create_info.total_bytes;\n"
+            "    UpdateValidatorsOnResumption(new_create_info);\n"
+            "  }\n\n"
             "  TransitionTo(TARGET_PENDING_INTERNAL);\n\n  job_->Start(download_file_.get(),\n"
-            "  if (cancel) return;\n  destination_info_.target_path = target_info.target_path;")
+            "  if (cancel) return;\n  destination_info_.target_path = target_info.target_path;\n"
+            "    int64_t validation_length = GetDownloadValidationLengthConfig();\n"
+            "    if (download_params->offset() > validation_length) {\n"
+            "      // There is enough data for validation, set the file_offset so\n"
+            "      // DownloadFileImpl will validate the data between offset to\n"
+            "      // file_offset.\n"
+            "      download_params->set_use_if_range(false);\n"
+            "      download_params->set_file_offset(download_params->offset());\n"
+            "      download_params->set_offset(download_params->offset() -\n"
+            "                                  validation_length);\n"
+            "    } else {\n"
+            "      // There is not enough data for validation, simply overwrites the\n"
+            "      // existing data from the beginning.\n"
+            "      download_params->set_offset(0);\n"
+            "      download_params->set_hash_state(std::nullopt);\n"
+            "    }")
+        self.assertLess(item.index("UpdateValidatorsOnResumption(new_create_info)"),
+                        item.index("download_file_ = std::move(file)"))
+        self.assertIn("new_create_info.offset == 0 ||", item)
+        self.assertIn("DownloadFileDetach", item)
+        self.assertIn("DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED", item)
+        self.assertIn("64 * 1024", item)
+        self.assertIn("set_hash_of_partial_file(std::string())", item)
         self.assertLess(item.index("job_->Pause()"), item.index("job_->Start("))
         self.assertIn("state_ == INITIAL_INTERNAL && !transient_", item)
         self.assertIn('"application/x-chrome-extension"', item)
@@ -748,6 +781,30 @@ bool ChromeDownloadManagerDelegate::
         parallel = apply_source.patch_parallel_job(
             "  if (result == DOWNLOAD_INTERRUPT_REASON_NONE)\n    BuildParallelRequestAfterDelay();")
         self.assertIn("&& !is_paused()", parallel)
+        base_file = apply_source.patch_base_file(
+            "    // Truncate trailing unverified bytes past the target size\n"
+            "    if (file_.IsValid() && file_.GetLength() > target_size) {\n"
+            "      file_.SetLength(target_size);\n"
+            "    }\n"
+            "  }")
+        self.assertEqual(base_file.count("file_.SetLength(target_size);"), 2)
+        provider = apply_source.patch_offline_provider(
+            "  if (offline_item.state == OfflineItemState::COMPLETE ||\n"
+            "      offline_item.state == OfflineItemState::FAILED ||\n"
+            "      offline_item.state == OfflineItemState::CANCELLED) {\n"
+            "    // TODO(crbug.com/40616574): May be move this to DownloadItem.\n"
+            "    // Never call this for completed downloads from history.\n"
+            "    item->RemoveObserver(this);\n\n"
+            "    update_delta.state_changed = true;\n"
+            "    if (item->GetState() == DownloadItem::COMPLETE)\n"
+            "      AddCompletedDownload(item);\n"
+            "  }")
+        self.assertIn("if (offline_item.state != OfflineItemState::FAILED)", provider)
+        process_init = apply_source.patch_process_init(
+            "import org.chromium.net.RegistrationPolicyApplicationStatus;\n"
+            "NetworkChangeNotifier.setAutoDetectConnectivityState(new RegistrationPolicyApplicationStatus());")
+        self.assertIn("RegistrationPolicyAlwaysRegister", process_init)
+        self.assertNotIn("RegistrationPolicyApplicationStatus", process_init)
 
     def test_document_grant_is_not_re_reserved_as_a_filename(self):
         target = apply_source.patch_file_type_confirmation(self.FILE_TARGET)
@@ -1375,6 +1432,30 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
         with ZipFile(BytesIO(data)) as z:
             self.assertIsNone(z.testzip())
             self.assertIn("ui/res/drawable/rainium_window_ic_history.xml", z.namelist())
+
+    def test_private_start_restore_toggle_site_desktop_and_download_recovery_contracts(self):
+        from package_ui import ROOT
+        source = ROOT / "tools/chromium_source"
+        activity = (source / "RainiumActivity.java").read_text(encoding="utf-8")
+        host = (source / "ChromiumHost.java").read_text(encoding="utf-8")
+        session = (source / "NativeSession.java").read_text(encoding="utf-8")
+        settings = (source / "SourceSettings.java").read_text(encoding="utf-8")
+        downloads = (source / "SourceDownloads.java").read_text(encoding="utf-8")
+        actions = (ROOT / "shell/src/main/java/silverpoetry/rainium/window/BrowserActions.kt").read_text(encoding="utf-8")
+        self.assertIn("SourceWindow.Companion.shouldStartPrivate(this)", activity)
+        self.assertIn("SourceWindow.Companion.clearPrivateStart(this)", activity)
+        self.assertIn("if (reopenPrivate) open(true, true);", host)
+        self.assertLess(host.index("closeTabs("), host.index("if (reopenPrivate) open(true, true);"))
+        self.assertIn("void setEnabled(boolean enabled)", session)
+        self.assertIn("if (!enabled) {\n            clear();", session)
+        self.assertIn("WebsitePreferenceBridge.toDomainWildcardPattern(url.getSpec())", settings)
+        self.assertIn("case DESKTOP -> ContentSettingsType.REQUEST_DESKTOP_SITE;", settings)
+        self.assertIn("mSettings.setSiteDesktop(tab.getProfile(), tab.getUrl()", host)
+        desktop_fn = actions.split("internal fun desktop(", 1)[1].split("internal fun icon(", 1)[0]
+        self.assertNotIn("options.set(Option.DESKTOP", desktop_fn)
+        self.assertIn("case OfflineItemState.PENDING, OfflineItemState.PAUSED -> DownloadPhase.PAUSED;", downloads)
+        self.assertIn("DownloadIssue.WAITING_WIFI", downloads)
+        self.assertIn("FailState.SERVER_NO_RANGE -> DownloadIssue.NO_RANGE;", downloads)
 
 
 if __name__ == "__main__":

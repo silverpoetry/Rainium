@@ -5,6 +5,7 @@ import android.graphics.Typeface
 import android.view.Gravity
 import android.widget.TextView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
@@ -59,7 +60,7 @@ internal fun LocalHome(privateMode: Boolean, showPrivateSites: Boolean, search: 
     layout: HomeLayout, active: Boolean, showEdit: Boolean, editLeft: Boolean, customize: (() -> HomeEditSession?)?, navigate: (String) -> Unit,
     picture: android.graphics.Bitmap?, restorableTabs: Int, editingAddress: Boolean,
     onSearchPosition: (Rect) -> Unit, kind: ToolbarKind, editing: HomeEditCommands?, pins: HomePins?,
-    scan: (() -> Unit)?, moveSite: (Int, Int) -> Unit, resume: () -> Unit) {
+    scan: (() -> Unit)?, moveSite: (Int, Int) -> Unit, dismissResume: (() -> Unit)? = null, resume: () -> Unit) {
     val editor = editing?.session
     val allowEdit = editor == null && !privateMode && !editingAddress && customize != null
     val edit: (() -> Unit)? = if (allowEdit) ({ customize.invoke() }) else null
@@ -177,12 +178,25 @@ internal fun LocalHome(privateMode: Boolean, showPrivateSites: Boolean, search: 
             HomeCapsule(Modifier.align(Alignment.BottomCenter).padding(horizontal =
                 if (topBar && showEdit && edit != null && maxWidth < 600.dp) 80.dp else 20.dp, vertical = 16.dp)
                 .widthIn(max = 440.dp), privateMode = false) {
-                Row(Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = resume)
-                    .heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("恢复上次的 ${restorableTabs} 个标签页", Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Icon(painterResource(Icons.drawable.ic_arrow), null, Modifier.size(18.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f, fill = false)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = resume)
+                        .heightIn(min = 48.dp)
+                        .padding(start = 18.dp, end = if (dismissResume != null) 10.dp else 18.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("恢复上次的 ${restorableTabs} 个标签页", Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (dismissResume == null) {
+                            Icon(painterResource(Icons.drawable.ic_arrow), null, Modifier.size(18.dp))
+                        }
+                    }
+                    if (dismissResume != null) {
+                        Box(Modifier.width(1.dp).height(18.dp).background(LocalContentColor.current.copy(alpha = .16f)))
+                        silverpoetry.rainium.design.NamedIconButton("关闭恢复提示", dismissResume, modifier = Modifier.size(48.dp)) {
+                            Icon(painterResource(R.drawable.ic_close), null, Modifier.size(16.dp),
+                                tint = LocalContentColor.current.copy(alpha = .72f))
+                        }
+                    }
                 }
             }
         }

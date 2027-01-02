@@ -104,6 +104,8 @@ interface BrowserWindow : AutoCloseable {
     fun start()
     fun open(mode: BrowsingMode, start: Boolean = true)
     fun restoreSession()
+    fun dismissSessionRestore() {}
+    fun allowSessionRestore(enabled: Boolean) {}
     fun select(id: TabId)
     /** Exact, in-memory comparison only. Never expose background URLs in the UI snapshot. */
     fun matchesDocument(id: TabId, url: String): Boolean

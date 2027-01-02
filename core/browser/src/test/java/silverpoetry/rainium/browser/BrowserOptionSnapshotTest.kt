@@ -65,10 +65,20 @@ class BrowserOptionSnapshotTest {
             BrowserOption.HOME_EDIT, BrowserOption.HOME_EDIT_LEFT, BrowserOption.WEB_TOP_UNDERLAY),
             options.filter { it.resetGroup == ResetGroup.APPEARANCE }.toSet())
         assertEquals(setOf(BrowserOption.PRIVATE_BOOKMARKS, BrowserOption.PRIVATE_HISTORY, BrowserOption.PRIVATE_SITES,
+            BrowserOption.KEEP_PRIVATE, BrowserOption.RESTORE_TABS,
             BrowserOption.DESKTOP, BrowserOption.WEB_VIBRATION, BrowserOption.AUTO_DARK, BrowserOption.SYSTEM_ZOOM,
                 BrowserOption.SAVE_HISTORY, BrowserOption.SAVE_SEARCH_HISTORY, BrowserOption.SUGGEST_HISTORY,
             BrowserOption.SUGGEST_BOOKMARKS, BrowserOption.SUGGEST_TABS),
             options.filter { it.resetGroup == ResetGroup.WEB }.toSet())
         assertEquals(setOf(ResetGroup.VIDEO, ResetGroup.WEB, ResetGroup.APPEARANCE), options.map { it.resetGroup }.toSet())
+    }
+
+    @Test fun privateStartMarkerIsExcludedFromOptionSnapshots() {
+        val raw = mapOf(BrowserOption.ACTIVE_PRIVATE_KEY to true, BrowserOption.KEEP_PRIVATE.key to false,
+            BrowserOption.RESTORE_TABS.key to false)
+        val stored = BrowserOption.snapshot(raw, includeDefaults = false)
+        assertEquals(mapOf(BrowserOption.KEEP_PRIVATE to false, BrowserOption.RESTORE_TABS to false), stored)
+        assertTrue(BrowserOption.KEEP_PRIVATE.initial)
+        assertTrue(BrowserOption.RESTORE_TABS.initial)
     }
 }

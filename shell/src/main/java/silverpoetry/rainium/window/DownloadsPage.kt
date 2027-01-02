@@ -263,6 +263,18 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
         }
         val key = item.key
         if (key is TransferKey.Browser) {
+            if (type == FileAction.RETRY) {
+                var link: WebAddress? = null
+                controller?.resolve(mode, TransferReference.Live(key.guid)) { link = it?.download }?.close()
+                val target = link?.value
+                if (target != null && mode == BrowsingMode.REGULAR) {
+                    retry = item
+                    url = target
+                } else {
+                    feedback.show("下载链接已失效，请回到原网页")
+                }
+                return
+            }
             val command = when (type) {
                 FileAction.PAUSE -> DownloadCommand.PAUSE
                 FileAction.RESUME -> DownloadCommand.RESUME
@@ -673,16 +685,23 @@ internal fun DownloadsPage(browser: BrowserWindow, owner: TabInfo?, mode: Browsi
                         val native = useBrowser
                         perform(if (native) "无法新建浏览器下载，请重新打开下载页" else "无法新建下载，请检查系统下载服务") {
                             try {
+                                val old = retry
                                 if (native) {
                                     val source = manual ?: browser.manualDownloads(checkNotNull(owner))?.also { manual = it }
                                     check(source?.enqueue(destination.value) == true)
+                                    val oldBrowser = old?.key as? TransferKey.Browser
+                                    if (oldBrowser != null) controller?.control(mode, oldBrowser.guid, DownloadCommand.FORGET)
                                 } else {
-                                    val old = retry
                                     withContext(Dispatchers.IO) { manager.add(destination.value, taskFolder) }
                                     if (old != null) {
-                                        try { withContext(Dispatchers.IO) { manager.hide(old) } }
-                                        catch (cancelled: CancellationException) { throw cancelled }
-                                        catch (_: IllegalStateException) { feedback.show("新任务已添加，旧记录未移除") }
+                                        val oldBrowser = old.key as? TransferKey.Browser
+                                        if (oldBrowser != null) {
+                                            controller?.control(mode, oldBrowser.guid, DownloadCommand.FORGET)
+                                        } else {
+                                            try { withContext(Dispatchers.IO) { manager.hide(old) } }
+                                            catch (cancelled: CancellationException) { throw cancelled }
+                                            catch (_: IllegalStateException) { feedback.show("新任务已添加，旧记录未移除") }
+                                        }
                                     }
                                 }
                                 clearEntry()

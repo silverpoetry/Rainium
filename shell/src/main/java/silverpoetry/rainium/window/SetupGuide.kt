@@ -430,11 +430,12 @@ private fun PrivacyGuide(actions: BrowserActions) {
     var details by rememberSaveable { mutableStateOf(false) }
     GuidePanel { HistoryOptions(options) }
     GuidePanel {
+        SettingsSwitches(SettingPage.DATA, options, keys = setOf(Option.KEEP_PRIVATE))
         PrivateDefault(manager)
         manager.error?.let { ExtensionNote(it) }
         SettingLink("在无痕模式下显示", if (details) "收起" else "书签、历史和主页图标", R.drawable.ic_private_view) {
             details = !details
         }
-        AnimatedVisibility(details) { Column { SettingsSwitches(SettingPage.DATA, options) } }
+        AnimatedVisibility(details) { Column { SettingsSwitches(SettingPage.DATA, options, keys = privateDisplayKeys) } }
     }
 }

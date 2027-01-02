@@ -60,9 +60,11 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
         return true
     }
 
+    @JvmOverloads
     fun update(id: String, name: String, received: Long, total: Long, created: Long, privateMode: Boolean,
                phase: DownloadPhase?, resume: Boolean, links: DownloadLinks?, mediaId: Long,
-               finishedAt: Long, initial: Boolean, sampledAt: Long = System.nanoTime() / 1_000_000L) {
+               finishedAt: Long, initial: Boolean, sampledAt: Long = System.nanoTime() / 1_000_000L,
+               issue: DownloadIssue? = null) {
         val mode = if (privateMode) BrowsingMode.PRIVATE else BrowsingMode.REGULAR
         if (phase != null && id in completed) return
         if (held.isNotEmpty()) {
@@ -79,8 +81,9 @@ class SourceTransfers(private val source: SourceTabs) : WebTransfers {
         if (!initial && !privateMode && old == null && id !in completed && created >= openedAt &&
             (phase == DownloadPhase.RUNNING || (phase == null && mediaId > 0))) started()
         if (phase != null) {
+            val reportedIssue = issue ?: if (phase == DownloadPhase.INTERRUPTED) DownloadIssue.INTERRUPTED else null
             val task = WebTransfer(id, name, received.coerceAtLeast(0), total.coerceAtLeast(0), created, mode,
-                phase, resume, if (phase == DownloadPhase.INTERRUPTED) DownloadIssue.INTERRUPTED else null,
+                phase, resume, reportedIssue,
                 if (phase == DownloadPhase.RUNNING) rates.observe(id, received, sampledAt) else null,
                 mediaId.takeIf { !privateMode && it > 0 })
             entries[id] = Entry(task, links)

@@ -16,6 +16,8 @@ enum class BrowserOption(val key: String, val initial: Boolean = true) {
     PRIVATE_BOOKMARKS("private_show_bookmarks"),
     PRIVATE_HISTORY("private_show_history"),
     PRIVATE_SITES("private_show_sites"),
+    KEEP_PRIVATE("keep_private_mode"),
+    RESTORE_TABS("restore_tabs_prompt"),
     SAVE_HISTORY("save_browser_history"),
     SAVE_SEARCH_HISTORY("save_search_history"),
     SUGGEST_HISTORY("suggest_history"),
@@ -42,7 +44,7 @@ enum class BrowserOption(val key: String, val initial: Boolean = true) {
     val resetGroup: ResetGroup get() = when (this) {
         MIUIX, DOCK_BLUR, LIQUID_BAR, STRONG_GLASS_BLUR, SWIPE_UP, HOME_EDIT, HOME_EDIT_LEFT, COMPACT_TOP, WIDE_BOTTOM, TAB_LIST,
         TABS_FROM_BOTTOM, WEB_TOP_UNDERLAY -> ResetGroup.APPEARANCE
-        PRIVATE_BOOKMARKS, PRIVATE_HISTORY, PRIVATE_SITES,
+        PRIVATE_BOOKMARKS, PRIVATE_HISTORY, PRIVATE_SITES, KEEP_PRIVATE, RESTORE_TABS,
         SAVE_HISTORY, SAVE_SEARCH_HISTORY, SUGGEST_HISTORY, SUGGEST_BOOKMARKS, SUGGEST_TABS,
         DESKTOP, WEB_VIBRATION, AUTO_DARK, SYSTEM_ZOOM -> ResetGroup.WEB
         VIDEO_ASSIST, AUTO_PLAYER, AUTO_PIP, BACKGROUND, DETAILS, ARTWORK,
@@ -50,6 +52,9 @@ enum class BrowserOption(val key: String, val initial: Boolean = true) {
     }
 
     companion object {
+        /** Transient local flag recording only that the window exited while in private mode. */
+        const val ACTIVE_PRIVATE_KEY = "active_private_mode"
+
         /** One immutable read for the window, backup and rollback. A missing option gets
          * its default. An incompatible stored value must never enable a capability. */
         fun snapshot(values: Map<String, *>, includeDefaults: Boolean = true): Map<BrowserOption, Boolean> =

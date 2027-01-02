@@ -1,7 +1,7 @@
 package silverpoetry.rainium.browser
 
 enum class SiteFeature(val permission: Boolean = false) {
-    SCRIPT, SOUND, IMAGES, POPUPS, AUTO_DARK, SENSORS(true), LOCATION(true), CAMERA(true), MICROPHONE(true), CLIPBOARD(true), NOTIFICATIONS(true),
+    DESKTOP, AUTO_DARK, SCRIPT, SOUND, IMAGES, POPUPS, SENSORS(true), LOCATION(true), CAMERA(true), MICROPHONE(true), CLIPBOARD(true), NOTIFICATIONS(true),
     LOCAL_NETWORK(true), LOOPBACK_NETWORK(true),
 }
 

@@ -496,4 +496,27 @@ class WindowCoordinatorTest {
         assertTrue(window.selectDocument(window.selected!!.id))
         assertEquals(PAGE, page.history.position)
     }
+
+    @Test fun sessionRestoreCanBeDismissedOrDisabledWithoutTouchingOpenTabs() {
+        startWithOffer()
+        assertEquals(2, window.restorableTabs)
+        window.dismissSessionRestore()
+        assertEquals(0, window.restorableTabs)
+        assertEquals(listOf<WindowSession?>(null), disk.writes)
+
+        val secondDisk = Disk()
+        val second = WindowCoordinator(secondDisk, ::Page)
+        second.allowSessionRestore(false)
+        second.start {}
+        secondDisk.deliver(WindowSession(listOf(page("old1"), page("old2")), 0))
+        assertEquals(0, second.restorableTabs)
+        val active = second.current!!
+        active.saved = page("live")
+        active.history.visit()
+        second.save()
+        assertEquals(listOf<WindowSession?>(null, null), secondDisk.writes)
+        second.allowSessionRestore(true)
+        second.save()
+        assertEquals("live", secondDisk.writes.last()!!.tabs.single().title)
+    }
 }

@@ -282,7 +282,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         if (Intent.ACTION_MAIN.equals(getIntent().getAction())) {
             // The very first layout is the existing editable home, with its own
             // stores. No handler or blocking library load in front of this frame.
-            mLaunchTabs = new SourceLaunchTabs();
+            mLaunchTabs = new SourceLaunchTabs(SourceWindow.Companion.shouldStartPrivate(this));
             mLaunch.afterLayout(() -> {
                 mLaidOut = true;
                 // Give focus and the first input frame priority. A visible
@@ -396,8 +396,18 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         Tab initial = intent == null ? null : receive(intent);
         // A supplied intent already owns its target. Never navigate that tab twice.
         if (initial == null) {
-            String start = mHost.shell().regularStartPage();
-            createTab(false, start.isEmpty() ? homeUrl() : start);
+            boolean startPrivate = mLaunchTabs != null && mLaunchTabs.getInitialPrivate();
+            if (startPrivate && !org.chromium.chrome.browser.incognito.IncognitoUtils
+                    .isIncognitoModeEnabled(original)) {
+                SourceWindow.Companion.clearPrivateStart(this);
+                startPrivate = false;
+            }
+            if (startPrivate) {
+                createTab(true, homeUrl());
+            } else {
+                String start = mHost.shell().regularStartPage();
+                createTab(false, start.isEmpty() ? homeUrl() : start);
+            }
         } else if (Intent.ACTION_VIEW.equals(intent.getAction()) && !isTabShortcut(intent)) {
             mLaunch.expectDocument(initial.getId());
         }
@@ -483,8 +493,10 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
             boolean incognito = intent.getBooleanExtra(IntentHandler.EXTRA_OPEN_NEW_INCOGNITO_TAB, false);
             if (incognito && !org.chromium.chrome.browser.incognito.IncognitoUtils
                     .isIncognitoModeEnabled(ProfileManager.getLastUsedRegularProfile())) return null;
-            return creator(incognito).createNewTab(new LoadUrlParams(newTabUrl(incognito, true)),
+            Tab tab = creator(incognito).createNewTab(new LoadUrlParams(newTabUrl(incognito, true)),
                     TabLaunchType.FROM_CHROME_UI, null);
+            if (tab != null) mSelector.selectModel(incognito);
+            return tab;
         }
         if ((getPackageName() + ".SHOW_DOWNLOADS").equals(intent.getAction())) {
             if (IntentHandler.wasIntentSenderChrome(intent)) {
@@ -526,7 +538,10 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
             }
             if (text == null) return null;
             Tab tab = mRegular.createNewTab(new LoadUrlParams(homeUrl()), TabLaunchType.FROM_EXTERNAL_APP, null);
-            if (tab != null) mHost.deliver(tab, text, null);
+            if (tab != null) {
+                mSelector.selectModel(false);
+                mHost.deliver(tab, text, null);
+            }
             return tab;
         }
         if (!Intent.ACTION_VIEW.equals(intent.getAction())) return null;
@@ -539,6 +554,7 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
         Tab tab = mRegular.createNewTab(new LoadUrlParams(url.getSpec()),
                 TabLaunchType.FROM_EXTERNAL_APP, null);
         if (tab != null) {
+            mSelector.selectModel(false);
             prepareViewport(tab.getWebContents());
             mHost.deliver(tab, null, url.getSpec());
         }
@@ -564,8 +580,9 @@ public final class RainiumActivity extends ComponentActivity implements WindowPo
     }
 
     private void createTab(boolean privateMode, String url) {
-        creator(privateMode).createNewTab(new LoadUrlParams(url),
+        Tab tab = creator(privateMode).createNewTab(new LoadUrlParams(url),
                 TabLaunchType.FROM_CHROME_UI, null);
+        if (tab != null) mSelector.selectModel(privateMode);
     }
     @Override public boolean managesSessions() { return true; }
     @Override public String homeUrl() { return "about:blank"; }

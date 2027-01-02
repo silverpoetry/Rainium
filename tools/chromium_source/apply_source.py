@@ -54,6 +54,9 @@ ATTACHMENT_LOADER = "services/network/url_loader.cc"
 THIN_OPTIONS = "components/thin_webview/java/src/org/chromium/components/thinwebview/ThinWebViewConstraints.java"
 THIN_WINDOW = "components/thin_webview/internal/java/src/org/chromium/components/thinwebview/internal/ThinWebViewImpl.java"
 DOWNLOAD_ITEM = "components/download/internal/common/download_item_impl.cc"
+BASE_FILE = "components/download/internal/common/base_file.cc"
+OFFLINE_PROVIDER = "chrome/browser/download/download_offline_content_provider.cc"
+PROCESS_INIT = "chrome/android/java/src/org/chromium/chrome/browser/init/ProcessInitializationHandler.java"
 PARALLEL_JOB = "components/download/internal/common/parallel_download_job.cc"
 DOWNLOAD_TARGET = "chrome/browser/download/chrome_download_manager_delegate.cc"
 FILE_TARGET = "chrome/browser/download/download_target_determiner.cc"
@@ -473,6 +476,7 @@ def patch_channel_decision(text):
           case ContentSettingsType::SENSORS:
           case ContentSettingsType::LOCAL_NETWORK:
           case ContentSettingsType::LOOPBACK_NETWORK:
+          case ContentSettingsType::REQUEST_DESKTOP_SITE:
             prefs_->CommitPendingWrite();
             break;
           default:
@@ -720,6 +724,101 @@ def patch_thin_window(text):
 
 
 def patch_download_item(text):
+    # Full restarts (including HTTP 200 responses with identical or empty validators)
+    # must discard stale parallel slices and partial hash state before job creation.
+    text = once(text, """  if (etag_ != new_create_info.etag ||
+      last_modified_time_ != new_create_info.last_modified) {
+    received_slices_.clear();
+    destination_info_.received_bytes = 0;
+  }""", """  if (new_create_info.offset == 0 ||
+      etag_ != new_create_info.etag ||
+      last_modified_time_ != new_create_info.last_modified) {
+    received_slices_.clear();
+    destination_info_.received_bytes = 0;
+    destination_info_.hash.clear();
+    hash_state_.reset();
+  }""")
+    # Reject captive-portal / gateway 200 OK HTML bodies before touching the existing
+    # partial binary file, and update validators before DownloadJobFactory inspects them.
+    text = once(text, "  download_file_ = std::move(file);", """  if (state_ == RESUMING_INTERNAL &&
+      new_create_info.result == DOWNLOAD_INTERRUPT_REASON_NONE) {
+    const bool had_partial_data =
+        GetReceivedBytes() > 0 || !received_slices_.empty();
+    const bool original_non_html =
+        !mime_type_.empty() &&
+        !base::EqualsCaseInsensitiveASCII(mime_type_, "text/html") &&
+        !base::EqualsCaseInsensitiveASCII(mime_type_, "application/xhtml+xml");
+    const bool response_is_html =
+        base::EqualsCaseInsensitiveASCII(new_create_info.mime_type, "text/html") ||
+        base::EqualsCaseInsensitiveASCII(new_create_info.mime_type,
+                                         "application/xhtml+xml");
+    if (had_partial_data && new_create_info.offset == 0 && original_non_html &&
+        response_is_html && new_create_info.content_disposition.empty()) {
+      if (file) {
+        GetDownloadTaskRunner()->PostTask(
+            FROM_HERE, base::BindOnce(base::IgnoreResult(&DownloadFileDetach),
+                                      std::move(file)));
+      }
+      if (cancel_request_callback) {
+        std::move(cancel_request_callback).Run(false);
+      }
+      deferred_interrupt_reason_ = DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED;
+      TransitionTo(INTERRUPTED_TARGET_PENDING_INTERNAL);
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, base::BindOnce(&DownloadItemImpl::DetermineDownloadTarget,
+                                    weak_ptr_factory_.GetWeakPtr()));
+      return;
+    }
+    if (new_create_info.offset == 0) {
+      total_bytes_ = new_create_info.total_bytes;
+    } else if (total_bytes_ == 0 && new_create_info.total_bytes > 0 &&
+               request_info_.range_request_from == kInvalidRange &&
+               request_info_.range_request_to == kInvalidRange) {
+      total_bytes_ = new_create_info.offset + new_create_info.total_bytes;
+    }
+    UpdateValidatorsOnResumption(new_create_info);
+  }
+
+  download_file_ = std::move(file);""")
+    text = once(text, """  if (state_ == RESUMING_INTERNAL) {
+    if (total_bytes_ == 0 && new_create_info.total_bytes > 0)
+      total_bytes_ = new_create_info.total_bytes;
+    UpdateValidatorsOnResumption(new_create_info);
+  }\n\n""", "")
+    # Validate a wider overlap window across network switches when strong validators
+    # are absent, and clear partial hash/slice state cleanly on small-offset restarts.
+    text = once(text, """    int64_t validation_length = GetDownloadValidationLengthConfig();
+    if (download_params->offset() > validation_length) {
+      // There is enough data for validation, set the file_offset so
+      // DownloadFileImpl will validate the data between offset to
+      // file_offset.
+      download_params->set_use_if_range(false);
+      download_params->set_file_offset(download_params->offset());
+      download_params->set_offset(download_params->offset() -
+                                  validation_length);
+    } else {
+      // There is not enough data for validation, simply overwrites the
+      // existing data from the beginning.
+      download_params->set_offset(0);
+      download_params->set_hash_state(std::nullopt);
+    }""", """    int64_t configured_length = GetDownloadValidationLengthConfig();
+    int64_t validation_length =
+        download_params->offset() > 64 * 1024
+            ? std::max(configured_length, static_cast<int64_t>(64 * 1024))
+            : configured_length;
+    if (download_params->offset() > validation_length) {
+      download_params->set_use_if_range(false);
+      download_params->set_file_offset(download_params->offset());
+      download_params->set_offset(download_params->offset() -
+                                  validation_length);
+    } else {
+      download_params->set_offset(0);
+      download_params->set_hash_of_partial_file(std::string());
+      download_params->set_hash_state(std::nullopt);
+      received_slices_.clear();
+      destination_info_.received_bytes = 0;
+      destination_info_.hash.clear();
+    }""")
     # Pause the reader before file initialization on the same sequence. Headers
     # are available, but a pending picker cannot consume an unbounded response.
     # Keep the original loader, including POST, cookies and one-use URLs.
@@ -739,6 +838,53 @@ def patch_download_item(text):
     job_->Resume(true);
   }
 """ + accept)
+
+
+def patch_base_file(text):
+    anchor = """    // Truncate trailing unverified bytes past the target size
+    if (file_.IsValid() && file_.GetLength() > target_size) {
+      file_.SetLength(target_size);
+    }
+  }"""
+    return once(text, anchor, anchor + """ else if (file_.IsValid()) {
+    int64_t target_size = (expected_size > 0) ? expected_size : bytes_so_far_;
+    if (target_size >= 0 && file_.GetLength() > target_size) {
+      file_.SetLength(target_size);
+    }
+  }""")
+
+
+def patch_offline_provider(text):
+    return once(text, """  if (offline_item.state == OfflineItemState::COMPLETE ||
+      offline_item.state == OfflineItemState::FAILED ||
+      offline_item.state == OfflineItemState::CANCELLED) {
+    // TODO(crbug.com/40616574): May be move this to DownloadItem.
+    // Never call this for completed downloads from history.
+    item->RemoveObserver(this);
+
+    update_delta.state_changed = true;
+    if (item->GetState() == DownloadItem::COMPLETE)
+      AddCompletedDownload(item);
+  }""", """  if (offline_item.state == OfflineItemState::COMPLETE ||
+      offline_item.state == OfflineItemState::FAILED ||
+      offline_item.state == OfflineItemState::CANCELLED) {
+    if (offline_item.state != OfflineItemState::FAILED) {
+      item->RemoveObserver(this);
+    }
+
+    update_delta.state_changed = true;
+    if (item->GetState() == DownloadItem::COMPLETE)
+      AddCompletedDownload(item);
+  }""")
+
+
+def patch_process_init(text):
+    # Keep NetworkChangeNotifier live while the browser process runs so background
+    # Wi-Fi <-> cellular transitions flush stale sockets before auto-resumption fires.
+    text = once(text, "import org.chromium.net.RegistrationPolicyApplicationStatus;",
+                "import org.chromium.net.RegistrationPolicyAlwaysRegister;")
+    return once(text, "new RegistrationPolicyApplicationStatus()",
+                "new RegistrationPolicyAlwaysRegister()")
 
 
 def patch_parallel_job(text):
@@ -4097,6 +4243,9 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
     lab.PINS[THIN_OPTIONS] = "6c7dc19715daf3fb3466de6d5a70d612e76000a9c0f94f1ef0f1769e888ed673"
     lab.PINS[THIN_WINDOW] = "113e31071af55d5fe14dc01e2275c3defc625465649d44a966f1a216f1bf5e7a"
     lab.PINS[DOWNLOAD_ITEM] = "64bfce0e2ca77ee46be9e247e8c9105bbe9aeba368381a645506e706e1c3df25"
+    lab.PINS[BASE_FILE] = "3e2b659b830c9db430bdbd4005de8e08164d8c6ab1bcaeb987ab0affc2a86cfa"
+    lab.PINS[OFFLINE_PROVIDER] = "92e1596534855af6b892f0795775a599ae38b5aa280aa72c058aef89b0d7afee"
+    lab.PINS[PROCESS_INIT] = "0f6adb80126847a3cad7a4af2621bf2e376264bfa32f1f7d5b8917d2aa4a8224"
     lab.PINS[PARALLEL_JOB] = "5931b05df94c52850e7af72f22fbceb29b4797dcb13bd74b1aaa175c6a5c2c09"
     lab.PINS[DOWNLOAD_PREFS] = "90a7f8519795ad7fb5e75dcaea27b4d63f7f5b55413394336bacb69b18c0158d"
     lab.PINS[FILE_TARGET] = "1daa73a441aff3a9a4166c53ff5c33c843a461dac07e06e34da7878b44fd44d6"
@@ -4409,6 +4558,9 @@ def apply(shared, source, runtime, libraries, previous, variant="source"):
         (THIN_OPTIONS, patch_thin_options),
         (THIN_WINDOW, patch_thin_window),
         (DOWNLOAD_ITEM, patch_download_item),
+        (BASE_FILE, patch_base_file),
+        (OFFLINE_PROVIDER, patch_offline_provider),
+        (PROCESS_INIT, patch_process_init),
         (DOWNLOAD_PREFS, patch_download_prefs),
         (FILE_TARGET, patch_file_type_confirmation),
         (PARALLEL_JOB, patch_parallel_job),

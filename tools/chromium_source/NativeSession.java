@@ -98,6 +98,7 @@ final class NativeSession {
     // A frozen tab's immutable contents can be reused until Chromium replaces or consumes them.
     private final WeakHashMap<WebContentsState, WindowSession.Tab> mFrozen = new WeakHashMap<>();
     private @Nullable WindowSession mPending;
+    private boolean mEnabled = true;
     private boolean mAcceptRead = true;
     private boolean mOwnsCheckpoint;
     private boolean mDirty = true;
@@ -110,7 +111,7 @@ final class NativeSession {
         QUEUE.read(() -> {
             WindowSession saved = mStore.read();
             mMain.post(() -> {
-                if (mClosed || !mAcceptRead || saved == null) return;
+                if (mClosed || !mEnabled || !mAcceptRead || saved == null) return;
                 mPending = saved;
                 mRefresh.run();
             });
@@ -123,8 +124,19 @@ final class NativeSession {
                 && !tab.canGoBack() && !tab.canGoForward();
     }
 
+    void setEnabled(boolean enabled) {
+        if (mClosed || mEnabled == enabled) return;
+        mEnabled = enabled;
+        if (!enabled) {
+            clear();
+        } else {
+            mOwnsCheckpoint = true;
+            changed();
+        }
+    }
+
     int count() {
-        if (mClosed || mPending == null) return 0;
+        if (mClosed || !mEnabled || mPending == null) return 0;
         Tab tab = mSelector.getCurrentTab();
         return tab != null && !tab.isDestroyed() && !tab.isClosing() && !tab.isOffTheRecord()
                 && emptyHome(tab) ? mPending.getTabs().size() : 0;
@@ -196,7 +208,7 @@ final class NativeSession {
 
     /** Coalesce bursts of navigation, title and tab model changes. Never called by scroll. */
     void changed() {
-        if (mClosed) return;
+        if (mClosed || !mEnabled) return;
         mDirty = true;
         mMain.removeCallbacks(mCheckpoint);
         mMain.postDelayed(mCheckpoint, 1500);
@@ -225,7 +237,7 @@ final class NativeSession {
     }
 
     void save() {
-        if (mClosed || !mDirty) return;
+        if (mClosed || !mEnabled || !mDirty) return;
         mMain.removeCallbacks(mCheckpoint);
         mDirty = false;
         TabModel model = mSelector.getModel(false);
