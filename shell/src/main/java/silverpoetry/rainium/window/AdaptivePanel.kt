@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -26,6 +27,7 @@ internal fun AdaptivePanel(title: String, dismiss: () -> Unit, gestures: Boolean
 
 @Composable
 internal fun LibrarySearch(query: String, placeholder: String, modifier: Modifier = Modifier,
-    requestEditing: Boolean = false, change: (String) -> Unit) {
-    BrowserSearchField(query, { change(it.take(256)) }, placeholder, modifier, requestEditing = requestEditing)
+    requestEditing: Boolean = false, containerColor: Color? = null, change: (String) -> Unit) {
+    BrowserSearchField(query, { change(it.take(256)) }, placeholder, modifier,
+        requestEditing = requestEditing, containerColor = containerColor)
 }

@@ -31,11 +31,7 @@ internal fun addressHost(address: String) = address.substringAfter("://")
     .substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@')
 
 @Composable
-internal fun dockColor(mode: BrowsingMode): Color {
-    val colors = MaterialTheme.colorScheme
-    return (if (mode == BrowsingMode.PRIVATE) colors.surfaceContainerHigh else colors.surface)
-        .copy(alpha = 1f)
-}
+internal fun dockColor(mode: BrowsingMode): Color = MaterialTheme.colorScheme.tabletControl
 
 private fun CommandContext.compactHost(): Pair<String, Boolean> {
     val caution = when {
@@ -121,7 +117,7 @@ internal fun CollapsibleTabletBar(
                 Box(Modifier.padding(horizontal = 12.dp).widthIn(min = 88.dp, max = 340.dp)
                     .fillMaxHeight(), contentAlignment = Alignment.Center) {
                     // Center the text independently of the material's minimum width and padding.
-                    FloatingSurface(Modifier.matchParentSize().padding(vertical = 3.dp), colors.surfaceContainer) {
+                    FloatingSurface(Modifier.matchParentSize().padding(vertical = 3.dp), colors.tabletControl) {
                         Spacer(Modifier.fillMaxSize())
                     }
                     Text(label, Modifier.padding(horizontal = 16.dp).clearAndSetSemantics {},

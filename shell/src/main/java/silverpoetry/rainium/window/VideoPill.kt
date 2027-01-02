@@ -126,9 +126,8 @@ internal fun VideoPill(video: PageVideo, tools: List<VideoTool>, backdrop: DockB
             delay(timeout)
             position.tuckIfIdle(request, room.x, edge)
         }
-        val pageColor = pageInk(backdrop, origin, measured)
-        val ink = pageColor ?: colors.onSurface
-        CompositionLocalProvider(LocalPageInk provides pageColor) {
+        val ink = colors.onSurface
+        CompositionLocalProvider(LocalPageInk provides null) {
             FloatingSurface(Modifier.widthIn(max = (maxWidth - 20.dp).coerceAtLeast(0.dp))
                 .absoluteOffset { IntOffset(inset + (position.x * room.x).roundToInt(), (position.y * room.y).roundToInt()) }
                 .pointerInput(position) {
@@ -149,7 +148,7 @@ internal fun VideoPill(video: PageVideo, tools: List<VideoTool>, backdrop: DockB
                     origin = it.positionInWindow().round()
                     measured = it.size
                 },
-                color = colors.surfaceContainerLowest) {
+                color = colors.tabletControl) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val label = if (position.tucked) "展开视频工具栏" else "收起视频工具栏"
                     Box(Modifier.size(44.dp, 48.dp).semantics { contentDescription = label }

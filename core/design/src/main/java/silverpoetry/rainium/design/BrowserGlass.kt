@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.shadow.Shadow
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
@@ -74,12 +76,16 @@ fun rememberGlassSource(draw: (DrawScope.() -> Unit)? = null): GlassSource {
 fun Modifier.glassSource(source: GlassSource?): Modifier =
     if (source == null) this else layerBackdrop(source.layer)
 
-// A floating control uses the navigation capsule's shadow, including on a solid backdrop.
-// Animate the whole material in one layer. Reserve paint outside its shape without changing
-// local coordinates, hit targets, or the area sampled from the page.
+// Unified fallback surface for all floating bars, search capsules and buttons:
+// crisp white surface in Light Mode, raised surfaceContainer in Dark and Private modes.
+val ColorScheme.floatingControlColor: Color
+    get() = (if (surface.luminance() > .5f) surface else surfaceContainer).copy(alpha = 1f)
+
+// A floating control uses a hollowed 24dp drop shadow (+ 4dp Y offset).
+// Reserve generous outsets so animated GraphicsLayers never clip the 3D shadow.
 private val controlShadow = GlassShadows.Float
 val FloatingSurfaceOutsets = LayerOutsets(
-    maxOf(8.dp, ((controlShadow.radius + maxOf(kotlin.math.abs(controlShadow.offsetX),
+    maxOf(56.dp, ((controlShadow.radius + maxOf(kotlin.math.abs(controlShadow.offsetX),
         kotlin.math.abs(controlShadow.offsetY))) / GlassDefaults.SourceDensity).dp)
 )
 
@@ -129,7 +135,7 @@ fun NavigationSurface(
 @Composable
 fun FloatingIcon(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    containerColor: Color = MaterialTheme.colorScheme.surface,
+    containerColor: Color = MaterialTheme.colorScheme.floatingControlColor,
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme

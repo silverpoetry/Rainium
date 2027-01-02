@@ -10,11 +10,11 @@ package silverpoetry.rainium.design.liquid
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.colorControls
 
-/** Lightweight stand-in for Kyant's `vibrancy()`. */
+/** Boost saturation before blurring to preserve vivid underlying hues through glass tint. */
 internal fun BackdropEffectScope.vibrancy() {
     colorControls(
         brightness = 0f,
         contrast = 1f,
-        saturation = 1.24f,
+        saturation = 1.5f,
     )
 }

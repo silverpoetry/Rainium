@@ -805,24 +805,12 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                 ToolbarBackdrop.CONTENT -> pendingGlass ?: glass?.source
                 ToolbarBackdrop.NONE -> null
             }
-            val clearHome = homeVisible && glass?.source != null && silverpoetry.rainium.design.LocalLiquidGlass.current
-            val photo = if (clearHome && wallpaper != null) remember(wallpaper, style, viewport, rtl) {
-                HomePhoto(wallpaper, style, viewport, rtl)
-            } else null
-            val artworkInk = when {
-                !clearHome -> null
-                blankStart -> colors.onSurface
-                else -> style.solidInk ?: Color.White
-            }
-            val pageColor = if (!homeVisible && toolbarGlass != null && toolbarGlass == glass?.source) {
-                val depth = if (groupedTop) railHeight else dockDepth
-                pageInk(glass, androidx.compose.ui.unit.IntOffset(0, if (groupedTop) statusHeight else
-                    viewport.height - safeBottom - depth), androidx.compose.ui.unit.IntSize(viewport.width, depth))
-            } else null
-            val railInk = if (clearHome && (groupedTop || dock) && homeCommands == null) {
-                val centre = if (groupedTop) statusHeight + railHeight / 2 else viewport.height - safeBottom - dockDepth / 2
-                remember(photo, centre, artworkInk) { photo?.inkAt(centre) ?: artworkInk }
-            } else null
+            // Theme-tinted glass (0xFF121212 / 0xFFFAFAFA at 63% alpha) maintains uniform
+            // legibility for theme onSurface ink across home wallpapers and web content.
+            val photo: HomePhoto? = null
+            val artworkInk: Color? = null
+            val pageColor: Color? = null
+            val railInk: Color? = null
             val controls: @Composable () -> Unit = {
                 CompositionLocalProvider(
                     LocalGlassSource provides toolbarGlass,
@@ -1269,9 +1257,7 @@ private fun WindowContent(browser: BrowserViewport, state: WindowState, catalog:
                         navigate, actions::dismiss,
                         floating = window.floating || groupedTop, focusWidthDp = fit.tabletBar?.editingWidth,
                         toolbarGlass = if (homeInput) glass?.source else toolbarGlass,
-                        fieldInk = if (homeInput) {
-                            homeAnchor?.let { photo?.inkAt(it.center.y.toInt(), it.left, it.width) } ?: artworkInk
-                        } else railInk ?: pageColor, settingsOpen = engineSettings,
+                        fieldInk = null, settingsOpen = engineSettings,
                         paneOriginX = paneOrigin.x, openSettings = if (searchModel != null) ({ engineSettings = true }) else null)
                 }
             }

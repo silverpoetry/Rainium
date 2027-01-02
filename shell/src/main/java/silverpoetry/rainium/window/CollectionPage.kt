@@ -204,7 +204,7 @@ internal fun LibraryPager(actions: BrowserActions, selectedHistory: Boolean, bot
                             if (both) Box(Modifier.weight(1f)) {
                                 LibraryDestinations(selected, switch)
                             }
-                            FloatingSurface(Modifier.size(LibraryBarHeight), colors.surface) {
+                            FloatingSurface(Modifier.size(LibraryBarHeight), colors.tabletControl) {
                                 Box(Modifier.fillMaxSize().clip(CircleShape).clickable(role = Role.Button, onClick = search),
                                     contentAlignment = Alignment.Center) { glyph() }
                             }
@@ -301,7 +301,7 @@ internal fun CollectionPage(
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 .padding(horizontal = 12.dp, vertical = 6.dp).widthIn(max = 300.dp).fillMaxWidth()
             CompositionLocalProvider(LocalGlassSource provides selectionSource) {
-                FloatingSurface(bar, MaterialTheme.colorScheme.surface) {
+                FloatingSurface(bar, MaterialTheme.colorScheme.tabletControl) {
                     Row(Modifier.fillMaxWidth().heightIn(min = LibraryBarHeight),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically, content = selectionActions)
@@ -387,7 +387,7 @@ private fun LibraryDestinations(history: Boolean, onSwitch: (Boolean) -> Unit) {
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val position by androidx.compose.animation.core.animateFloatAsState(
         if (history) 1f else 0f, BrowserMotion.step(), label = "library selection")
-    FloatingSurface(Modifier.fillMaxWidth().height(LibraryBarHeight), colors.surface) {
+    FloatingSurface(Modifier.fillMaxWidth().height(LibraryBarHeight), colors.tabletControl) {
         Box(Modifier.fillMaxSize().padding(3.dp)) {
             Spacer(Modifier.fillMaxWidth(.5f).fillMaxHeight().graphicsLayer {
                 translationX = size.width * position.coerceIn(0f, 1f) * direction

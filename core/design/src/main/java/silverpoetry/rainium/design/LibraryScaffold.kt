@@ -161,7 +161,7 @@ fun LibraryGlassBar(
         trailingAction = {
             GlassIconButton(onClick = onSearch, backdrop = backdrop,
                 size = GlassNavigationBarDefaults.Height,
-                material = toolbarMaterial(), content = searchIcon)
+                style = toolbarStyle(), material = toolbarMaterial(), content = searchIcon)
         },
     )
 }

@@ -97,6 +97,9 @@ internal class DampedDragAnimation(
             val isInside = canDrag(change.position)
             val wasInside = canDrag(change.previousPosition)
             if (isInside && wasInside) {
+                if (dragAmount != Offset.Zero) {
+                    change.consume()
+                }
                 onDrag(size, dragAmount)
             }
         }

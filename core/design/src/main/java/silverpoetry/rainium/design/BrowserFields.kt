@@ -13,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -41,10 +42,15 @@ fun ClearFieldButton(description: String, onClick: () -> Unit) {
 fun BrowserSearchField(
     query: String, onQuery: (String) -> Unit, label: String, modifier: Modifier = Modifier,
     enabled: Boolean = true, onSearch: (() -> Unit)? = null, onClose: (() -> Unit)? = null,
-    requestEditing: Boolean = false,
+    requestEditing: Boolean = false, containerColor: Color? = null,
 ) {
     val focus = LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
+    val fill = containerColor ?: if (colors.surface.luminance() > .5f) {
+        colors.surfaceContainerHighest
+    } else {
+        colors.surfaceContainer
+    }
     val submit = onSearch ?: { focus.clearFocus() }
     val field = modifier.fillMaxWidth().semantics { contentDescription = label }
     val end: @Composable () -> Unit = {
@@ -62,7 +68,7 @@ fun BrowserSearchField(
         }
         InputField(query, onQuery, onSearch = { submit() }, expanded = requestEditing || expanded,
             onExpandedChange = { expanded = it }, modifier = field.onFocusChanged { focused = it.hasFocus },
-            color = colors.surfaceContainerHighest, label = label,
+            color = fill, label = label,
             enabled = enabled, trailingIcon = end,
             leadingIcon = {
                 Icon(painterResource(R.drawable.ic_search), null, Modifier.padding(start = 16.dp, end = 10.dp)
@@ -74,8 +80,8 @@ fun BrowserSearchField(
             keyboardActions = KeyboardActions(onSearch = { submit() }),
             leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) }, trailingIcon = end,
             shape = CircleShape, placeholder = { Text(label) },
-            colors = TextFieldDefaults.colors(focusedContainerColor = colors.surfaceContainerHighest,
-                unfocusedContainerColor = colors.surfaceContainerHigh, focusedIndicatorColor = Color.Transparent,
+            colors = TextFieldDefaults.colors(focusedContainerColor = fill,
+                unfocusedContainerColor = fill, focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent))
     }
 }

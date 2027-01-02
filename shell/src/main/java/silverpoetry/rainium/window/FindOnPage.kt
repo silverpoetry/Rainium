@@ -105,7 +105,7 @@ internal fun FindOnPage(browser: BrowserWindow, wide: Boolean, dismiss: () -> Un
             .graphicsLayer { alpha = if (placed) 1f else 0f }
             .padding(horizontal = 10.dp, vertical = if (wide) 2.dp else 8.dp)
             .browserGlass(shape, popup = false)
-            .background(if (glass) Color.Transparent else colors.surfaceContainerHigh, shape)
+            .background(if (glass) Color.Transparent else colors.tabletControl, shape)
             .semantics { paneTitle = "页内查找" }) {
             val stacked = maxWidth < 336.dp || (!wide && LocalDensity.current.fontScale > 1.3f)
             val canStep = PageReading.accepts(query) && !(info?.complete == true && info.total == 0)

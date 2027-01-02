@@ -222,34 +222,39 @@ class SourceTests(unittest.TestCase):
         liquid = (design / "liquid/LiquidSurface.kt").read_text(encoding="utf-8")
         base = liquid.split("fun BackdropEffectScope.liquidBase", 1)[1].split("@Composable", 1)[0]
         self.assertLess(base.index("blur(radius)"), base.index("lens("))
+        self.assertIn("glassBlurDp(softness, popup)", base)
+        self.assertIn("liquidSurfaceTint(dark, popup)", liquid)
+        self.assertIn("onDrawSurface = { drawRect(tint) }", liquid)
+        self.assertIn(".outerShadow(shape)", liquid)
+        self.assertIn(".highlight(shape)", liquid)
         shader = (design / "liquid/Lens.kt").read_text(encoding="utf-8")
         self.assertIn("backdropInputTextureSize", shader)
-        self.assertEqual(shader.count("uniform shader "), 1)
-        self.assertEqual(shader.count("content.eval("), 1)
         self.assertNotIn("edgeDiffuse", shader)
-        self.assertIn("strength * depth * t * bend", shader)
-        self.assertIn("shoulder / (shoulder + 0.52 * t * t)", shader)
-        self.assertNotIn("onDrawSurface", liquid)
-        self.assertIn("glassBlurDp(softness, popup)", base)
-        # In units of rim depth, every sample stays between the original
-        # point and the physical contour. No folds as the finger lifts.
-        coefficients = re.search(r"val strength = ([0-9.]+)f \+ ([0-9.]+)f \* press", base)
-        self.assertIsNotNone(coefficients)
-        initial, gain = map(float, coefficients.groups())
-        for pull in (0, 0.5, 1):
-            strength = initial + gain * pull
-            previous = -1
-            for i in range(1001):
-                t = i / 1000
-                shoulder = (1 - t) ** 2
-                sample = t - strength * t * shoulder / (shoulder + .52 * t * t)
-                self.assertGreater(sample, previous)
-                self.assertTrue(0 <= sample <= t)
-                previous = sample
-            self.assertEqual(previous, 1)
+        static_shader = shader.split('ROUNDED_RECT_LENS_SHADER = """', 1)[1].split('"""', 1)[0]
+        chromatic_shader = shader.split('ROUNDED_RECT_CHROMATIC_LENS_SHADER = """', 1)[1].split('"""', 1)[0]
+        self.assertEqual(static_shader.count("uniform shader "), 1)
+        self.assertEqual(chromatic_shader.count("uniform shader "), 1)
+        self.assertEqual(static_shader.count("content.eval("), 2)
+        self.assertEqual(chromatic_shader.count("content.eval("), 8)
+        self.assertIn("circleMap(1.0 - -sd / refractionHeight)", static_shader)
+        self.assertIn("clamp(x, 0.0, 1.0) * 0.992", shader)
+        # Verify circleMap is strictly monotonic increasing on [0, 1] with zero fold-over.
+        prev = -1.0
+        for i in range(1001):
+            clamped = (i / 1000.0) * 0.992
+            mapped = 1.0 - max(1.0 - clamped * clamped, 0.0) ** 0.5
+            self.assertGreater(mapped, prev)
+            self.assertTrue(0.0 <= mapped < 1.0)
+            prev = mapped
+        highlight = (design / "liquid/Highlight.kt").read_text(encoding="utf-8")
+        self.assertIn("BlendMode.Plus", highlight)
+        self.assertIn("paint.color = Color.White", highlight)
+        outer_shadow = (design / "liquid/OuterShadow.kt").read_text(encoding="utf-8")
+        self.assertIn("BlendMode.Clear", outer_shadow)
         bar = (design / "liquid/LiquidGlassNavigationBar.kt").read_text(encoding="utf-8")
         self.assertEqual(bar.count("liquidBase("), 2)
-        self.assertNotIn("lens(", bar)
+        self.assertIn("BlendMode.Dst", bar)
+        self.assertEqual(bar.count("chromaticAberration = 1f"), 2)
 
     def test_shortcut_art_comes_from_the_same_command_as_the_menu(self):
         from package_ui import ROOT

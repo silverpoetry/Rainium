@@ -82,27 +82,33 @@ internal class InteractiveHighlight(
         drawContent()
     }
 
-    val gestureModifier: Modifier = Modifier.pointerInput(animationScope) {
-        inspectDragGestures(
-            onDragStart = { down ->
-                startPosition = down.position
-                animationScope.launch {
-                    launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
-                    launch { positionAnimation.snapTo(startPosition) }
-                }
-            },
-            onDragEnd = { release() },
-            onDragCancel = { release() },
-        ) { change, _ ->
-            animationScope.launch { positionAnimation.snapTo(change.position) }
+    fun begin(offset: Offset) {
+        startPosition = offset
+        animationScope.launch {
+            launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
+            launch { positionAnimation.snapTo(startPosition) }
         }
     }
 
+    fun moveTo(offset: Offset) {
+        animationScope.launch { positionAnimation.snapTo(offset) }
+    }
+
     // On release the spot springs back to the press-down point while the press fades out.
-    private fun release() {
+    fun end() {
         animationScope.launch {
             launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
             launch { positionAnimation.animateTo(startPosition, positionAnimationSpec) }
+        }
+    }
+
+    val gestureModifier: Modifier = Modifier.pointerInput(animationScope) {
+        inspectDragGestures(
+            onDragStart = { down -> begin(down.position) },
+            onDragEnd = { end() },
+            onDragCancel = { end() },
+        ) { change, _ ->
+            moveTo(change.position)
         }
     }
 }

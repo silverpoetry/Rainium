@@ -82,7 +82,7 @@ fun GlassSoftnessSlider(percent: Int, enabled: Boolean, commit: (Int) -> Unit) {
                             drawRoundRect(Color.White, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
                                 alpha = .98f - .74f * lift)
                         }.drawBackdrop(backdrop = track.layer, shape = { CircleShape },
-                            effects = { liquidBase(0f, dark = false, pull = lift, lensOnly = true) },
+                            effects = { liquidBase(0f, pull = lift, lensOnly = true) },
                             onDrawFront = {
                                 drawRoundRect(Color.White.copy(alpha = .8f),
                                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
@@ -119,7 +119,7 @@ private fun GlassPreview() {
             }
         }
         CompositionLocalProvider(LocalGlassSource provides scene, LocalPageInk provides scheme.onSurface) {
-            FloatingSurface(Modifier.fillMaxWidth(.78f).height(48.dp), scheme.surface) {
+            FloatingSurface(Modifier.fillMaxWidth(.78f).height(48.dp), scheme.floatingControlColor) {
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center) {
                     androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_search),

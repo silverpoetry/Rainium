@@ -4,51 +4,64 @@
 package silverpoetry.rainium.design.liquid
 
 // Adapted for Rainium from the Miuix example at 2a19fa6d32c4 (Apache-2.0).
-
 // Adapted from Kyant0/AndroidLiquidGlass — https://github.com/Kyant0/AndroidLiquidGlass (Apache 2.0).
 
-import top.yukonga.miuix.kmp.blur.backdropTextureOrigin
-import top.yukonga.miuix.kmp.blur.backdropInputTextureSize
-import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastCoerceAtMost
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
+import top.yukonga.miuix.kmp.blur.backdropInputTextureSize
+import top.yukonga.miuix.kmp.blur.backdropTextureOrigin
 import top.yukonga.miuix.kmp.blur.runtimeShaderEffect
+import top.yukonga.miuix.kmp.material.internal.InternalGraphicsResourceApi
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
-/** Sample a single filtered backdrop with a continuous outward lens. */
+/**
+ * Convex rounded-rectangle SDF lens with a flat undistorted center (`-sd >= refractionHeight`),
+ * smooth circular rim curvature (`circleMap`), `1.5x` smooth corner normal blending, and
+ * optional 7-tap corner-weighted spectral dispersion for lifted interactive lenses.
+ */
 @OptIn(InternalGraphicsResourceApi::class)
 internal fun BackdropEffectScope.lens(
-    refractionHeight: Float, strength: Float, dark: Boolean, lensOnly: Boolean, popup: Boolean,
+    refractionHeight: Float,
+    refractionAmount: Float,
+    depthEffect: Float = 0f,
+    chromaticAberration: Float = 0f,
 ) {
-    if (!isRuntimeShaderSupported() || refractionHeight <= 0f || strength <= 0f) return
+    if (!isRuntimeShaderSupported() || refractionHeight <= 0f || refractionAmount <= 0f) return
     val radii = roundedRectCornerRadii() ?: return
     val sf = downscaleFactor.coerceAtLeast(1f)
     val scaledSizeW = size.width / sf
     val scaledSizeH = size.height / sf
-    // MIUIX clips blur padding independently on each side at the window edge.
-    // Use the texture's actual top-left origin, already in downscaled texels.
+    val halfMin = minOf(scaledSizeW, scaledSizeH) * 0.5f
+    if (halfMin <= 0f) return
+
     val origin = backdropTextureOrigin
     val input = backdropInputTextureSize
-    val scaledRefractionHeight = refractionHeight / sf
+    val rawHeight = refractionHeight / sf
+    val clampedHeight = minOf(rawHeight, halfMin)
+    val heightRatio = if (rawHeight > 0f) clampedHeight / rawHeight else 1f
+    val inwardAmount = -(refractionAmount / sf) * heightRatio
     for (i in radii.indices) {
         radii[i] /= sf
     }
 
+    val dispersed = chromaticAberration > 0f
     runtimeShaderEffect(
-        key = "RainiumLiquidLens",
-        shaderString = ROUNDED_RECT_REFRACTION_SHADER,
+        key = if (dispersed) "RainiumLiquidLensChromatic" else "RainiumLiquidLens",
+        shaderString = if (dispersed) ROUNDED_RECT_CHROMATIC_LENS_SHADER else ROUNDED_RECT_LENS_SHADER,
         uniformShaderName = "content",
     ) {
         setFloatUniform("size", scaledSizeW, scaledSizeH)
         setFloatUniform("offset", -origin.x, -origin.y)
         setFloatUniform("cornerRadii", radii)
-        setFloatUniform("refractionHeight", scaledRefractionHeight)
-        setFloatUniform("strength", strength)
+        setFloatUniform("refractionHeight", clampedHeight)
+        setFloatUniform("refractionAmount", inwardAmount)
+        setFloatUniform("depthEffect", depthEffect)
         setFloatUniform("extent", input.width.toFloat(), input.height.toFloat())
-        setFloatUniform("ink", if (lensOnly) -1f else if (dark) 1f else 0f)
-        setFloatUniform("density", if (popup) 2.45f else 1.53f)
+        if (dispersed) {
+            setFloatUniform("chromaticAberration", chromaticAberration)
+        }
     }
 }
 
@@ -69,7 +82,7 @@ private fun BackdropEffectScope.roundedRectCornerRadii(): FloatArray? {
     )
 }
 
-private const val ROUNDED_RECT_SDF = """
+private const val ROUNDED_RECT_SDF_COMMON = """
 float radiusAt(float2 coord, float4 radii) {
     if (coord.x >= 0.0) {
         if (coord.y <= 0.0) return radii.y;
@@ -89,65 +102,128 @@ float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
 
 float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
     float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
-    if (cornerCoord.x > 0.0 || cornerCoord.y > 0.0) {
+    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
         return sign(coord) * normalize(max(cornerCoord, 0.0));
     } else {
         float gradX = step(cornerCoord.y, cornerCoord.x);
         return sign(coord) * float2(gradX, 1.0 - gradX);
     }
 }
+
+float circleMap(float x) {
+    // Cap outermost sub-pixel slope to prevent 1px contour stair-stepping on sharp text edges.
+    float clamped = clamp(x, 0.0, 1.0) * 0.992;
+    return 1.0 - sqrt(max(1.0 - clamped * clamped, 0.0));
+}
+
+float2 safeClamp(float2 uv, float2 extent) {
+    return clamp(uv, float2(0.5), max(extent - float2(0.5), float2(0.5)));
+}
 """
 
-private const val ROUNDED_RECT_REFRACTION_SHADER = """
+private const val ROUNDED_RECT_LENS_SHADER = """
 uniform shader content;
 
 uniform float2 size;
 uniform float2 offset;
 uniform float4 cornerRadii;
 uniform float refractionHeight;
-uniform float strength;
-uniform float ink;
-uniform float density;
+uniform float refractionAmount;
+uniform float depthEffect;
 uniform float2 extent;
 
-$ROUNDED_RECT_SDF
-
-// Use one continuous transfer curve for both the rim and the body. Work
-// with premultiplied colours so clipped samples cannot add a dark halo.
-half4 legible(half4 c, float body) {
-    if (ink < 0.0) return c;
-    float luma = dot(c.rgb, half3(0.213, 0.715, 0.072)) / max(c.a, 0.001);
-    // Compress only tones that compete with the ink. No flat grey wash over
-    // black frames, no per-channel offsets, and no discontinuity at mid-grey.
-    float risk = clamp(mix(1.0 - luma, luma, ink), 0.0, 1.0);
-    float compression = mix(0.20, density, body) * risk;
-    c.rgb = mix(c.rgb, half3(c.a * (1.0 - ink)), compression / (1.0 + compression));
-    return c;
-}
+$ROUNDED_RECT_SDF_COMMON
 
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
-    float2 p = (coord + offset) - halfSize;
-    float radius = radiusAt(p, cornerRadii);
-    float inset = -sdRoundedRect(p, halfSize, radius);
-    // Anchor the image at the physical contour. Some GPUs crop intermediate
-    // filters to the destination bounds even when the input has padding.
-    // Move outward by less than the available inset, with zero displacement
-    // and slope at the inner join. This preserves the order of adjacent texels.
-    float depth = min(refractionHeight, radius);
-    float t = clamp(inset / max(depth, 0.001), 0.0, 1.0);
-    float2 normal = gradSdRoundedRect(p, halfSize, radius);
-    // A convex shoulder stretches a short band at the contour. Its
-    // attenuation decreases monotonically from 1 to 0 with a horizontal
-    // tangent at the join. The sample never folds back over a previous texel.
-    float shoulder = (1.0 - t) * (1.0 - t);
-    float bend = shoulder / (shoulder + 0.52 * t * t);
-    float shift = strength * depth * t * bend;
-    float2 uv = clamp(coord + normal * shift, float2(0.5), extent - 0.5);
-    half4 glass = legible(content.eval(uv), smoothstep(0.0, 0.73, t));
-    float light = 0.5 - 0.5 * dot(normal, float2(0.6, 0.8));
-    float gleam = (0.045 + 0.30 * light) * (1.0 - smoothstep(0.0, 0.135, t));
-    glass.rgb = mix(glass.rgb, half3(glass.a), gleam);
-    return glass;
+    float2 centeredCoord = (coord + offset) - halfSize;
+    float radius = radiusAt(centeredCoord, cornerRadii);
+
+    float sd = sdRoundedRect(centeredCoord, halfSize, radius);
+    if (-sd >= refractionHeight) {
+        return content.eval(safeClamp(coord, extent));
+    }
+    sd = min(sd, 0.0);
+
+    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
+    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+    float2 radial = dot(centeredCoord, centeredCoord) > 0.0001 ? normalize(centeredCoord) : float2(0.0);
+    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * radial);
+
+    float2 refractedCoord = safeClamp(coord + d * grad, extent);
+    return content.eval(refractedCoord);
+}
+"""
+
+private const val ROUNDED_RECT_CHROMATIC_LENS_SHADER = """
+uniform shader content;
+
+uniform float2 size;
+uniform float2 offset;
+uniform float4 cornerRadii;
+uniform float refractionHeight;
+uniform float refractionAmount;
+uniform float depthEffect;
+uniform float chromaticAberration;
+uniform float2 extent;
+
+$ROUNDED_RECT_SDF_COMMON
+
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = (coord + offset) - halfSize;
+    float radius = radiusAt(centeredCoord, cornerRadii);
+
+    float sd = sdRoundedRect(centeredCoord, halfSize, radius);
+    if (-sd >= refractionHeight) {
+        return content.eval(safeClamp(coord, extent));
+    }
+    sd = min(sd, 0.0);
+
+    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
+    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+    float2 radial = dot(centeredCoord, centeredCoord) > 0.0001 ? normalize(centeredCoord) : float2(0.0);
+    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * radial);
+
+    float2 refractedCoord = coord + d * grad;
+    float denom = max(halfSize.x * halfSize.y, 1.0);
+    float dispersionIntensity = chromaticAberration * ((centeredCoord.x * centeredCoord.y) / denom);
+    float2 dispersedCoord = d * grad * dispersionIntensity;
+
+    half4 color = half4(0.0);
+
+    half4 red = content.eval(safeClamp(refractedCoord + dispersedCoord, extent));
+    color.r += red.r / 3.5;
+    color.a += red.a / 7.0;
+
+    half4 orange = content.eval(safeClamp(refractedCoord + dispersedCoord * (2.0 / 3.0), extent));
+    color.r += orange.r / 3.5;
+    color.g += orange.g / 7.0;
+    color.a += orange.a / 7.0;
+
+    half4 yellow = content.eval(safeClamp(refractedCoord + dispersedCoord * (1.0 / 3.0), extent));
+    color.r += yellow.r / 3.5;
+    color.g += yellow.g / 3.5;
+    color.a += yellow.a / 7.0;
+
+    half4 green = content.eval(safeClamp(refractedCoord, extent));
+    color.g += green.g / 3.5;
+    color.a += green.a / 7.0;
+
+    half4 cyan = content.eval(safeClamp(refractedCoord - dispersedCoord * (1.0 / 3.0), extent));
+    color.g += cyan.g / 3.5;
+    color.b += cyan.b / 3.0;
+    color.a += cyan.a / 7.0;
+
+    half4 blue = content.eval(safeClamp(refractedCoord - dispersedCoord * (2.0 / 3.0), extent));
+    color.b += blue.b / 3.0;
+    color.a += blue.a / 7.0;
+
+    half4 purple = content.eval(safeClamp(refractedCoord - dispersedCoord, extent));
+    color.r += purple.r / 7.0;
+    color.b += purple.b / 3.0;
+    color.a += purple.a / 7.0;
+
+    return color;
 }
 """

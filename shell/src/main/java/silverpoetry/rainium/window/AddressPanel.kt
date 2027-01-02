@@ -187,7 +187,7 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
     val hasGlass = LocalGlassSource.current != null
     val capsule = (floating || wide) && hasGlass
     val inputInk = fieldInk?.takeIf { floating && toolbarGlass != null } ?: colors.onSurface
-    val fieldFill = if (floating && wide) colors.tabletControl else colors.surface
+    val fieldFill = colors.tabletControl
     // IME insets are window-relative. A pane that ends above the keyboard
     // must not lose the height of a second, nonexistent keyboard.
     val root = LocalView.current.rootView
@@ -321,7 +321,7 @@ internal fun AddressPanel(state: WindowState, catalog: SearchCatalog?, browser: 
                                     if (toolbarGlass != null) Color.Transparent else fieldFill)
                                     .browserGlass(CircleShape, popup = false)
                                 capsule -> Modifier
-                                else -> Modifier.background(if (wide) colors.surface else colors.surfaceContainerHighest, CircleShape)
+                                else -> Modifier.background(fieldFill, CircleShape)
                             }
                             val contentFade = if (floating && !home) Modifier.graphicsLayer {
                                 alpha = reveal

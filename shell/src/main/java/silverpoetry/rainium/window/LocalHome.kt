@@ -206,39 +206,17 @@ internal fun LocalHome(privateMode: Boolean, showPrivateSites: Boolean, search: 
 @Composable
 private fun HomeCapsule(modifier: Modifier, privateMode: Boolean, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val ink = LocalWallpaperInk.current ?: if (privateMode) PrivateBarInk else colors.onSurface
+    val fill = colors.tabletControl
     if (LocalMiuix.current) {
-        val fallback = LocalWallpaperInk.current ?: if (privateMode) PrivateBarInk else colors.onSurface
-        val photo = LocalHomePhoto.current
-        var ink by remember(photo, fallback) { mutableStateOf(fallback) }
-        // Only a photo needs sampling. Track the capsule in coarse steps, not
-        // every scroll pixel. Recompose only this control if the ink changes.
-        val sample = if (photo == null) Modifier else {
-            val step = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.roundToPx().coerceAtLeast(1) }
-            remember(photo, fallback, step) {
-                var column = Int.MIN_VALUE
-                var row = Int.MIN_VALUE
-                var width = 0
-                Modifier.onGloballyPositioned { coordinates ->
-                    val origin = coordinates.positionInRoot()
-                    val x = origin.x.toInt() / step
-                    val y = origin.y.toInt() + coordinates.size.height / 2
-                    if (column != x || row != y / step || width != coordinates.size.width) {
-                        column = x
-                        row = y / step
-                        width = coordinates.size.width
-                        ink = photo.inkAt(y, origin.x, width.toFloat())
-                    }
-                }
-            }
-        }
         CompositionLocalProvider(LocalWallpaperInk provides ink, LocalContentColor provides ink) {
-            FloatingSurface(modifier.then(sample), if (privateMode) colors.surfaceContainerHigh else colors.surface) {
+            FloatingSurface(modifier, fill) {
                 Box(Modifier.clip(CircleShape), contentAlignment = Alignment.Center) { content() }
             }
         }
     } else Surface(modifier, shape = CircleShape, shadowElevation = 2.dp,
-        color = if (privateMode) colors.surfaceContainer else Color.White.copy(alpha = .96f),
-        contentColor = if (privateMode) PrivateBarInk else Color(0xFF425467), content = content)
+        color = fill,
+        contentColor = ink, content = content)
 }
 
 @Composable

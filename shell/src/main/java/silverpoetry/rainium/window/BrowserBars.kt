@@ -1,6 +1,7 @@
 package silverpoetry.rainium.window
 
 import silverpoetry.rainium.design.controlInk
+import silverpoetry.rainium.design.floatingControlColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
@@ -95,9 +96,8 @@ internal val PrivateBrowserColors = androidx.compose.material3.darkColorScheme(
 
 internal val NavigationRowHeight = 60.dp
 
-// Shared by floating controls, the editor and tab strip. The light fallback
-// matches the rail, while dark and private palettes keep their raised surface.
-internal val ColorScheme.tabletControl get() = if (surface.luminance() > .5f) surface else surfaceContainer
+// Shared by floating controls, search capsules, the editor and tab strip.
+internal val ColorScheme.tabletControl get() = floatingControlColor
 
 /** Presentation and editing share one control per position, including the
  * address and its pinned extensions. Only the pointer policy changes. */

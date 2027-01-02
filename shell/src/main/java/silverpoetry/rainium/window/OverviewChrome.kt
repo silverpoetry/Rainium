@@ -31,10 +31,12 @@ internal fun BoxScope.OverviewChrome(
     selecting: Boolean, recent: Boolean, title: String, tools: @Composable () -> Unit,
     searching: Boolean, search: () -> Unit, query: String, change: (String) -> Unit, back: () -> Unit,
 ) {
-    val ink = MaterialTheme.colorScheme.onSurface
+    val colors = MaterialTheme.colorScheme
+    val ink = colors.onSurface
+    val fill = colors.tabletControl
     val track = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
     val create: @Composable () -> Unit = {
-        FloatingSurface(Modifier.size(48.dp), MaterialTheme.colorScheme.surface) {
+        FloatingSurface(Modifier.size(48.dp), fill) {
             Box(Modifier.fillMaxSize().clip(CircleShape).combinedClickable(
                 role = Role.Button, onClick = add, onLongClick = restore,
                 onLongClickLabel = if (restore == null) null else "最近关闭"),
@@ -70,8 +72,17 @@ internal fun BoxScope.OverviewChrome(
         Row(Modifier.align(Alignment.TopCenter).widthIn(max = 596.dp).fillMaxWidth().then(track),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val focus = remember { FocusRequester() }
-            Box(Modifier.weight(1f)) {
-                LibrarySearch(query, "搜索标签页", Modifier.focusRequester(focus), requestEditing = true, change = change)
+            if (LocalGlassSource.current != null) {
+                FloatingSurface(Modifier.weight(1f).height(48.dp), fill) {
+                    Box(Modifier.fillMaxSize().clip(CircleShape), contentAlignment = Alignment.Center) {
+                        LibrarySearch(query, "搜索标签页", Modifier.focusRequester(focus),
+                            requestEditing = true, containerColor = androidx.compose.ui.graphics.Color.Transparent, change = change)
+                    }
+                }
+            } else {
+                Box(Modifier.weight(1f)) {
+                    LibrarySearch(query, "搜索标签页", Modifier.focusRequester(focus), requestEditing = true, change = change)
+                }
             }
             OverviewGroup { IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_close), "取消搜索") } }
             LaunchedEffect(focus) { focus.requestFocus() }
@@ -109,7 +120,7 @@ internal fun BoxScope.OverviewChrome(
 
 @Composable
 private fun OverviewGroup(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    FloatingSurface(modifier.height(48.dp), MaterialTheme.colorScheme.surface) {
+    FloatingSurface(modifier.height(48.dp), MaterialTheme.colorScheme.tabletControl) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             Row(Modifier.clip(CircleShape), verticalAlignment = Alignment.CenterVertically) { content() }
         }
